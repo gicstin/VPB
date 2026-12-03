@@ -571,6 +571,34 @@ namespace VPB
             }
         }
 
+        private static void CarryGalleryUserTagCategory(VpbSqlite3.Connection conn, IEnumerable<long> sourceTids, long targetTid)
+        {
+            long sharedCategoryId = -1;
+            using (var selCat = conn.Prepare("SELECT category_id FROM gallery_user_tag WHERE tag_id=? AND category_id IS NOT NULL"))
+            {
+                foreach (long sourceTid in sourceTids)
+                {
+                    if (sourceTid == targetTid) continue;
+                    selCat.Reset();
+                    selCat.BindInt64(1, sourceTid);
+                    if (selCat.Step() != VpbSqlite3.SqliteRow) continue;
+                    long categoryId = selCat.ColumnInt64(0);
+                    if (sharedCategoryId < 0)
+                        sharedCategoryId = categoryId;
+                    else if (categoryId != sharedCategoryId)
+                        return;
+                }
+            }
+            if (sharedCategoryId < 0) return;
+
+            using (var upd = conn.Prepare("UPDATE gallery_user_tag SET category_id=? WHERE tag_id=? AND category_id IS NULL"))
+            {
+                upd.BindInt64(1, sharedCategoryId);
+                upd.BindInt64(2, targetTid);
+                upd.Step();
+            }
+        }
+
         internal static long TryGetOrCreateGalleryUserTagId(VpbSqlite3.Connection conn, string normalizedName)
         {
             if (conn == null || string.IsNullOrEmpty(normalizedName)) return -1;
@@ -1621,6 +1649,8 @@ namespace VPB
                             return false;
                         }
 
+                        CarryGalleryUserTagCategory(conn, sourceTids, targetTid);
+
                         foreach (long sourceTid in sourceTids)
                         {
                             if (sourceTid == targetTid) continue;
@@ -1760,13 +1790,13 @@ namespace VPB
                         {
                             long sourceTid = targets[i].Key;
                             string destName = targets[i].Value;
+                            selName.Reset();
                             selName.BindText(1, destName);
                             if (selName.Step() != VpbSqlite3.SqliteRow)
                                 continue;
                             long existingTid = selName.ColumnInt64(0);
                             if (existingTid != sourceTid)
                                 wouldMergeIntoExistingTag = true;
-                            selName.Reset();
                         }
                     }
                 }
@@ -1817,6 +1847,8 @@ namespace VPB
                             }
                             if (sourceTid == targetTid)
                                 continue;
+
+                            CarryGalleryUserTagCategory(conn, new[] { sourceTid }, targetTid);
 
                             using (var cnt = conn.Prepare("SELECT COUNT(*) FROM gallery_item_user_tag WHERE tag_id=?"))
                             {
