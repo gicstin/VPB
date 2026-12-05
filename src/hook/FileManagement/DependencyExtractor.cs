@@ -1,4 +1,4 @@
-﻿using SimpleJSON;
+using SimpleJSON;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -10,7 +10,14 @@ namespace VPB
 {
 	public static class DependencyExtractor
 	{
-		private static readonly Regex DepPattern = new Regex(@"\b([A-Za-z0-9_][A-Za-z0-9_-]*)\.([A-Za-z0-9_][A-Za-z0-9_-]*)\.(latest|min\d+|\d+)(?![A-Za-z0-9_-])", RegexOptions.Compiled);
+		private const string Word = @"[A-Za-z0-9_][A-Za-z0-9_-]*";
+		private const string PackageVersion = @"\.(?<name>" + Word + @")\.(?<version>latest|min\d+|\d+)";
+		private const string SpacedUid = @"(?<author>" + Word + @"(?: +" + Word + @")+)" + PackageVersion;
+		private static readonly Regex BareSpacedUid = new Regex("^" + SpacedUid + @"\z", RegexOptions.Compiled);
+		private static readonly Regex DepPattern = new Regex(
+			@"(?:^|(?<=[""'/\\]))" + SpacedUid + @"(?=:/|""\s*:|\.var\b)"
+			+ @"|""(?i:uid)""\s*:\s*""" + SpacedUid + @"(?="")"
+			+ @"|\b(?<author>" + Word + ")" + PackageVersion + @"(?![A-Za-z0-9_-])", RegexOptions.Compiled);
 
 		public static void ScanAllStringsForDependencies(JSONNode node, HashSet<string> dependencies)
 		{
@@ -21,7 +28,18 @@ namespace VPB
 			{
 				foreach (string key in obj.Keys)
 				{
-					ScanAllStringsForDependencies(obj[key], dependencies);
+					JSONNode child = obj[key];
+					if (string.Equals(key, "uid", StringComparison.OrdinalIgnoreCase) && child != null && !string.IsNullOrEmpty(child.Value))
+					{
+						Match bare = BareSpacedUid.Match(child.Value);
+						if (bare.Success)
+						{
+							if (IsValidDepMatch(bare.Groups["author"].Value, bare.Groups["name"].Value, bare.Groups["version"].Value))
+								dependencies.Add(child.Value);
+							continue;
+						}
+					}
+					ScanAllStringsForDependencies(child, dependencies);
 				}
 				return;
 			}
@@ -44,6 +62,11 @@ namespace VPB
 
 		public static void ExtractDependenciesWithRegex(string value, HashSet<string> dependencies)
 		{
+			ExtractDependenciesWithRegex(value, dependencies, 0, int.MaxValue);
+		}
+
+		private static void ExtractDependenciesWithRegex(string value, HashSet<string> dependencies, int previousEnd, int scanEnd)
+		{
 			if (string.IsNullOrEmpty(value))
 				return;
 
@@ -51,9 +74,12 @@ namespace VPB
 			{
 				foreach (Match m in DepPattern.Matches(value))
 				{
-					var author = m.Groups[1].Value;
-					var name = m.Groups[2].Value;
-					var version = m.Groups[3].Value;
+					int end = m.Index + m.Length;
+					if (end <= previousEnd) continue;
+					if (end > scanEnd) break;
+					var author = m.Groups["author"].Value;
+					var name = m.Groups["name"].Value;
+					var version = m.Groups["version"].Value;
 
 					if (IsValidDepMatch(author, name, version))
 						dependencies.Add($"{author}.{name}.{version}");
@@ -100,9 +126,9 @@ namespace VPB
 					if (sw.ElapsedMilliseconds > 500)
 						break;
 
-					var author = m.Groups[1].Value;
-					var name = m.Groups[2].Value;
-					var version = m.Groups[3].Value;
+					var author = m.Groups["author"].Value;
+					var name = m.Groups["name"].Value;
+					var version = m.Groups["version"].Value;
 
 					if (IsValidDepMatch(author, name, version))
 					{
@@ -146,7 +172,9 @@ namespace VPB
 						if (read <= 0) break;
 
 						string chunk = tail + new string(buffer, 0, read);
-						ExtractDependenciesWithRegex(chunk, dependencies);
+						int previousEnd = Math.Max(0, tail.Length - overlapChars / 2);
+						int scanEnd = reader.EndOfStream ? chunk.Length : Math.Max(0, chunk.Length - overlapChars / 2);
+						ExtractDependenciesWithRegex(chunk, dependencies, previousEnd, scanEnd);
 
 						if (chunk.Length > overlapChars)
 							tail = chunk.Substring(chunk.Length - overlapChars, overlapChars);

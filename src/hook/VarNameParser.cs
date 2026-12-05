@@ -114,6 +114,11 @@ namespace VPB
                 }
             }
 
+            if (idx + 3 < text.Length && string.CompareOrdinal(text, idx, "min", 0, 3) == 0)
+            {
+                builder.Append("min");
+                idx += 3;
+            }
             return ReadVersionNumber(builder, text, ref idx, leastLeftCntToRead);
         }
         static int ReadVersionNumber(StringBuilder builder, string text, ref int idx, int leastLeftCntToRead)

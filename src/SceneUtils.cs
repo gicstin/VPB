@@ -979,7 +979,7 @@ namespace VPB
                 while (start >= 0)
                 {
                     char c = content[start];
-                    if (c == '"' || c == '\'' || c == ' ' || c == '\t' || c == '\n' || c == '\r'
+                    if (c == '"' || c == '\'' || c == '\t' || c == '\n' || c == '\r'
                         || c == ',' || c == '[' || c == '{' || c == ':' || c == '\\')
                     {
                         start++;
@@ -992,7 +992,7 @@ namespace VPB
                 int len = hit - start;
                 if (len > 0 && len < 200)
                 {
-                    string uid = content.Substring(start, len);
+                    string uid = content.Substring(start, len).Trim();
                     if (uid.IndexOf('.') > 0)
                         pluginHostUids.Add(uid);
                 }
