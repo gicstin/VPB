@@ -1523,7 +1523,7 @@ namespace VPB
             if (!persistUidOverride && IsRawVarFilesystemPath(uid)) return null;
 
             uid = NormalizeOnDemandRequestUid(uid);
-            if (string.IsNullOrEmpty(uid)) return null;
+            if (string.IsNullOrEmpty(uid) || DependencySkipRules.Saved.Skips(uid)) return null;
 
             // Already registered this session — but only skip if VaM still has the package.
             if (ShouldSkipAlreadyRegisteredOnDemand(uid)) return null;
@@ -1576,7 +1576,7 @@ namespace VPB
                 }
                 return null;
             }
-            if (string.IsNullOrEmpty(varPath)) return null;
+            if (string.IsNullOrEmpty(varPath) || DependencySkipRules.Saved.Skips(resolvedUid)) return null;
 
             if (!string.IsNullOrEmpty(resolvedUid) && ShouldSkipAlreadyRegisteredOnDemand(resolvedUid)) return null;
             if (!string.IsNullOrEmpty(resolvedUid) && WasRecentFailure(resolvedUid)) return null;
@@ -1686,9 +1686,10 @@ namespace VPB
 
             string uid = entryPath.Substring(0, colonIdx);
             if (!uid.EndsWith(".latest", StringComparison.OrdinalIgnoreCase)) return null;
+            if (DependencySkipRules.Saved.Skips(uid)) return null;
 
             string resolvedUid = ResolveLatestUid(uid);
-            if (string.IsNullOrEmpty(resolvedUid)) return null;
+            if (string.IsNullOrEmpty(resolvedUid) || DependencySkipRules.Saved.Skips(resolvedUid)) return null;
             if (string.Equals(resolvedUid, uid, StringComparison.OrdinalIgnoreCase)) return null;
 
             if (attemptRegister)
@@ -1700,15 +1701,20 @@ namespace VPB
         // Exact installed pins stay unchanged unless explicit policy forces latest.
         public static string TryRewriteBestAvailableEntryPath(string entryPath, bool attemptRegister)
         {
+            return TryRewriteBestAvailableEntryPath(entryPath, attemptRegister, DependencySkipRules.Saved);
+        }
+
+        internal static string TryRewriteBestAvailableEntryPath(string entryPath, bool attemptRegister, DependencySkipRules rules)
+        {
             if (string.IsNullOrEmpty(entryPath)) return null;
             int colonIdx = entryPath.IndexOf(':');
             if (colonIdx <= 0) return null;
 
             string uid = entryPath.Substring(0, colonIdx);
-            if (string.IsNullOrEmpty(uid)) return null;
+            if (rules.Skips(uid)) return null;
 
             string bestUid = ResolveBestAvailableUid(uid, entryPath);
-            if (string.IsNullOrEmpty(bestUid)) return null;
+            if (string.IsNullOrEmpty(bestUid) || rules.Skips(bestUid)) return null;
             if (string.Equals(bestUid, uid, StringComparison.OrdinalIgnoreCase)) return null;
             if (!FileManager.ForcedTargetHasEntry(uid, bestUid, entryPath.Substring(colonIdx))) return null;
 
@@ -2085,6 +2091,7 @@ namespace VPB
             }
 
             string diskUid = UidFromVarPath(varPath);
+            if (DependencySkipRules.Saved.Skips(uid) || DependencySkipRules.Saved.Skips(diskUid)) return;
             bool sameAsDisk = string.IsNullOrEmpty(diskUid)
                 || string.Equals(diskUid, uid, StringComparison.OrdinalIgnoreCase);
             if (IsUidAlreadyRegisteredInVam(uid) || (!sameAsDisk && IsUidAlreadyRegisteredInVam(diskUid)))

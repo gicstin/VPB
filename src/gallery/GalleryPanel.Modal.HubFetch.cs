@@ -355,8 +355,9 @@ namespace VPB
             switch (result.Outcome)
             {
                 case VpbHubDependencyFetcher.Outcome.NothingToDo:
-                    ShowTemporaryStatus(VPBTranslation.T(
-                        "gallery.hubdep.status.no_missing", "No missing dependencies."));
+                    ShowTemporaryStatus(result.Skipped.Count > 0
+                        ? string.Format(VPBTranslation.T("gallery.hubdep.skipped", "Skipped {0} blocked dependencies."), result.Skipped.Count)
+                        : VPBTranslation.T("gallery.hubdep.status.no_missing", "No missing dependencies."));
                     break;
                 case VpbHubDependencyFetcher.Outcome.Complete:
                     ShowTemporaryStatus(string.Format(

@@ -230,6 +230,7 @@ namespace VPB
         {
             foreach (HubResourcePackage downloadPackage in downloadPackages)
             {
+                if (downloadPackage.IsDependency && DependencySkipRules.Saved.Skips(downloadPackage.Name)) continue;
                 downloadPackage.Download();
             }
         }

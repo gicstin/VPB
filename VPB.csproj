@@ -699,6 +699,7 @@
     <Compile Include="src\LockedPackagesManager.cs" />
     <Compile Include="src\AutoLoadPackagesManager.cs" />
     <Compile Include="src\DependencyWhitelistManager.cs" />
+    <Compile Include="src\DependencySkipRules.cs" />
     <Compile Include="src\SpawnAtomElement.cs" />
     <Compile Include="src\hook\FileManagement\ExclusiveDependencyFinder.cs" />
     <Compile Include="src\hook\FileManagement\DependencyExtractor.cs" />

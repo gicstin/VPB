@@ -62,6 +62,7 @@ namespace VPB
             public int Installed;
             public int Rounds;
             public long Bytes;
+            public readonly HashSet<string> Skipped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             public readonly List<string> NotOnHub = new List<string>(4);
             public readonly List<string> Unresolved = new List<string>(4);
 
@@ -78,6 +79,7 @@ namespace VPB
         static readonly List<string> _installedUids = new List<string>(64);
         static readonly HashSet<string> _visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         static readonly List<HubResourcePackage> _wave = new List<HubResourcePackage>(32);
+        static readonly List<string> _waveRequests = new List<string>(32);
 
         static bool _running;
         static bool _cancel;
@@ -173,7 +175,7 @@ namespace VPB
 
             ResetState();
 
-            if (!SeedPending(wanted))
+            if (!SeedPending(wanted, result))
             {
                 result.Outcome = Outcome.NothingToDo;
                 if (onDone != null) onDone(result);
@@ -345,7 +347,9 @@ namespace VPB
                 for (int i = 0; i < _pending.Count; i++) result.Unresolved.Add(_pending[i]);
 
                 bool complete = result.NotOnHub.Count == 0 && result.Unresolved.Count == 0;
-                Finish(result, complete ? Outcome.Complete : Outcome.Partial, _failDetail);
+                Outcome outcome = complete ? Outcome.Complete : Outcome.Partial;
+                if (complete && result.Installed == 0 && result.Skipped.Count > 0) outcome = Outcome.NothingToDo;
+                Finish(result, outcome, _failDetail);
             }
             finally
             {
@@ -370,13 +374,20 @@ namespace VPB
             _installedBeforeWave = 0;
         }
 
-        static bool SeedPending(IList<string> wanted)
+        static bool SkipDependency(string requested, string resolved, FetchResult result)
+        {
+            if (!DependencySkipRules.Saved.Skips(requested) && !DependencySkipRules.Saved.Skips(resolved)) return false;
+            result.Skipped.Add(resolved ?? requested);
+            return true;
+        }
+
+        static bool SeedPending(IList<string> wanted, FetchResult result)
         {
             if (wanted == null) return false;
             for (int i = 0; i < wanted.Count && _pending.Count < MaxPackages; i++)
             {
                 string uid = wanted[i];
-                if (!IsFetchableUid(uid)) continue;
+                if (!IsFetchableUid(uid) || SkipDependency(uid, null, result)) continue;
                 if (!_visited.Add(uid)) continue;
                 _pending.Add(uid);
             }
@@ -401,10 +412,12 @@ namespace VPB
             FetchPlan plan = new FetchPlan();
             plan.BudgetBytes = BudgetBytes;
             _wave.Clear();
+            _waveRequests.Clear();
 
             for (int i = 0; i < _query.Count; i++)
             {
                 string uid = _query[i];
+                if (SkipDependency(uid, null, result)) continue;
                 JSONClass entry;
                 if (!found.TryGetValue(uid, out entry) || entry == null)
                 {
@@ -426,6 +439,7 @@ namespace VPB
                     continue;
                 }
 
+                if (SkipDependency(uid, SafeUid(pkg), result)) continue;
                 bool needs = true;
                 try { needs = pkg.NeedsDownload; }
                 catch { needs = true; }
@@ -437,6 +451,7 @@ namespace VPB
                 plan.Sizes.Add(size);
                 plan.TotalBytes += size;
                 _wave.Add(pkg);
+                _waveRequests.Add(uid);
             }
 
             return plan;
@@ -455,6 +470,12 @@ namespace VPB
 
         static IEnumerator DownloadWave(HubBrowse hub, FetchResult result)
         {
+            for (int i = _wave.Count - 1; i >= 0; i--)
+                if (SkipDependency(_waveRequests[i], SafeUid(_wave[i]), result))
+                {
+                    _wave.RemoveAt(i);
+                    _waveRequests.RemoveAt(i);
+                }
             int n = _wave.Count;
             if (n == 0) yield break;
 
@@ -589,7 +610,7 @@ namespace VPB
                 {
                     foreach (string dep in deps)
                     {
-                        if (!IsFetchableUid(dep)) continue;
+                        if (!IsFetchableUid(dep) || SkipDependency(dep, null, result)) continue;
                         if (_visited.Contains(dep)) continue;
                         if (_visited.Count >= MaxPackages) break;
 

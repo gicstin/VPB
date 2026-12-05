@@ -496,7 +496,7 @@ namespace VPB
 
         private int ComputeInternalSettingsDefsCacheSignature()
         {
-            int sig = 0;
+            int sig = DependencySkipRules.Saved.Revision;
             try
             {
                 string loc = VPBTranslation.CurrentLocale;

@@ -956,9 +956,10 @@ namespace VPB
             for (int i = 0; i < snapshot.Count; i++)
             {
                 string dep = snapshot[i];
+                if (DependencySkipRules.Saved.Skips(dep)) continue;
                 VarPackage pkg = null;
                 try { pkg = FileManager.GetPackageForDependency(dep, false); } catch { pkg = null; }
-                if (pkg == null || string.IsNullOrEmpty(pkg.Uid)) continue;
+                if (pkg == null || string.IsNullOrEmpty(pkg.Uid) || DependencySkipRules.Saved.Skips(pkg.Uid)) continue;
                 result.Add(pkg.Uid);
                 // Register every installed version of the referenced group, matching stock VaM (which registers all versions on disk).
                 AddAllGroupVersionUids(pkg, result);
@@ -1400,6 +1401,8 @@ namespace VPB
                 if (!string.IsNullOrEmpty(ph)) needed.Add(ph);
             }
 
+            DependencySkipRules.Saved.ExcludeSkippedSceneDependencies(needed, hostUid);
+            DependencySkipRules.Saved.ExcludeSkippedSceneDependencies(pluginHosts, hostUid);
             List<string> added = null;
             if (needed.Count > 0)
             {

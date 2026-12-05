@@ -2411,7 +2411,7 @@ namespace VPB
             DeferRefreshUntilQueueDrains();
             foreach (HubResourcePackageUI missingPackage in missingPackages)
             {
-                if (missingPackage != null && missingPackage.connectedItem != null)
+                if (missingPackage != null && missingPackage.connectedItem != null && !DependencySkipRules.Saved.Skips(missingPackage.connectedItem.Name))
                     missingPackage.connectedItem.Download();
             }
         }

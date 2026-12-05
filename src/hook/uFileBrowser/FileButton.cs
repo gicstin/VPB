@@ -277,9 +277,11 @@ namespace VPB
 
         static bool TryInstallDependencyKey(string key, List<string> outMovedPackageUids, ref bool flag)
         {
+            if (DependencySkipRules.Saved.Skips(key)) return true;
             VarPackage package = FileManager.GetPackageForDependency(key, false);
             if (package != null)
             {
+                if (DependencySkipRules.Saved.Skips(package.Uid)) return true;
                 string path = package.Path;
                 bool dirty = outMovedPackageUids != null
                     ? package.InstallRecursive(outMovedPackageUids)

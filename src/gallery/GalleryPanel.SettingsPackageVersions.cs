@@ -26,6 +26,23 @@ namespace VPB
             forceLatest.SetDefault(false);
             defs.Add(forceLatest);
 
+            foreach (string rule in DependencySkipRules.Saved.ListRules())
+            {
+                string selectedRule = rule;
+                defs.Add(new InternalSettingDefinition
+                {
+                    Key = "pkg_versions.skip." + selectedRule,
+                    GroupKey = "pkg_versions",
+                    Label = string.Format(VPBTranslation.T("settings.pkg_versions.skipped", "Skipped dependency: {0}"), selectedRule),
+                    ControlType = InternalSettingControlType.Button,
+                    ActionLabel = () => VPBTranslation.T("settings.pkg_versions.allow_dep", "Allow"),
+                    OnAction = () =>
+                    {
+                        if (TrySetDependencySkipRule(selectedRule, false)) RefreshInternalSettingsListRows(true);
+                    }
+                });
+            }
+
             int excludedCount = 0;
             try { excludedCount = DependencyWhitelistManager.Instance.GetWhitelistedPackageGroups().Count; }
             catch { excludedCount = 0; }

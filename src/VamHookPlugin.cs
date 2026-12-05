@@ -1217,8 +1217,9 @@ namespace VPB
             AutoInstalled = true;
             foreach (var item in FileEntry.AutoInstallLookup)
             {
+                if (DependencySkipRules.Saved.Skips(item)) continue;
                 var pkg = FileManager.GetPackage(item);
-                if (pkg != null)
+                if (pkg != null && !DependencySkipRules.Saved.Skips(pkg.Uid))
                 {
                     bool dirty = pkg.InstallSelf();
                     if (dirty) flag = true;

@@ -233,6 +233,10 @@ namespace VPB
                 catch { }
             }
 
+            string selectedHostUid = PackageHidePrefs.TryGetPackageUidForEntry(entry);
+            if (string.IsNullOrEmpty(selectedHostUid) && entry != null)
+                selectedHostUid = VamOnDemandLoader.UidFromEntryPath(entry.Uid);
+            DependencySkipRules.Saved.ExcludeSkippedSceneDependencies(needed, selectedHostUid);
             return needed.ToList();
         }
 
@@ -873,6 +877,7 @@ namespace VPB
                 + " installed=" + result.Installed
                 + " notOnHub=" + result.NotOnHub.Count
                 + " unresolved=" + result.Unresolved.Count
+                + " skipped=" + result.Skipped.Count
                 + " bytes=" + result.Bytes);
 
             if (result.Outcome == VpbHubDependencyFetcher.Outcome.Failed

@@ -504,7 +504,7 @@ namespace VPB
             for (int i = 0; i < packages.Count; i++)
             {
                 HubResourcePackage package = packages[i];
-                if (package != null && package.NeedsDownload)
+                if (package != null && package.NeedsDownload && !(package.IsDependency && DependencySkipRules.Saved.Skips(package.Name)))
                 {
                     quickDownloadPackages.Add(package);
                     package.Download();

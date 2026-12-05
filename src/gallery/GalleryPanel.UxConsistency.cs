@@ -291,6 +291,42 @@ namespace VPB
             catch { return null; }
         }
 
+        private bool TrySetDependencySkipRule(string rule, bool blocked)
+        {
+            if (DependencySkipRules.Saved.SetRule(rule, blocked)) return true;
+            ShowTemporaryStatus(string.Format(VPBTranslation.T("gallery.hubdep.skip_save_failed", "Could not save dependency rule {0}. See the log."), rule), 5f);
+            return false;
+        }
+
+        private void AddDependencySkipAction(string uid, bool allVersions)
+        {
+            string rule = DependencySkipRules.RuleFor(uid, allVersions);
+            if (rule == null) return;
+            bool blocked = DependencySkipRules.Saved.ContainsRule(rule);
+            string label;
+            if (allVersions)
+                label = blocked
+                    ? VPBTranslation.T("gallery.gridctx.allow_all_versions", "Allow all versions")
+                    : VPBTranslation.T("gallery.gridctx.skip_all_versions", "Skip all versions");
+            else
+                label = blocked
+                    ? VPBTranslation.T("gallery.gridctx.allow_this_version", "Allow this version")
+                    : VPBTranslation.T("gallery.gridctx.skip_this_version", "Skip this version");
+
+            GameObject row = UI.AddStretchPopupMenuRow(_gridCtxMenuPanelGO.transform, label, () =>
+            {
+                if (!TrySetDependencySkipRule(rule, !blocked)) return;
+                CloseGridContextMenu();
+                if (IsSettingsPanelOpen()) RefreshInternalSettingsListRows(true);
+            });
+            Text text = row != null ? row.GetComponentInChildren<Text>() : null;
+            if (text != null)
+            {
+                text.horizontalOverflow = HorizontalWrapMode.Wrap;
+                text.verticalOverflow = VerticalWrapMode.Truncate;
+            }
+        }
+
         private void GridCtxBuildRootPage()
         {
             FileEntry file = _gridCtxMenuFile;
@@ -308,6 +344,12 @@ namespace VPB
                 if (title.Length > 28) title = title.Substring(0, 26) + "…";
             }
             GridCtxAddTitle(title);
+
+            if (file is MissingPackageListEntry || (file is VirtualFileEntry && !(file is InternalSettingRowEntry)))
+            {
+                AddDependencySkipAction(file.Uid, false);
+                AddDependencySkipAction(file.Uid, true);
+            }
 
             GridCtxAddAction(
                 VPBTranslation.T("gallery.gridctx.apply", "Apply"),

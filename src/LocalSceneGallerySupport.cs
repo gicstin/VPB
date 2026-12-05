@@ -363,8 +363,9 @@ namespace VPB
                     if (string.IsNullOrEmpty(uid)) continue;
                     try
                     {
+                        if (DependencySkipRules.Saved.Skips(uid)) continue;
                         VarPackage pkg = FileManager.GetPackage(uid);
-                        if (pkg != null && pkg.InstallSelf())
+                        if (pkg != null && !DependencySkipRules.Saved.Skips(pkg.Uid) && pkg.InstallSelf())
                             dirty = true;
                     }
                     catch { }

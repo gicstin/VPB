@@ -3344,6 +3344,7 @@ namespace VPB
 
 		public static VarPackage GetPackageForDependency(string dependencyId, bool ensureInstalled = true)
 		{
+			if (ensureInstalled && DependencySkipRules.Saved.Skips(dependencyId)) ensureInstalled = false;
 			string resolvedId = MaybeForceLatestDependency(dependencyId);
 			VarPackage pkg = GetPackage(resolvedId, ensureInstalled);
 			if (pkg != null) return pkg;
@@ -4082,6 +4083,7 @@ namespace VPB
 			else if ((match = Regex.Match(text, "^([^\\.]+\\.[^\\.]+\\.[0-9]+):")).Success)
 			{
 				string value5 = match.Groups[1].Value;
+				if (DependencySkipRules.Saved.Skips(value5)) return text;
 				string forcedExact = TryForceLatestDependencyUid(value5);
 				if (!string.IsNullOrEmpty(forcedExact) && !ForcedTargetHasEntry(value5, forcedExact, text.Substring(value5.Length)))
 					forcedExact = null;
@@ -4474,13 +4476,13 @@ namespace VPB
 				catch { }
 			}
 
-			if (value != null && ensureInstalled) EnsurePackageInstalled(value);
+			if (value != null && ensureInstalled && !DependencySkipRules.Saved.Skips(packageUidOrPath)) EnsurePackageInstalled(value);
 			return value;
 		}
 
 		private static void EnsurePackageInstalled(VarPackage package)
 		{
-			if (package == null) return;
+			if (package == null || DependencySkipRules.Saved.Skips(package.Uid)) return;
 
 			// Scan-whitelist: packages already in AddonPackages/ need no install/move work.
 			if (ScanWhitelistManager.Instance.IsEnabled)

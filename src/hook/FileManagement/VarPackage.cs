@@ -2383,9 +2383,11 @@ namespace VPB
 				{
 					foreach (var key in this.RecursivePackageDependencies)
 					{
+						if (DependencySkipRules.Saved.Skips(key)) continue;
 						VarPackage package = FileManager.GetPackageForDependency(key, false);
 						if (package != null)
 						{
+							if (DependencySkipRules.Saved.Skips(package.Uid)) continue;
 							bool dirty2= package.InstallRecursive(visited, outMovedPackageUids, counts);
 							if (dirty2) flag = true;
 						}

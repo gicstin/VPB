@@ -6,6 +6,29 @@ namespace VPB
     {
         internal const long MinValidBytes = 2;
 
+        internal static bool TryReplaceWithBackup(string path, string text)
+        {
+            if (string.IsNullOrEmpty(path) || text == null) return false;
+            string temp = path + "." + System.Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temp, text);
+                if (File.Exists(path)) File.Replace(temp, path, path + ".bak");
+                else File.Move(temp, path);
+                return true;
+            }
+            catch (System.Exception ex)
+            {
+                LogUtil.LogError("[VPB] Could not save " + path + ": " + ex.Message);
+                return false;
+            }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); }
+                catch (System.Exception ex) { LogUtil.LogWarning("[VPB] Could not remove " + temp + ": " + ex.Message); }
+            }
+        }
+
         internal static bool TryWriteWithBackup(string path, string text)
         {
             if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(text)) return false;

@@ -121,8 +121,9 @@ namespace VPB
             if (path.Contains(":"))
             {
                 string packagename = path.Substring(0,path.IndexOf(":", StringComparison.Ordinal));
+                if (DependencySkipRules.Saved.Skips(packagename)) return;
                 var package = FileManager.GetPackage(packagename);
-                if (package != null)
+                if (package != null && !DependencySkipRules.Saved.Skips(package.Uid))
                 {
                     var movedUids = new List<string>();
                     bool dirty = package.InstallRecursive(movedUids);

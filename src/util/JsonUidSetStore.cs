@@ -48,10 +48,12 @@ namespace VPB
         {
             uid = Normalize(uid);
             if (string.IsNullOrEmpty(uid)) return false;
-            lock (_lockObj)
-            {
-                return _items.Contains(uid);
-            }
+            lock (_lockObj) return _items.Contains(uid);
+        }
+
+        internal int Count
+        {
+            get { lock (_lockObj) return _items.Count; }
         }
 
         internal bool Set(string uid, bool on, bool save)
@@ -73,10 +75,35 @@ namespace VPB
 
         internal HashSet<string> Copy()
         {
+            lock (_lockObj) return new HashSet<string>(_items, _comparer);
+        }
+
+        internal bool TrySetAndSave(string uid, bool on, out bool changed)
+        {
+            changed = false;
+            uid = Normalize(uid);
+            if (string.IsNullOrEmpty(uid) || !_hasLoadedSuccessfully) return false;
             lock (_lockObj)
             {
-                if (_comparer != null) return new HashSet<string>(_items, _comparer);
-                return new HashSet<string>(_items);
+                if (_items.Contains(uid) == on) return true;
+                var next = new HashSet<string>(_items, _comparer);
+                if (on) next.Add(uid);
+                else next.Remove(uid);
+                try
+                {
+                    string json;
+                    lock (LogUtil.JsonLock) json = JsonConvert.SerializeObject(new List<string>(next), Formatting.Indented);
+                    if (!VpbAtomicTextFile.TryReplaceWithBackup(_jsonPath, json)) return false;
+                }
+                catch (Exception ex)
+                {
+                    LogUtil.LogError("[VPB] Could not save " + _fileName + ": " + ex.Message);
+                    return false;
+                }
+                if (on) _items.Add(uid);
+                else _items.Remove(uid);
+                changed = true;
+                return true;
             }
         }
 
