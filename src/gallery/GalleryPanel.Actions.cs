@@ -2080,7 +2080,6 @@ namespace VPB
             }
             else
             {
-                TryOnAbandonForSceneLoad();
                 UI.LoadSceneFile(applyFile, this);
             }
         }

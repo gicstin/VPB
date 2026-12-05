@@ -116,6 +116,7 @@ namespace VPB
 
         private void Update()
         {
+            CloseHubFetchConfirmModalIfAbandoned();
             if (canvas != null && !canvas.enabled)
             {
                 try { RemoveModeHidePopup(); RemoveModeClearHelp(); } catch { }
@@ -139,7 +140,6 @@ namespace VPB
             try { TickOutliner(); } catch { }
             try { InsightsPumpMainThread(); } catch { }
             try { RemoveModeUpdate(); } catch { }
-            CloseHubFetchConfirmModalIfAbandoned();
 
             if (VpbPerfDiag.CachedEnabled) VpbPerfDiag.GalUpdateFull++;
 

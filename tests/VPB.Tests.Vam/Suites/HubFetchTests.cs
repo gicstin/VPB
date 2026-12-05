@@ -51,6 +51,19 @@ namespace VPB.Tests
             Assert.Equal(expected, VpbHubDependencyFetcher.NormalizeMode(stored));
         }
 
+        [Theory]
+        [InlineData(VpbHubDependencyFetcher.ConfirmChoice.Cancel, false, VpbHubDependencyFetcher.Outcome.Declined)]
+        [InlineData(VpbHubDependencyFetcher.ConfirmChoice.LaunchAnyway, false, VpbHubDependencyFetcher.Outcome.LaunchWithoutDownload)]
+        [InlineData(VpbHubDependencyFetcher.ConfirmChoice.Download, true, VpbHubDependencyFetcher.Outcome.NothingToDo)]
+        public void OnlyDownloadStartsTheFirstDownloadWave(VpbHubDependencyFetcher.ConfirmChoice choice,
+            bool shouldDownload, VpbHubDependencyFetcher.Outcome expected)
+        {
+            var result = new VpbHubDependencyFetcher.FetchResult();
+            Assert.Equal(shouldDownload, VpbHubDependencyFetcher.ApplyConfirmation(choice, result));
+            Assert.Equal(expected, result.Outcome);
+            Assert.Equal(choice == VpbHubDependencyFetcher.ConfirmChoice.Cancel, result.Cancelled);
+        }
+
         [Fact]
         public void PlanIsOverBudgetOnlyWhenABudgetExists()
         {

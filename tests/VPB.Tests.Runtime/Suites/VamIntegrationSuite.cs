@@ -12,6 +12,128 @@ namespace VPB.Tests.Runtime
     public static class VamIntegrationSuite
     {
         [VpbRuntimeTest]
+        public static void MissingPackagePromptDistinguishesLaunchDownloadAndCancel()
+        {
+            GalleryPanel host = null;
+            if (Gallery.singleton != null && !VpbHubDependencyFetcher.Busy)
+                foreach (GalleryPanel panel in Gallery.singleton.Panels)
+                    if (panel != null && panel.CanHostHubFetchModal && !panel.IsHubFetchConfirmOpen)
+                    {
+                        host = panel;
+                        break;
+                    }
+            if (host == null) RuntimeAssert.Inconclusive("Open a gallery panel with no pending Hub download.");
+            if (Gallery.IsSuppressed() || LogUtil.IsSceneClickActive() || !VpbHubDependencyFetcher.AutoFetchEnabled)
+                RuntimeAssert.Inconclusive("Wait for scene loading to finish and enable fetching missing packages.");
+            var plan = new VpbHubDependencyFetcher.FetchPlan();
+            plan.Names.Add("Creator.Example.1");
+            plan.Sizes.Add(1024);
+            plan.TotalBytes = 1024;
+            var cancel = VPBTranslation.T("gallery.hubfetch.confirm.cancel", "Cancel");
+            var launch = VPBTranslation.T("gallery.hubfetch.confirm.launch_anyway", "Launch anyway");
+            var download = VPBTranslation.T("gallery.hubfetch.confirm.download_short", "Download");
+            var close = VPBTranslation.T("gallery.side.close", "Close");
+            try
+            {
+                var answer = ClickSceneHubChoice(host, plan, cancel, cancel, launch, download);
+                RuntimeAssert.True(answer == VpbHubDependencyFetcher.ConfirmChoice.Cancel,
+                    "Cancel must decline the pending launch.");
+                CheckDeclinedScenePreparation(answer == VpbHubDependencyFetcher.ConfirmChoice.Cancel);
+                RuntimeAssert.True(ClickSceneHubChoice(host, plan, launch, cancel, launch, download)
+                    == VpbHubDependencyFetcher.ConfirmChoice.LaunchAnyway, "Launch anyway must skip the download.");
+                RuntimeAssert.True(ClickSceneHubChoice(host, plan, download, cancel, launch, download)
+                    == VpbHubDependencyFetcher.ConfirmChoice.Download, "Download must fetch missing packages.");
+                bool? standalone = null;
+                host.RequestHubFetchConfirm(plan, ok => standalone = ok);
+                var singleDownload = VPBTranslation.T("gallery.hubfetch.confirm.download_one", "Download 1 package");
+                ClickHubButton(host, singleDownload, cancel, singleDownload);
+                RuntimeAssert.True(standalone == true, "Standalone Download must fetch the package.");
+
+                plan.Names.Clear();
+                plan.Sizes.Clear();
+                plan.NotOnHub.Add("Creator.Example.1");
+                RuntimeAssert.True(ClickSceneHubChoice(host, plan, launch, cancel, launch)
+                    == VpbHubDependencyFetcher.ConfirmChoice.LaunchAnyway, "Unavailable packages must still allow launch.");
+                host.RequestHubFetchConfirm(plan, ok => standalone = ok);
+                ClickHubButton(host, close, close);
+                RuntimeAssert.True(standalone == false, "Standalone Close must exit the unavailable list.");
+            }
+            finally
+            {
+                if (host.IsHubFetchConfirmOpen)
+                    typeof(GalleryPanel).GetMethod("HideHubFetchConfirmModal",
+                        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(host, null);
+            }
+        }
+
+        private static VpbHubDependencyFetcher.ConfirmChoice? ClickSceneHubChoice(GalleryPanel host,
+            VpbHubDependencyFetcher.FetchPlan plan, string click, params string[] labels)
+        {
+            VpbHubDependencyFetcher.ConfirmChoice? answer = null;
+            host.RequestSceneHubFetchConfirm(plan, value => answer = value);
+            ClickHubButton(host, click, labels);
+            return answer;
+        }
+
+        private static void ClickHubButton(GalleryPanel host, string click, params string[] labels)
+        {
+            GameObject modal = (GameObject)typeof(GalleryPanel).GetField("_hubFetchModalRoot",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(host);
+            var shown = new HashSet<string>();
+            UnityEngine.UI.Button selected = null;
+            foreach (var button in modal.GetComponentsInChildren<UnityEngine.UI.Button>())
+            {
+                if (button.transform.parent.name != "Buttons") continue;
+                var label = button.GetComponentInChildren<UnityEngine.UI.Text>();
+                if (label == null) continue;
+                shown.Add(label.text);
+                if (label.text == click) selected = button;
+            }
+            RuntimeAssert.True(shown.SetEquals(labels), "Prompt choices must match the pending action and Hub availability.");
+            RuntimeAssert.NotNull(selected, "The requested Hub prompt button is missing.");
+            selected.onClick.Invoke();
+            RuntimeAssert.False(host.IsHubFetchConfirmOpen, "Choosing an action must close the Hub prompt.");
+        }
+
+        private static void CheckDeclinedScenePreparation(bool declined)
+        {
+            const string path = "Saves/scene/VPB-test-cancel.json";
+            var flags = System.Reflection.BindingFlags.NonPublic;
+            Type stateType = typeof(UI).GetNestedType("SceneLoadPrepOutcome", flags);
+            object state = Activator.CreateInstance(stateType, true);
+            var prepare = typeof(UI).GetMethod("PrepareSceneEntryCoroutine", flags | System.Reflection.BindingFlags.Static);
+            IEnumerator routine = (IEnumerator)prepare.Invoke(null, new object[] {
+                null, null, path, true, RefreshScope.InstallOnly, "test", "test", state });
+            LogUtil.BeginSceneClick(path);
+            try
+            {
+                RuntimeAssert.True(routine.MoveNext(), "Preparation should begin before asking about dependencies.");
+                RuntimeAssert.True(routine.MoveNext(), "Preparation should check installed dependencies.");
+                IEnumerator ensureInstalled = (IEnumerator)routine.Current;
+                while (ensureInstalled.MoveNext()) { }
+                RuntimeAssert.True(routine.MoveNext(), "Preparation must inspect the dependency result.");
+                stateType.GetField("EnsureResult").SetValue(state, new SceneLoadingUtils.EnsureInstalledResult {
+                    MissingCount = 1, MissingKeys = new List<string> { "Creator.Example.1" } });
+                RuntimeAssert.True(routine.MoveNext() && routine.Current is IEnumerator,
+                    "A missing dependency must yield the Hub request before launch.");
+                stateType.GetField("Cancelled").SetValue(state, declined);
+                RuntimeAssert.False(routine.MoveNext(), "Declining the Hub request must immediately stop preparation.");
+                RuntimeAssert.False((bool)stateType.GetField("Success").GetValue(state),
+                    "Both launch callers require unsuccessful preparation to keep the current scene.");
+                RuntimeAssert.True(stateType.GetField("NormalizedPath").GetValue(state) == null,
+                    "No scene should be prepared for the loader after cancelling.");
+                RuntimeAssert.False(Gallery.IsSuppressed() || LogUtil.IsSceneClickActive(),
+                    "The next scene selection must have refresh and timing available.");
+            }
+            finally
+            {
+                Gallery.SuppressAutoRefresh(false);
+                LogUtil.CancelSceneClick(path);
+                ((IDisposable)routine).Dispose();
+            }
+        }
+
+        [VpbRuntimeTest]
         public static void SuperControllerIsAvailable()
         {
             RuntimeAssert.NotNull(SuperController.singleton,

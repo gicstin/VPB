@@ -27,8 +27,11 @@ namespace VPB
             Complete,
             Partial,
             Declined,
-            Failed
+            Failed,
+            LaunchWithoutDownload
         }
+
+        public enum ConfirmChoice { Cancel, Download, LaunchAnyway }
 
         public sealed class FetchPlan
         {
@@ -58,6 +61,7 @@ namespace VPB
         public sealed class FetchResult
         {
             public Outcome Outcome = Outcome.NothingToDo;
+            internal bool Cancelled;
             public string FailReason;
             public int Installed;
             public int Rounds;
@@ -162,6 +166,15 @@ namespace VPB
             string bannerTitle,
             ConfirmRequest confirm,
             Action<FetchResult> onDone)
+        {
+            Action<FetchPlan, Action<ConfirmChoice>> prompt = null;
+            if (confirm != null)
+                prompt = (plan, answer) => confirm(plan, ok => answer(ok ? ConfirmChoice.Download : ConfirmChoice.Cancel));
+            return FetchWithChoices(wanted, bannerTitle, prompt, onDone);
+        }
+
+        internal static IEnumerator FetchWithChoices(IList<string> wanted, string bannerTitle,
+            Action<FetchPlan, Action<ConfirmChoice>> confirm, Action<FetchResult> onDone)
         {
             FetchResult result = new FetchResult();
 
@@ -285,7 +298,7 @@ namespace VPB
 
                     if (result.Rounds == 0)
                     {
-                        bool proceed = true;
+                        ConfirmChoice choice = ConfirmChoice.Download;
                         if (confirm != null)
                         {
                             bool answered = false;
@@ -293,24 +306,23 @@ namespace VPB
                                 "gallery.hubfetch.phase.waiting", "Waiting for your answer…"));
                             try
                             {
-                                confirm(plan, delegate (bool ok) { proceed = ok; answered = true; });
+                                confirm(plan, value => { if (!answered) { choice = value; answered = true; } });
                             }
                             catch (Exception e)
                             {
                                 LogUtil.LogWarning("[VPB.HubFetch] confirmation prompt failed: " + e.Message);
                                 answered = true;
-                                proceed = false;
+                                choice = ConfirmChoice.Cancel;
                             }
 
                             float confirmDeadline = Time.realtimeSinceStartup + ConfirmTimeoutSeconds;
                             while (!answered && !_cancel && Time.realtimeSinceStartup < confirmDeadline)
                                 yield return null;
 
-                            if (!answered) proceed = false;
+                            if (!answered) choice = ConfirmChoice.Cancel;
                         }
                         else if (plan.OverBudget || plan.HasUnknownSizes)
                         {
-                            proceed = false;
                             Finish(result, Outcome.Failed, plan.OverBudget
                                 ? OverBudgetMessage(plan)
                                 : UnknownSizeMessage(plan));
@@ -318,11 +330,7 @@ namespace VPB
                         }
 
                         if (_cancel) break;
-                        if (!proceed)
-                        {
-                            Finish(result, Outcome.Declined, null);
-                            yield break;
-                        }
+                        if (!ApplyConfirmation(choice, result)) yield break;
                     }
 
                     _approvedBytes += plan.TotalBytes;
@@ -353,12 +361,21 @@ namespace VPB
             }
             finally
             {
+                result.Cancelled |= _cancel;
                 _running = false;
                 _cancel = false;
                 try { VpbProgressService.EndHubFetch(); } catch { }
                 _wave.Clear();
                 if (onDone != null) onDone(result);
             }
+        }
+
+        internal static bool ApplyConfirmation(ConfirmChoice choice, FetchResult result)
+        {
+            if (choice == ConfirmChoice.Download) return true;
+            result.Cancelled = choice != ConfirmChoice.LaunchAnyway;
+            Finish(result, result.Cancelled ? Outcome.Declined : Outcome.LaunchWithoutDownload, null);
+            return false;
         }
 
         static void ResetState()

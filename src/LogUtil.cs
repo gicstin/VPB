@@ -428,6 +428,14 @@ namespace VPB
             return sceneClickActive;
         }
 
+        internal static void CancelSceneClick(string path)
+        {
+            if (!string.Equals(sceneClickName, path, StringComparison.OrdinalIgnoreCase)) return;
+            sceneClickStopwatch.Reset();
+            sceneClickActive = false;
+            sceneClickName = null;
+        }
+
         public static void SceneClickUpdate()
         {
             if (!sceneClickActive)

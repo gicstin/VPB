@@ -1,4 +1,4 @@
-﻿using VPB.src.util;
+using VPB.src.util;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -454,6 +454,7 @@ namespace VPB
         private sealed class SceneLoadPrepOutcome
         {
             public bool Success;
+            public bool Cancelled;
             public bool DepsChanged;
             public SceneLoadingUtils.EnsureInstalledResult EnsureResult;
             public List<string> MovedUids;
@@ -511,6 +512,14 @@ namespace VPB
                 && !VpbHubDependencyFetcher.Busy)
             {
                 yield return FetchMissingFromHubCoroutine(entry, panel, outcome);
+                if (outcome.Cancelled)
+                {
+                    FinalizeSceneLoadCleanup(outcome.CleanupState, "dependency prompt cancelled");
+                    LogUtil.CancelSceneClick(path);
+                    if (outcome.DepsChanged)
+                        FileManagerBridge.Refresh(refreshReasonInstalled, depsChangedRefreshScope, outcome.MovedUids);
+                    yield break;
+                }
                 yield return null;
             }
 
@@ -859,8 +868,8 @@ namespace VPB
                 yield break;
             }
 
-            VpbHubDependencyFetcher.ConfirmRequest confirm = ask
-                ? new VpbHubDependencyFetcher.ConfirmRequest(host.RequestHubFetchConfirm)
+            Action<VpbHubDependencyFetcher.FetchPlan, Action<VpbHubDependencyFetcher.ConfirmChoice>> confirm = ask
+                ? new Action<VpbHubDependencyFetcher.FetchPlan, Action<VpbHubDependencyFetcher.ConfirmChoice>>(host.RequestSceneHubFetchConfirm)
                 : null;
 
             string title = string.Format(
@@ -868,7 +877,7 @@ namespace VPB
                 entry != null ? (entry.Name ?? "scene") : "scene");
 
             VpbHubDependencyFetcher.FetchResult result = null;
-            yield return VpbHubDependencyFetcher.Fetch(
+            yield return VpbHubDependencyFetcher.FetchWithChoices(
                 outcome.EnsureResult.MissingKeys, title, confirm, r => result = r);
 
             if (result == null) yield break;
@@ -879,6 +888,12 @@ namespace VPB
                 + " unresolved=" + result.Unresolved.Count
                 + " skipped=" + result.Skipped.Count
                 + " bytes=" + result.Bytes);
+
+            if (result.Cancelled)
+            {
+                outcome.Cancelled = true;
+                yield break;
+            }
 
             if (result.Outcome == VpbHubDependencyFetcher.Outcome.Failed
                 && !string.IsNullOrEmpty(result.FailReason))
@@ -973,7 +988,8 @@ namespace VPB
             if (!prep.Success || string.IsNullOrEmpty(prep.NormalizedPath))
             {
                 EndSceneLoadBanner();
-                StatusBrief(panel, VPBTranslation.T("ctx.merge.prep_failed", "Merge failed — prep unsuccessful."));
+                if (!prep.Cancelled)
+                    StatusBrief(panel, VPBTranslation.T("ctx.merge.prep_failed", "Merge failed — prep unsuccessful."));
                 yield break;
             }
 
@@ -1268,6 +1284,7 @@ namespace VPB
                 yield break;
             }
 
+            if (panel != null) panel.TryOnAbandonForSceneLoad();
             yield return InvokeSceneLoadCoroutine(
                 prep.NormalizedPath,
                 merge: false,

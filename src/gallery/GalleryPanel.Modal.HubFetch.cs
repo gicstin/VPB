@@ -3,13 +3,14 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using ConfirmChoice = VPB.VpbHubDependencyFetcher.ConfirmChoice;
 
 namespace VPB
 {
     public partial class GalleryPanel
     {
         private GameObject _hubFetchModalRoot;
-        private Action<bool> _hubFetchAnswer;
+        private Action<ConfirmChoice> _hubFetchAnswer;
 
         private const int HubFetchModalMaxRows = 40;
         private const int HubFetchMinVisibleRows = 2;
@@ -29,50 +30,55 @@ namespace VPB
 
         public void RequestHubFetchConfirm(VpbHubDependencyFetcher.FetchPlan plan, Action<bool> answer)
         {
-            if (plan == null || plan.IsEmpty)
-            {
-                if (answer != null) answer(false);
-                return;
-            }
-            if (backgroundBoxGO == null)
-            {
-                if (answer != null) answer(!plan.OverBudget);
-                return;
-            }
-
-            AnswerHubFetchConfirm(false);
-            _hubFetchAnswer = answer;
-            BuildHubFetchConfirmModal(plan);
+            ShowHubFetchConfirm(plan, false, choice => { if (answer != null) answer(choice == ConfirmChoice.Download); });
         }
 
-        private void AnswerHubFetchConfirm(bool proceed)
+        public void RequestSceneHubFetchConfirm(VpbHubDependencyFetcher.FetchPlan plan, Action<ConfirmChoice> answer)
         {
-            Action<bool> cb = _hubFetchAnswer;
+            ShowHubFetchConfirm(plan, true, answer);
+        }
+
+        private void ShowHubFetchConfirm(VpbHubDependencyFetcher.FetchPlan plan, bool forLaunch, Action<ConfirmChoice> answer)
+        {
+            if (plan == null || plan.IsEmpty || !CanHostHubFetchModal)
+            {
+                if (answer != null) answer(ConfirmChoice.Cancel);
+                return;
+            }
+
+            HideHubFetchConfirmModal();
+            _hubFetchAnswer = answer;
+            BuildHubFetchConfirmModal(plan, forLaunch);
+        }
+
+        private void AnswerHubFetchConfirm(ConfirmChoice choice)
+        {
+            Action<ConfirmChoice> cb = _hubFetchAnswer;
             _hubFetchAnswer = null;
             if (cb != null)
             {
-                try { cb(proceed); }
+                try { cb(choice); }
                 catch (Exception ex) { LogUtil.LogError("[VPB] hub fetch answer failed: " + ex.Message); }
             }
         }
 
-        private void CloseHubFetchConfirmModal(bool proceed)
+        private void CloseHubFetchConfirmModal(ConfirmChoice choice)
         {
             if (_hubFetchModalRoot != null)
             {
-                try { UnityEngine.Object.Destroy(_hubFetchModalRoot); }
+                try { _hubFetchModalRoot.SetActive(false); UnityEngine.Object.Destroy(_hubFetchModalRoot); }
                 catch { }
                 _hubFetchModalRoot = null;
             }
-            AnswerHubFetchConfirm(proceed);
+            AnswerHubFetchConfirm(choice);
         }
 
         private void HideHubFetchConfirmModal()
         {
-            CloseHubFetchConfirmModal(false);
+            CloseHubFetchConfirmModal(ConfirmChoice.Cancel);
         }
 
-        private void BuildHubFetchConfirmModal(VpbHubDependencyFetcher.FetchPlan plan)
+        private void BuildHubFetchConfirmModal(VpbHubDependencyFetcher.FetchPlan plan, bool forLaunch)
         {
             float s = ChromeScale;
             GalleryModalTypography type = new GalleryModalTypography(s);
@@ -162,23 +168,23 @@ namespace VPB
             UI.AddHLG(btnRow, spacing: gap, childForceExpandWidth: true, childForceExpandHeight: false);
             UI.AddLE(btnRow, minHeight: rowH, preferredHeight: rowH, flexibleHeight: 0f);
 
-            GameObject skip = UI.CreateChromeLayoutButton(btnRow.transform, 0f, rowH,
-                plan.Names.Count == 0
-                    ? VPBTranslation.T("gallery.hubfetch.confirm.cancel", "Cancel")
-                    : VPBTranslation.T("gallery.hubfetch.confirm.skip", "Continue without them"),
-                bodyFont, UI.ChromeMid, () => CloseHubFetchConfirmModal(false));
-            AddDynamicTooltip(skip, () => VPBTranslation.T("gallery.hubfetch.confirm.skip_tip",
-                plan.Names.Count == 0
-                    ? "Close this list without downloading anything."
-                    : "Load now. Anything the missing packages provide will be absent from the scene."));
+            bool available = plan.Names.Count > 0;
+            string dismissLabel = forLaunch || available
+                ? VPBTranslation.T("gallery.hubfetch.confirm.cancel", "Cancel")
+                : VPBTranslation.T("gallery.side.close", "Close");
+            UI.CreateChromeLayoutButton(btnRow.transform, 0f, rowH, dismissLabel,
+                bodyFont, UI.ChromeMid, HideHubFetchConfirmModal);
 
-            GameObject download = UI.CreateChromeLayoutButton(btnRow.transform, 0f, rowH,
-                HubFetchDownloadLabel(plan),
-                bodyFont, UI.AccentGreen, () => CloseHubFetchConfirmModal(true));
-            AddDynamicTooltip(download, () => VPBTranslation.T("gallery.hubfetch.confirm.download_tip",
-                plan.Names.Count == 0
-                    ? "Close this list. These packages are not available from the Hub."
-                    : "Fetch these from the Hub, plus anything they turn out to need, then load."));
+            if (forLaunch)
+                UI.CreateChromeLayoutButton(btnRow.transform, 0f, rowH,
+                    VPBTranslation.T("gallery.hubfetch.confirm.launch_anyway", "Launch anyway"),
+                    bodyFont, available ? UI.ChromeMid : UI.AccentGreen,
+                    () => CloseHubFetchConfirmModal(ConfirmChoice.LaunchAnyway));
+
+            if (!available) return;
+            UI.CreateChromeLayoutButton(btnRow.transform, 0f, rowH,
+                forLaunch ? VPBTranslation.T("gallery.hubfetch.confirm.download_short", "Download") : HubFetchDownloadLabel(plan),
+                bodyFont, UI.AccentGreen, () => CloseHubFetchConfirmModal(ConfirmChoice.Download));
         }
 
         private static string HubFetchSummary(VpbHubDependencyFetcher.FetchPlan plan)
@@ -228,8 +234,6 @@ namespace VPB
 
         private static string HubFetchDownloadLabel(VpbHubDependencyFetcher.FetchPlan plan)
         {
-            if (plan.Names.Count == 0)
-                return VPBTranslation.T("gallery.hubfetch.confirm.continue", "Continue");
             if (plan.OverBudget)
                 return VPBTranslation.T("gallery.hubfetch.confirm.download_anyway", "Download anyway");
             return string.Format(
@@ -268,8 +272,8 @@ namespace VPB
         private void CloseHubFetchConfirmModalIfAbandoned()
         {
             if (_hubFetchModalRoot == null) return;
-            if (VpbHubDependencyFetcher.Busy) return;
-            CloseHubFetchConfirmModal(false);
+            if (VpbHubDependencyFetcher.Busy && CanHostHubFetchModal) return;
+            HideHubFetchConfirmModal();
         }
 
         public void FetchMissingDependenciesForSelection()
