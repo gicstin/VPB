@@ -14,6 +14,8 @@ namespace VPB
         private const float TitleSearchChipHostPadRef = GalleryUiDesignTokens.HairGapRef;
 
         private readonly List<TitleSearchChip> _titleSearchChips = new List<TitleSearchChip>(8);
+        private readonly List<TitleSearchChip> _visibleSearchChips = new List<TitleSearchChip>(8);
+        private int _firstUserFilterChip;
         private readonly List<GameObject> _titleSearchChipButtons = new List<GameObject>(8);
         private readonly List<GameObject> _titleSearchChipPool = new List<GameObject>(8);
         private const int TitleSearchChipPoolMaxIdle = 24;
@@ -68,7 +70,7 @@ namespace VPB
                 new Color(0.35f, 0.18f, 0.18f, 0.92f),
                 () =>
                 {
-                    try { ClearTitleBarSearch(); } catch { }
+                    try { ClearTitleBarSearch(includeUserFilters: true); } catch { }
                 });
             _titleSearchChipClearAllGO.name = "TitleSearchChipClearAll";
             _titleSearchChipClearAllRT = _titleSearchChipClearAllGO.GetComponent<RectTransform>();
@@ -372,21 +374,32 @@ namespace VPB
             catch { }
         }
 
-        private void CaptureTitleSearchClearUndo()
+        private void CaptureTitleSearchClearUndo(bool includeUserFilters = false)
         {
             string snap = null;
             if (HasTitleSearchChips())
                 snap = GalleryTitleSearchChipUtil.Serialize(_titleSearchChips);
             if (string.IsNullOrEmpty(snap))
                 snap = nameFilter ?? "";
-            if (string.IsNullOrEmpty(snap))
+            if (string.IsNullOrEmpty(snap) && !includeUserFilters)
             {
                 return;
             }
 
             string snapCopy = snap;
+            var includes = includeUserFilters ? new List<string>(activeUserTags) : null;
+            var excludes = includeUserFilters ? new List<string>(excludedUserTags) : null;
             PushUndo(() =>
             {
+                if (includeUserFilters)
+                {
+                    activeUserTags.UnionWith(includes);
+                    excludedUserTags.ExceptWith(includes);
+                    excludedUserTags.UnionWith(excludes);
+                    activeUserTags.ExceptWith(excludes);
+                    userTagsCached = false;
+                    try { RefreshFilesAndTabs(); } catch { }
+                }
                 try { SetNameFilter(snapCopy); } catch { }
                 try { HydrateTitleSearchChipsFromCurrentFilter(); } catch { }
                 try { SetTitleSearchDraftText("", null); } catch { }
@@ -684,6 +697,17 @@ namespace VPB
 
         internal void TitleSearchMoveChipToPolarity(int chipIndex, TitleSearchChipPolarity polarity)
         {
+            if (chipIndex >= _firstUserFilterChip && chipIndex < _visibleSearchChips.Count)
+            {
+                TitleSearchChip chip = _visibleSearchChips[chipIndex];
+                bool exclude = polarity == TitleSearchChipPolarity.Exclude;
+                var source = exclude ? activeUserTags : excludedUserTags;
+                if (!source.Remove(chip.Value)) return;
+                (exclude ? excludedUserTags : activeUserTags).Add(chip.Value);
+                RefreshFilesAndTabs();
+                SyncBrowseFilterChipChrome();
+                return;
+            }
             SetTitleSearchChipPolarityAt(chipIndex, polarity);
         }
 
@@ -709,10 +733,9 @@ namespace VPB
         private int CountTitleSearchChipsWithPolarity(TitleSearchChipPolarity polarity)
         {
             int n = 0;
-            if (_titleSearchChips == null) return 0;
-            for (int i = 0; i < _titleSearchChips.Count; i++)
+            for (int i = 0; i < _visibleSearchChips.Count; i++)
             {
-                if (_titleSearchChips[i].Polarity == polarity) n++;
+                if (_visibleSearchChips[i].Polarity == polarity) n++;
             }
             return n;
         }
@@ -724,7 +747,7 @@ namespace VPB
                 _titleSearchChipInclDropHint.gameObject.SetActive(dragReveal && !hasInclChips);
             if (_titleSearchChipExclDropHint != null)
             {
-                bool showExclHint = !hasExclChips && (HasTitleSearchChips() || dragReveal);
+                bool showExclHint = !hasExclChips && (hasInclChips || dragReveal);
                 _titleSearchChipExclDropHint.gameObject.SetActive(showExclHint);
             }
         }
@@ -771,7 +794,7 @@ namespace VPB
             ClearTitleSearchChipButtons();
 
             bool dragReveal = _titleSearchChipDragReveal;
-            bool show = (HasTitleSearchChips() || dragReveal)
+            bool show = (HasTitleSearchChips() || IsUserTagIncludeExcludeFilterArmed() || dragReveal)
                 && IsVisible
                 && !isCollapsed
                 && !settingsListViewActive
@@ -802,9 +825,17 @@ namespace VPB
 
             bool hasIncl = false;
             bool hasExcl = false;
-            for (int i = 0; i < _titleSearchChips.Count; i++)
+            _visibleSearchChips.Clear();
+            _visibleSearchChips.AddRange(_titleSearchChips);
+            _firstUserFilterChip = _visibleSearchChips.Count;
+            if (IsUserTagIncludeExcludeFilterArmed())
             {
-                TitleSearchChip chip = _titleSearchChips[i];
+                AppendUserFilterChips(activeUserTags, TitleSearchChipPolarity.Include);
+                AppendUserFilterChips(excludedUserTags, TitleSearchChipPolarity.Exclude);
+            }
+            for (int i = 0; i < _visibleSearchChips.Count; i++)
+            {
+                TitleSearchChip chip = _visibleSearchChips[i];
                 bool excl = chip.Polarity == TitleSearchChipPolarity.Exclude;
                 if (excl) hasExcl = true;
                 else hasIncl = true;
@@ -835,6 +866,15 @@ namespace VPB
             {
                 try { UpdateLayout(); } catch { }
             }
+        }
+
+        private void AppendUserFilterChips(HashSet<string> tags, TitleSearchChipPolarity polarity)
+        {
+            if (tags.Count == 0) return;
+            var names = new List<string>(tags);
+            names.Sort(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in names)
+                _visibleSearchChips.Add(new TitleSearchChip { Kind = TitleSearchChipKind.Tag, Polarity = polarity, Value = name });
         }
 
         private void ClearTitleSearchChipButtons()
@@ -1057,7 +1097,9 @@ namespace VPB
                 int captured = index;
                 dismissClick.OnDismiss = () =>
                 {
-                    try { RemoveTitleSearchChipAt(captured); } catch { }
+                    if (captured < _firstUserFilterChip) RemoveTitleSearchChipAt(captured);
+                    else if (excl) DismissExcludedUserTagFilterChip(chip.Value);
+                    else DismissUserTagFilterChip(chip.Value);
                 };
             }
 

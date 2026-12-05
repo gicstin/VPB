@@ -423,7 +423,7 @@ namespace VPB
             if (compactIconImg != null) compactIconImg.color = Color.white;
             _titleSearchCompactRT = crt;
             try { AddTooltip(_titleSearchCompactGO, "gallery.search.shortcuts_tip", "{key:focus_search} focus · Tab/↓ grid · Enter chip · Shift+Enter exclude"); } catch { }
-            AddRightClickDelegate(_titleSearchCompactGO, ClearTitleBarSearch);
+            AddRightClickDelegate(_titleSearchCompactGO, () => ClearTitleBarSearch());
         }
 
         private void WireTitleSearchFieldChromeTips(InputField field)
@@ -447,13 +447,21 @@ namespace VPB
             catch { }
         }
 
-        private void ClearTitleBarSearch()
+        private void ClearTitleBarSearch(bool includeUserFilters = false)
         {
             if (titleSearchInput == null) return;
             string cur = titleSearchInput.text ?? "";
-            if (string.IsNullOrEmpty(nameFilter) && cur.Trim().Length == 0 && !HasTitleSearchChips()) return;
+            bool clearUserFilters = includeUserFilters && IsUserTagIncludeExcludeFilterArmed();
+            if (string.IsNullOrEmpty(nameFilter) && cur.Trim().Length == 0 && !HasTitleSearchChips() && !clearUserFilters) return;
 
-            CaptureTitleSearchClearUndo();
+            CaptureTitleSearchClearUndo(clearUserFilters);
+            if (clearUserFilters)
+            {
+                activeUserTags.Clear();
+                excludedUserTags.Clear();
+                userTagsCached = false;
+                try { RefreshFilesAndTabs(); } catch { }
+            }
             ClearTitleSearchChipsState();
             try { CloseTitleSearchPopup(); } catch { }
             if (_titleSearchPopupField != null)

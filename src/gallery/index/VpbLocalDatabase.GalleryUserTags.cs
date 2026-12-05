@@ -18,6 +18,13 @@ namespace VPB
                 "CREATE INDEX IF NOT EXISTS idx_giut_pkg_path ON gallery_item_user_tag(pkg_uid, internal_path);");
             TryEnsureGalleryItemUserTagSchemaV11(conn);
             TryEnsureGalleryUserTagCategoryColumn(conn);
+            if (string.IsNullOrEmpty(MetaGet(conn, "schema_migration:user_tag_display_order_v1")))
+            {
+                conn.ExecUtf8(
+                    "CREATE TABLE IF NOT EXISTS gallery_user_tag_order (tag_id INTEGER PRIMARY KEY REFERENCES gallery_user_tag(tag_id) ON DELETE CASCADE, position INTEGER NOT NULL);" +
+                    "CREATE TABLE IF NOT EXISTS gallery_user_tag_category_order (category_id INTEGER PRIMARY KEY REFERENCES gallery_user_tag_category(id) ON DELETE CASCADE, position INTEGER NOT NULL);");
+                MetaSet(conn, "schema_migration:user_tag_display_order_v1", "1");
+            }
             BumpMetaSchemaVersionAfterUserTagTables(conn);
         }
 
@@ -99,6 +106,13 @@ namespace VPB
             {
                 try { LogUtil.LogWarning("[VPB] VpbLocalDatabase: gallery_user_tag category_id migration failed: " + ex.Message); } catch { }
             }
+        }
+
+        internal static int UserTagCategoryRevision { get; private set; }
+
+        internal static void InvalidateUserTagCategoryMetadata()
+        {
+            UserTagCategoryRevision++;
         }
 
         internal const int GalleryUserTagNameMaxLength = 512;
@@ -1493,6 +1507,7 @@ namespace VPB
                             delTag.Step();
                         }
                         conn.ExecUtf8("COMMIT;");
+                        InvalidateUserTagCategoryMetadata();
                         return true;
                     }
                     catch
@@ -1592,6 +1607,7 @@ namespace VPB
                         }
 
                         conn.ExecUtf8("COMMIT;");
+                        InvalidateUserTagCategoryMetadata();
                         return true;
                     }
                     catch
@@ -1665,6 +1681,8 @@ namespace VPB
             }
 
             if (targets.Count == 0) return false;
+            bool expanding = normalizedNewOut.Length > normPrefix.Length;
+            targets.Sort((a, b) => expanding ? b.Value.Length.CompareTo(a.Value.Length) : a.Value.Length.CompareTo(b.Value.Length));
             targetsOut = targets;
             return true;
         }
@@ -1689,15 +1707,13 @@ namespace VPB
                     EnsureSchema(conn);
                     using (var selName = conn.Prepare("SELECT tag_id FROM gallery_user_tag WHERE name=?"))
                     {
+                        var movingIds = new HashSet<long>();
+                        foreach (var target in targets) movingIds.Add(target.Key);
                         for (int i = 0; i < targets.Count; i++)
                         {
-                            long sourceTid = targets[i].Key;
                             string destName = targets[i].Value;
                             selName.BindText(1, destName);
-                            if (selName.Step() != VpbSqlite3.SqliteRow)
-                                continue;
-                            long existingTid = selName.ColumnInt64(0);
-                            if (existingTid != sourceTid)
+                            if (selName.Step() == VpbSqlite3.SqliteRow && !movingIds.Contains(selName.ColumnInt64(0)))
                                 wouldMergeIntoExistingTag = true;
                             selName.Reset();
                         }
@@ -1737,16 +1753,6 @@ namespace VPB
                         {
                             long sourceTid = targets[i].Key;
                             string destName = targets[i].Value;
-                            long targetTid = TryGetOrCreateGalleryUserTagId(conn, destName);
-                            if (targetTid < 0)
-                            {
-                                conn.ExecUtf8("ROLLBACK;");
-                                itemAssignmentsUpdated = 0;
-                                return false;
-                            }
-                            if (sourceTid == targetTid)
-                                continue;
-
                             using (var cnt = conn.Prepare("SELECT COUNT(*) FROM gallery_item_user_tag WHERE tag_id=?"))
                             {
                                 cnt.BindInt64(1, sourceTid);
@@ -1754,29 +1760,52 @@ namespace VPB
                                     itemAssignmentsUpdated += (int)cnt.ColumnInt64(0);
                             }
 
+                            using (var rename = conn.Prepare("UPDATE OR IGNORE gallery_user_tag SET name=? WHERE tag_id=?"))
+                            {
+                                rename.BindText(1, destName);
+                                rename.BindInt64(2, sourceTid);
+                                FinishTagRenameWrite(rename);
+                            }
+                            long targetTid;
+                            using (var find = conn.Prepare("SELECT tag_id FROM gallery_user_tag WHERE name=?"))
+                            {
+                                find.BindText(1, destName);
+                                if (find.Step() != VpbSqlite3.SqliteRow)
+                                    throw new InvalidOperationException("Renamed tag is missing.");
+                                targetTid = find.ColumnInt64(0);
+                            }
+                            if (targetTid == sourceTid) continue;
+
+                            using (var category = conn.Prepare("UPDATE gallery_user_tag SET category_id=(SELECT category_id FROM gallery_user_tag WHERE tag_id=?) WHERE tag_id=? AND category_id IS NULL"))
+                            {
+                                category.BindInt64(1, sourceTid);
+                                category.BindInt64(2, targetTid);
+                                FinishTagRenameWrite(category);
+                            }
                             using (var ins = conn.Prepare(
                                 "INSERT OR IGNORE INTO gallery_item_user_tag(category, pkg_uid, internal_path, tag_id) " +
                                 "SELECT category, pkg_uid, internal_path, ? FROM gallery_item_user_tag WHERE tag_id=?"))
                             {
                                 ins.BindInt64(1, targetTid);
                                 ins.BindInt64(2, sourceTid);
-                                ins.Step();
+                                FinishTagRenameWrite(ins);
                             }
 
                             using (var delIt = conn.Prepare("DELETE FROM gallery_item_user_tag WHERE tag_id=?"))
                             {
                                 delIt.BindInt64(1, sourceTid);
-                                delIt.Step();
+                                FinishTagRenameWrite(delIt);
                             }
 
                             using (var delTag = conn.Prepare("DELETE FROM gallery_user_tag WHERE tag_id=?"))
                             {
                                 delTag.BindInt64(1, sourceTid);
-                                delTag.Step();
+                                FinishTagRenameWrite(delTag);
                             }
                         }
 
                         conn.ExecUtf8("COMMIT;");
+                        InvalidateUserTagCategoryMetadata();
                         return true;
                     }
                     catch
@@ -1791,6 +1820,12 @@ namespace VPB
                 itemAssignmentsUpdated = 0;
                 return false;
             }
+        }
+
+        private static void FinishTagRenameWrite(VpbSqlite3.Statement statement)
+        {
+            if (statement.Step() != VpbSqlite3.SqliteDone)
+                throw new InvalidOperationException("Could not save tag rename.");
         }
 
         internal struct GalleryUserTagImportRow

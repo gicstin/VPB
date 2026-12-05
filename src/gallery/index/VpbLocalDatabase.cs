@@ -104,7 +104,7 @@ namespace VPB
         // Loose-only: a user-saved .vap under Custom/. VAR rows never set this. Bit chosen from the free range (bits 10-30 unused; 0-9 are kind/gender/preset/decal, 31 is present-flag).
         internal const int ClothingAttrIsCustomFlag = 0x400;
 
-        private const int SchemaVersion = 13;
+        private const int SchemaVersion = 14;
 
         internal static int CurrentSchemaVersion { get { return SchemaVersion; } }
 

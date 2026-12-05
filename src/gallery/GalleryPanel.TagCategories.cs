@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -8,20 +9,65 @@ namespace VPB
     public partial class GalleryPanel
     {
         private Dictionary<string, Color> _userTagCategoryColorByTag;
-        private bool _userTagCategoryColorCacheValid;
+        private int _userTagCategoryColorRevision = -1;
+        private int _tagDisplayOrderRevision = -1;
+        private readonly Dictionary<string, VpbLocalDatabase.UserTagDisplayOrder> _tagDisplayOrder =
+            new Dictionary<string, VpbLocalDatabase.UserTagDisplayOrder>(StringComparer.OrdinalIgnoreCase);
+        private static readonly VpbLocalDatabase.UserTagDisplayOrder UnorderedTag =
+            new VpbLocalDatabase.UserTagDisplayOrder { Category = "", CategoryPosition = int.MaxValue, TagPosition = int.MaxValue };
+
+        private static bool GroupUserTagsByCategory
+        {
+            get { return VPBConfig.Instance != null && VPBConfig.Instance.GalleryGroupUserTagsByCategory; }
+        }
+
+        private void LoadUserTagDisplayOrder()
+        {
+            if (_tagDisplayOrderRevision != VpbLocalDatabase.UserTagCategoryRevision && VpbLocalDatabase.TryReadUserTagDisplayOrder(_tagDisplayOrder))
+                _tagDisplayOrderRevision = VpbLocalDatabase.UserTagCategoryRevision;
+        }
+
+        private VpbLocalDatabase.UserTagDisplayOrder GetUserTagDisplayOrder(string name)
+        {
+            return _tagDisplayOrder.TryGetValue(name, out var order) ? order : UnorderedTag;
+        }
+
+        private void OrderUserTagsByCategory<T>(List<T> rows, Func<T, string> name)
+        {
+            if (!GroupUserTagsByCategory || rows.Count == 0) return;
+            LoadUserTagDisplayOrder();
+            SortUserTagsByCategory(rows, row => GetUserTagDisplayOrder(name(row)));
+        }
+
+        internal static void SortUserTagsByCategory<T>(List<T> rows, Func<T, VpbLocalDatabase.UserTagDisplayOrder> lookup)
+        {
+            var sorted = rows.Select(row => new { Row = row, Order = lookup(row) })
+                .OrderBy(item => string.IsNullOrEmpty(item.Order.Category))
+                .ThenBy(item => item.Order.CategoryPosition)
+                .ThenBy(item => item.Order.Category, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(item => item.Order.Category, StringComparer.Ordinal)
+                .ThenBy(item => item.Order.TagPosition)
+                .Select(item => item.Row).ToList();
+            rows.Clear();
+            rows.AddRange(sorted);
+        }
+
+        private string UserTagGroupHeader(string tag, ref string previousCategory)
+        {
+            if (!GroupUserTagsByCategory) return null;
+            string category = GetUserTagDisplayOrder(tag).Category ?? "";
+            if (category == previousCategory) return null;
+            previousCategory = category;
+            return category.Length > 0 ? category : VPBTranslation.T("gallery.tagcat.none", "No category");
+        }
 
         private GameObject _tagCategoryModalGo;
 
         private static readonly Color TagCategoryDefaultNewColor = new Color(0.30f, 0.42f, 0.55f, 1f);
 
-        private void InvalidateUserTagCategoryColorCache()
-        {
-            _userTagCategoryColorCacheValid = false;
-        }
-
         private void EnsureUserTagCategoryColorCache()
         {
-            if (_userTagCategoryColorCacheValid && _userTagCategoryColorByTag != null) return;
+            if (_userTagCategoryColorRevision == VpbLocalDatabase.UserTagCategoryRevision && _userTagCategoryColorByTag != null) return;
             if (_userTagCategoryColorByTag == null)
                 _userTagCategoryColorByTag = new Dictionary<string, Color>(StringComparer.OrdinalIgnoreCase);
             else
@@ -41,7 +87,7 @@ namespace VPB
                 }
             }
             catch { }
-            _userTagCategoryColorCacheValid = true;
+            _userTagCategoryColorRevision = VpbLocalDatabase.UserTagCategoryRevision;
         }
 
         private Color? TryGetUserTagCategoryColor(string tagName)
@@ -52,6 +98,22 @@ namespace VPB
             if (_userTagCategoryColorByTag != null && _userTagCategoryColorByTag.TryGetValue(tagName, out c))
                 return c;
             return null;
+        }
+
+        private static float AddUserTagCategorySwatch(GameObject rowGo, Color color, float rowH, float s)
+        {
+            float swSize = rowH * 0.46f;
+            GameObject swGo = new GameObject("CatSwatch");
+            swGo.transform.SetParent(rowGo.transform, false);
+            UI.AddImage(swGo, color, false);
+            RectTransform swRt = swGo.GetComponent<RectTransform>();
+            swRt.anchorMin = new Vector2(0f, 0.5f);
+            swRt.anchorMax = new Vector2(0f, 0.5f);
+            swRt.pivot = new Vector2(0f, 0.5f);
+            swRt.sizeDelta = new Vector2(swSize, swSize);
+            swRt.anchoredPosition = new Vector2(12f * s, 0f);
+
+            return 12f * s + swSize + 8f * s;
         }
 
         private static string ColorToHexRgb(Color c)
@@ -73,7 +135,7 @@ namespace VPB
 
         private void AfterTagCategoryChange()
         {
-            InvalidateUserTagCategoryColorCache();
+            VpbLocalDatabase.InvalidateUserTagCategoryMetadata();
             try { RebuildUserTagEditorRows(); } catch { }
             try { DetailStripRefreshTagMenuAfterMutation(); } catch { }
             try { RefreshUserTagsAvailPaneInPlace(true); } catch { }
@@ -84,7 +146,7 @@ namespace VPB
         {
             if (_userTagEditorRowSelection == null || _userTagEditorRowSelection.Count == 0)
             {
-                try { ShowTemporaryStatus(VPBTranslation.T("gallery.tagcat.need_selection", "Select one or more tags first")); } catch { }
+                OpenTagCategoryManageView();
                 return;
             }
             OpenTagCategoryAssignView();
@@ -310,6 +372,14 @@ namespace VPB
             if (overlay == null) return;
             _tagCategoryModalGo = overlay;
 
+            if (selCount == 1 && GroupUserTagsByCategory)
+            {
+                string tag = _userTagEditorRowSelection.First();
+                LoadUserTagDisplayOrder();
+                AddCategoryModalRow(rows, VPBTranslation.T("gallery.tagcat.tag_order", "Tag display order…"), null, rowH, font, TextAnchor.MiddleLeft,
+                    () => OpenTagDisplayOrderDialog(false, tag, GetUserTagDisplayOrder(tag).TagPosition));
+            }
+
             bool allNone = !mixed && sharedId == -1;
             AddCategoryModalRow(rows,
                 (allNone ? "\u2713 " : "") + VPBTranslation.T("gallery.tagcat.none", "No category"),
@@ -335,21 +405,7 @@ namespace VPB
             AddCategoryModalRow(rows,
                 VPBTranslation.T("gallery.tagcat.new", "+ New category\u2026"),
                 new Color(0.22f, 0.4f, 0.25f, 1f), rowH, font, TextAnchor.MiddleLeft,
-                () =>
-                {
-                    CloseTagCategoryEditorModal();
-                    DisplayTextInput(VPBTranslation.T("gallery.tagcat.new_name", "New category name"), "", newName =>
-                    {
-                        string cn = VpbLocalDatabase.NormalizeGalleryUserTagCategoryName(newName);
-                        if (string.IsNullOrEmpty(cn)) return;
-                        DisplayColorPicker(VPBTranslation.T("gallery.tagcat.pick_color", "Category color") + ": " + cn, TagCategoryDefaultNewColor, chosen =>
-                        {
-                            long newId;
-                            if (VpbLocalDatabase.TryCreateGalleryUserTagCategory(cn, ColorToHexRgb(chosen), out newId) && newId >= 0)
-                                AssignCategoryToEditorSelection(newId);
-                        });
-                    });
-                });
+                () => OpenNewTagCategoryDialog(true));
 
             AddCategoryModalRow(rows,
                 VPBTranslation.T("gallery.tagcat.manage", "Manage categories\u2026"),
@@ -360,6 +416,47 @@ namespace VPB
                 VPBTranslation.T("hook.qmbutton.cancel", "Cancel"),
                 new Color(0.5f, 0.2f, 0.2f, 1f), rowH, font, TextAnchor.MiddleCenter,
                 CloseTagCategoryEditorModal);
+        }
+
+        private void OpenNewTagCategoryDialog(bool assignSelection)
+        {
+            Transform host = DetailStripTagMenuCategoryModalHost();
+            CloseTagCategoryEditorModal();
+            DisplayTextInput(host, VPBTranslation.T("gallery.tagcat.new_name", "New category name"), "", newName =>
+            {
+                string name = VpbLocalDatabase.NormalizeGalleryUserTagCategoryName(newName);
+                if (string.IsNullOrEmpty(name) || host == null) return;
+                DisplayColorPicker(host, VPBTranslation.T("gallery.tagcat.pick_color", "Category color") + ": " + name, TagCategoryDefaultNewColor, color =>
+                {
+                    if (!VpbLocalDatabase.TryCreateGalleryUserTagCategory(name, ColorToHexRgb(color), out long id)) return;
+                    if (assignSelection) AssignCategoryToEditorSelection(id);
+                    else
+                    {
+                        AfterTagCategoryChange();
+                        OpenTagCategoryManageView();
+                    }
+                });
+            });
+        }
+
+        private void OpenTagDisplayOrderDialog(bool category, string name, int current)
+        {
+            Transform host = DetailStripTagMenuCategoryModalHost();
+            CloseTagCategoryEditorModal();
+            DisplayTextInput(host, VPBTranslation.T("gallery.tagcat.order_prompt", "Order (lowest first, blank for default)") + ": " + name,
+                current == int.MaxValue ? "" : current.ToString(), input =>
+                {
+                    string value = (input ?? "").Trim();
+                    int position = int.MaxValue;
+                    if (value.Length > 0 && (!int.TryParse(value, out position) || position < 0 || position == int.MaxValue))
+                    {
+                        ShowTemporaryStatus(VPBTranslation.T("gallery.tagcat.order_invalid", "Enter a non-negative whole number."));
+                        return;
+                    }
+                    if (VpbLocalDatabase.TrySetUserTagDisplayOrder(category, name, position)) AfterTagCategoryChange();
+                    if (category) OpenTagCategoryManageView();
+                    else OpenTagCategoryAssignView();
+                });
         }
 
         private void OpenTagCategoryManageView()
@@ -374,6 +471,18 @@ namespace VPB
                 VPBTranslation.T("gallery.tagcat.manage_title", "Manage categories"), out rows, out font, out rowH);
             if (overlay == null) return;
             _tagCategoryModalGo = overlay;
+
+            AddCategoryModalRow(rows, (GroupUserTagsByCategory ? "✓ " : "") + VPBTranslation.T("gallery.tagcat.group", "Group tags by category"),
+                null, rowH, font, TextAnchor.MiddleLeft, () =>
+                {
+                    if (!VPBConfig.Instance.SetGalleryGroupUserTagsByCategory(!GroupUserTagsByCategory))
+                    {
+                        ShowTagPreferenceSaveFailed();
+                        return;
+                    }
+                    AfterTagCategoryChange();
+                    OpenTagCategoryManageView();
+                });
 
             if (cats.Count == 0)
                 AddCategoryModalRow(rows, VPBTranslation.T("gallery.tagcat.none_exist", "(no categories yet)"), null, rowH, font, TextAnchor.MiddleLeft, null);
@@ -399,7 +508,10 @@ namespace VPB
                     childForceExpandHeight: true);
                 UI.AddLE(strip, minHeight: rowH, preferredHeight: rowH, flexibleWidth: 1f);
 
-                GameObject nameRow = AddCategoryModalRow(strip.transform, capName, swatch, rowH, font, TextAnchor.MiddleLeft, null);
+                string label = GroupUserTagsByCategory && cat.Position != int.MaxValue ? cat.Position + ". " + capName : capName;
+                Action editOrder = GroupUserTagsByCategory ? (Action)(() => OpenTagDisplayOrderDialog(true, capName, cat.Position)) : null;
+                GameObject nameRow = AddCategoryModalRow(strip.transform, label, swatch, rowH, font, TextAnchor.MiddleLeft, editOrder);
+                if (editOrder != null) AddTooltipPlain(nameRow, VPBTranslation.T("gallery.tagcat.category_order", "Set category display order"));
                 if (nameRow != null)
                 {
                     var le = nameRow.GetComponent<LayoutElement>();
@@ -411,7 +523,7 @@ namespace VPB
                     () =>
                     {
                         CloseTagCategoryEditorModal();
-                        DisplayColorPicker(VPBTranslation.T("gallery.tagcat.pick_color", "Category color") + ": " + capName, swatch, chosen =>
+                        DisplayColorPicker(DetailStripTagMenuCategoryModalHost(), VPBTranslation.T("gallery.tagcat.pick_color", "Category color") + ": " + capName, swatch, chosen =>
                         {
                             VpbLocalDatabase.TrySetGalleryUserTagCategoryColor(capId, ColorToHexRgb(chosen));
                             AfterTagCategoryChange();
@@ -428,7 +540,7 @@ namespace VPB
                     () =>
                     {
                         CloseTagCategoryEditorModal();
-                        DisplayTextInput(VPBTranslation.T("gallery.tagcat.rename_title", "Rename category"), capName, newName =>
+                        DisplayTextInput(DetailStripTagMenuCategoryModalHost(), VPBTranslation.T("gallery.tagcat.rename_title", "Rename category"), capName, newName =>
                         {
                             VpbLocalDatabase.TryRenameGalleryUserTagCategory(capId, newName);
                             AfterTagCategoryChange();
@@ -445,7 +557,7 @@ namespace VPB
                     () =>
                     {
                         CloseTagCategoryEditorModal();
-                        DisplayConfirm(VPBTranslation.T("gallery.tagcat.delete_title", "Delete category"),
+                        DisplayConfirmAt(DetailStripTagMenuCategoryModalHost().gameObject, VPBTranslation.T("gallery.tagcat.delete_title", "Delete category"),
                             VPBTranslation.T("gallery.tagcat.delete_msg", "Delete category and unassign its tags?") + "\n\n" + capName,
                             () =>
                             {
@@ -460,6 +572,12 @@ namespace VPB
                     if (le != null) { le.flexibleWidth = 0f; le.preferredWidth = actionW; le.minWidth = actionW; }
                 }
             }
+
+
+            AddCategoryModalRow(rows,
+                VPBTranslation.T("gallery.tagcat.new", "+ New category\u2026"),
+                new Color(0.22f, 0.4f, 0.25f, 1f), rowH, font, TextAnchor.MiddleLeft,
+                () => OpenNewTagCategoryDialog(false));
 
             AddCategoryModalRow(rows,
                 VPBTranslation.T("gallery.tagcat.back", "\u2190 Back"),

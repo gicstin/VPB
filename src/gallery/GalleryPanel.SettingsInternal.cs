@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -1477,12 +1477,7 @@ namespace VPB
                 ControlType = InternalSettingControlType.Cycle,
                 Options = new[] { "Compound", "Isolate" },
                 GetString = () => VPBConfig.NormalizeGalleryUserTagFilterCombineMode(VPBConfig.Instance.GalleryUserTagFilterCombineMode),
-                SetString = v => {
-                    VPBConfig.Instance.GalleryUserTagFilterCombineMode = VPBConfig.NormalizeGalleryUserTagFilterCombineMode(v);
-                    VPBConfig.Instance.TriggerChange();
-                    try { RefreshFiles(true, false, false, "user_tag_filter_combine"); } catch { }
-                    try { UpdateTabs(); } catch { }
-                }
+                SetString = value => SetUserTagFilterCombineMode(value, false)
             });
             defs.Add(new InternalSettingDefinition {
                 Key = "lists.scrollButtons", GroupKey = "lists", Label = VPBTranslation.T("settings.gallery_scroll_buttons", "VR scroll buttons"),

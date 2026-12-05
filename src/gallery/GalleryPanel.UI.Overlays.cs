@@ -50,19 +50,30 @@ namespace VPB
         {
             Transform host = backgroundBoxGO != null ? backgroundBoxGO.transform
                 : canvas != null ? canvas.transform : null;
+            DisplayColorPicker(host, title, initialColor, onConfirm);
+        }
+
+        private void DisplayColorPicker(Transform host, string title, Color initialColor, UnityAction<Color> onConfirm)
+        {
             if (UIColorPicker.Instance != null)
                 UIColorPicker.Instance.Show(initialColor, c => { if (onConfirm != null) onConfirm.Invoke(c); }, title, host);
         }
 
         public void DisplayTextInput(string title, string initialValue, UnityAction<string> onConfirm)
         {
+            DisplayTextInput(backgroundBoxGO != null ? backgroundBoxGO.transform : null, title, initialValue, onConfirm);
+        }
+
+        private void DisplayTextInput(Transform host, string title, string initialValue, UnityAction<string> onConfirm)
+        {
+            if (host == null) return;
             float s = ChromeScale;
             if (s <= 0f) s = 1f;
             GalleryModalTypography type = new GalleryModalTypography(s);
 
             GameObject panelGO;
             GameObject overlayGO = UI.CreateModalChrome(
-                backgroundBoxGO, "TextInputOverlay", 400f * s, 200f * s, UI.ChromeDarker, null, out panelGO, dimAlpha: 0.5f);
+                host.gameObject, "TextInputOverlay", 400f * s, 200f * s, UI.ChromeDarker, null, out panelGO, dimAlpha: 0.5f);
 
             Text titleText = UI.CreateLabel(
                 panelGO, title, type.Title, Color.white, TextAnchor.MiddleCenter,
@@ -104,7 +115,7 @@ namespace VPB
                 Destroy(overlayGO);
             });
 
-            SetLayerRecursive(overlayGO, backgroundBoxGO.layer);
+            SetLayerRecursive(overlayGO, host.gameObject.layer);
             input.ActivateInputField();
         }
 
@@ -262,6 +273,13 @@ namespace VPB
             string altLabel = null,
             bool hideConfirm = false)
         {
+            DisplayConfirmAt(backgroundBoxGO, title, message, onConfirm, onCancel, confirmLabel, cancelLabel, onAlt, altLabel, hideConfirm);
+        }
+
+        private void DisplayConfirmAt(GameObject host, string title, string message, UnityAction onConfirm,
+            UnityAction onCancel = null, string confirmLabel = null, string cancelLabel = null,
+            UnityAction onAlt = null, string altLabel = null, bool hideConfirm = false)
+        {
             try { CloseConfirmOverlay(invokeCancel: false); } catch { }
 
             _confirmOnConfirm = onConfirm;
@@ -274,12 +292,12 @@ namespace VPB
             _confirmAltLabel = altLabel;
             _confirmHideConfirm = hideConfirm;
 
-            BuildConfirmOverlayUi();
+            BuildConfirmOverlayUi(host);
         }
 
-        private void BuildConfirmOverlayUi()
+        private void BuildConfirmOverlayUi(GameObject host)
         {
-            if (backgroundBoxGO == null) return;
+            if (host == null) return;
 
             if (_confirmOverlayGO != null)
             {
@@ -298,7 +316,7 @@ namespace VPB
             float panelW = panelWRef * s;
             GameObject panelGO;
             GameObject overlayGO = UI.CreateModalChrome(
-                backgroundBoxGO,
+                host,
                 "ConfirmOverlay",
                 panelW,
                 120f * s,
@@ -424,7 +442,7 @@ namespace VPB
             }
 
             try { LayoutRebuilder.ForceRebuildLayoutImmediate(panelGO.GetComponent<RectTransform>()); } catch { }
-            SetLayerRecursive(overlayGO, backgroundBoxGO.layer);
+            SetLayerRecursive(overlayGO, host.layer);
         }
 
         private const int ConfirmReportChunkChars = 3500;
@@ -615,7 +633,7 @@ namespace VPB
         private void RescaleConfirmOverlayIfOpen()
         {
             if (_confirmOverlayGO == null) return;
-            try { BuildConfirmOverlayUi(); } catch { }
+            try { BuildConfirmOverlayUi(_confirmOverlayGO.transform.parent.gameObject); } catch { }
         }
 
         private bool IsConfirmOverlayOpen()

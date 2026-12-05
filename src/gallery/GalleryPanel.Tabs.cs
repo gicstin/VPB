@@ -503,6 +503,7 @@ namespace VPB
                 + "|" + (int)(st != null ? st.Type : 0)
                 + "|" + (int)(st != null ? st.Direction : 0)
                 + "|" + scale.ToString("R")
+                + "|" + VpbLocalDatabase.UserTagCategoryRevision + "|" + GroupUserTagsByCategory
                 + "|" + _userTagPinRevision
                 + "|" + (int)_userTagAvailMode
                 + "|" + (VPBConfig.Instance != null && VPBConfig.Instance.GalleryHideUnusedUserTagsInFilterMode ? 1 : 0)
@@ -518,6 +519,8 @@ namespace VPB
                 + "|look:" + (LookFacetSubjectModeAvailable() ? ComputeLookFacetCollectSignature(false) : "");
         }
 
+        private int _userTagCategoryHeaderCount;
+        private const int UserTagCategoryHeaderSentinel = int.MinValue + 5;
         private const int UserTagCreateRowCountSentinel = int.MinValue;
         private const int UserTagUnusedBucketHeaderSentinel = int.MinValue + 1;
         private const int UserTagHubBucketHeaderSentinel = int.MinValue + 2;
@@ -648,6 +651,9 @@ namespace VPB
                 filteredUt.Add(ut);
             }
 
+            EnsureSelectionUserTagsInAvailList(filteredUt);
+            OrderUserTagsByCategory(filteredUt, e => e.Name);
+
             // Collapsed Unused bucket header (only when hide-unused active and some zeros hidden).
             if (hideUnused && !_userTagShowUnusedBucket && unusedHiddenCount > 0)
             {
@@ -696,7 +702,6 @@ namespace VPB
                 for (int i = 0; i < unusedOnly.Count; i++) filteredUt.Add(unusedOnly[i]);
             }
 
-            EnsureSelectionUserTagsInAvailList(filteredUt);
             var pinnedUt = new List<UserTagSideTabEntry>(8);
             var normalUt = new List<UserTagSideTabEntry>(filteredUt.Count);
             PartitionUserTagRowsPinnedFirst(filteredUt, pinnedUt, normalUt);
@@ -704,7 +709,22 @@ namespace VPB
             AppendPackFacetToUserTagVirtView(false, filterUt, sortUt);
             AppendPackFacetToUserTagVirtView(true, filterUt, sortUt);
             for (int pi = 0; pi < pinnedUt.Count; pi++) _userTagVirtView.Add(pinnedUt[pi]);
-            for (int ni = 0; ni < normalUt.Count; ni++) _userTagVirtView.Add(normalUt[ni]);
+            _userTagCategoryHeaderCount = 0;
+            string previousCategory = null;
+            foreach (var row in normalUt)
+            {
+                if (row.Count == UserTagUnusedBucketHeaderSentinel) previousCategory = null;
+                else
+                {
+                    string header = UserTagGroupHeader(row.Name, ref previousCategory);
+                    if (header != null)
+                    {
+                        _userTagVirtView.Add(new UserTagSideTabEntry { Name = header, Count = UserTagCategoryHeaderSentinel });
+                        _userTagCategoryHeaderCount++;
+                    }
+                }
+                _userTagVirtView.Add(row);
+            }
 
             if (resetScrollToTop)
             {
@@ -1053,7 +1073,9 @@ namespace VPB
 
             string tagSnap = ut.Name ?? "";
             bool isCreateRow = ut.Count == UserTagCreateRowCountSentinel;
-            bool isUnusedBucketHeader = ut.Count == UserTagUnusedBucketHeaderSentinel;
+            bool categoryHeader = ut.Count == UserTagCategoryHeaderSentinel;
+            bool isUnusedBucketHeader = ut.Count == UserTagUnusedBucketHeaderSentinel || categoryHeader;
+            if (categoryHeader) pickTooltip = tagSnap;
             UserTagSelectionState state = (isCreateRow || isUnusedBucketHeader)
                 ? UserTagSelectionState.Off
                 : GetUserTagSelectionState(tagSnap);
@@ -1100,6 +1122,7 @@ namespace VPB
                     {
                         UserTagPickDragSource dragSrc = btnGO.GetComponent<UserTagPickDragSource>();
                         if (dragSrc != null && dragSrc.ConsumedByDrag) return;
+                        if (categoryHeader) return;
                         if (isUnusedBucketHeader)
                         {
                             _userTagShowUnusedBucket = !_userTagShowUnusedBucket;
@@ -1227,7 +1250,7 @@ namespace VPB
                 bool tr = !string.Equals(txt.text, labelUt, StringComparison.Ordinal);
                 string tip = isCreateRow
                     ? VPBTranslation.T(CreateTipKey, "Create new tag from search text (adds to database, selects tag).")
-                    : (isUnusedBucketHeader
+                    : (isUnusedBucketHeader && !categoryHeader
                         ? VPBTranslation.T("gallery.usertags.unused_bucket_tip", "Show or hide tags with no items in this category.")
                         : pickTooltip);
                 if (tr && !string.IsNullOrEmpty(tip))
@@ -1241,7 +1264,7 @@ namespace VPB
             {
                 string tip = isCreateRow
                     ? VPBTranslation.T(CreateTipKey, "Create new tag from search text (adds to database, selects tag).")
-                    : (isUnusedBucketHeader
+                    : (isUnusedBucketHeader && !categoryHeader
                         ? VPBTranslation.T("gallery.usertags.unused_bucket_tip", "Show or hide tags with no items in this category.")
                         : pickTooltip);
                 if (!string.IsNullOrEmpty(tip))

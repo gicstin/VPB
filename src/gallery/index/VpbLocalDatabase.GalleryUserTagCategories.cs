@@ -13,6 +13,7 @@ namespace VPB
             public long Id;
             public string Name;
             public string Color;
+            public int Position;
         }
 
         internal static string NormalizeGalleryUserTagCategoryName(string raw)
@@ -46,7 +47,7 @@ namespace VPB
                 using (var conn = new VpbSqlite3.Connection(DbPath))
                 {
                     EnsureSchema(conn);
-                    using (var stmt = conn.Prepare("SELECT id, name, color FROM gallery_user_tag_category ORDER BY name COLLATE NOCASE"))
+                    using (var stmt = conn.Prepare("SELECT c.id, c.name, c.color, COALESCE(o.position, 2147483647) FROM gallery_user_tag_category c LEFT JOIN gallery_user_tag_category_order o ON o.category_id=c.id ORDER BY 4, c.name COLLATE NOCASE, c.id"))
                     {
                         while (stmt.Step() == VpbSqlite3.SqliteRow)
                         {
@@ -54,7 +55,8 @@ namespace VPB
                             {
                                 Id = stmt.ColumnInt64(0),
                                 Name = stmt.ColumnText(1) ?? "",
-                                Color = stmt.ColumnText(2) ?? ""
+                                Color = stmt.ColumnText(2) ?? "",
+                                Position = (int)stmt.ColumnInt64(3)
                             });
                         }
                     }
@@ -243,6 +245,64 @@ namespace VPB
                 return true;
             }
             catch { return false; }
+        }
+
+        internal sealed class UserTagDisplayOrder
+        {
+            internal string Category;
+            internal int CategoryPosition;
+            internal int TagPosition;
+        }
+
+        internal static bool TryReadUserTagDisplayOrder(Dictionary<string, UserTagDisplayOrder> rows)
+        {
+            rows.Clear();
+            try
+            {
+                using (var conn = new VpbSqlite3.Connection(DbPath))
+                {
+                    EnsureSchema(conn);
+                    using (var stmt = conn.Prepare(
+                        "SELECT t.name, c.name, COALESCE(co.position,2147483647), COALESCE(o.position,2147483647) FROM gallery_user_tag t " +
+                        "LEFT JOIN gallery_user_tag_category c ON c.id=t.category_id LEFT JOIN gallery_user_tag_category_order co ON co.category_id=c.id " +
+                        "LEFT JOIN gallery_user_tag_order o ON o.tag_id=t.tag_id WHERE c.id IS NOT NULL OR o.tag_id IS NOT NULL"))
+                    {
+                        int rc;
+                        while ((rc = stmt.Step()) == VpbSqlite3.SqliteRow)
+                            rows[stmt.ColumnText(0)] = new UserTagDisplayOrder { Category = stmt.ColumnText(1), CategoryPosition = (int)stmt.ColumnInt64(2), TagPosition = (int)stmt.ColumnInt64(3) };
+                        return rc == VpbSqlite3.SqliteDone;
+                    }
+                }
+            }
+            catch (Exception ex) { LogUtil.LogWarning("[VPB] Could not read tag display order: " + ex.Message); return false; }
+        }
+
+        internal static bool TrySetUserTagDisplayOrder(bool category, string name, int position)
+        {
+            if (string.IsNullOrEmpty(name) || position < 0) return false;
+            string table = category ? "gallery_user_tag_category_order" : "gallery_user_tag_order";
+            string idColumn = category ? "category_id" : "tag_id";
+            string source = category ? "SELECT id FROM gallery_user_tag_category WHERE name=?" : "SELECT tag_id AS id FROM gallery_user_tag WHERE name=?";
+            try
+            {
+                using (var conn = new VpbSqlite3.Connection(DbPath))
+                {
+                    EnsureSchema(conn);
+                    using (var stmt = conn.Prepare(position == int.MaxValue
+                        ? "DELETE FROM " + table + " WHERE " + idColumn + "=(" + source + ")"
+                        : "INSERT OR REPLACE INTO " + table + "(" + idColumn + ",position) SELECT id, ? FROM (" + source + ")"))
+                    {
+                        if (position == int.MaxValue) stmt.BindText(1, name);
+                        else
+                        {
+                            stmt.BindInt64(1, position);
+                            stmt.BindText(2, name);
+                        }
+                        return stmt.Step() == VpbSqlite3.SqliteDone;
+                    }
+                }
+            }
+            catch (Exception ex) { LogUtil.LogWarning("[VPB] Could not save tag display order for " + name + ": " + ex.Message); return false; }
         }
 
         internal static bool TryReadGalleryUserTagColorMap(Dictionary<string, string> mapOut)

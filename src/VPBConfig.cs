@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Collections.Generic;
@@ -6,6 +6,8 @@ using System.Reflection;
 using UnityEngine;
 using SimpleJSON;
 using VPB.src.util;
+using Valve.Newtonsoft.Json;
+using Valve.Newtonsoft.Json.Linq;
 
 namespace VPB
 {
@@ -922,6 +924,7 @@ namespace VPB
         public bool LastGallerySideRailsSaved = false;
         public string GalleryDefaultUserTagAvailMode = "FilterByTags";
         public bool GalleryHideUnusedUserTagsInFilterMode = true;
+        public bool GalleryGroupUserTagsByCategory;
         public string GalleryUserTagFilterCombineMode = "Compound";
         public float GalleryScrollButtonStepViewportFraction = 0.65f;
         public bool GalleryScrollButtonsEnabled = true;
@@ -1032,6 +1035,49 @@ namespace VPB
                 || string.Equals(v, "AND", StringComparison.OrdinalIgnoreCase))
                 return "Isolate";
             return "Compound";
+        }
+
+        internal bool SetGalleryUserTagFilterCombineMode(string value, bool save)
+        {
+            value = NormalizeGalleryUserTagFilterCombineMode(value);
+            if (save && !TrySaveTagPreference(nameof(GalleryUserTagFilterCombineMode), value)) return false;
+            GalleryUserTagFilterCombineMode = value;
+            TriggerChange();
+            return true;
+        }
+
+        internal bool SetGalleryGroupUserTagsByCategory(bool enabled)
+        {
+            if (!TrySaveTagPreference(nameof(GalleryGroupUserTagsByCategory), enabled)) return false;
+            GalleryGroupUserTagsByCategory = enabled;
+            TriggerChange();
+            return true;
+        }
+
+        private bool TrySaveTagPreference(string key, JToken value)
+        {
+            string path = ConfigPath;
+            try
+            {
+                JObject saved = new JObject();
+                if (File.Exists(path))
+                {
+                    using (var reader = File.OpenText(path))
+                    using (var json = new JsonTextReader(reader))
+                    {
+                        json.DateParseHandling = DateParseHandling.None;
+                        saved = JObject.Load(json);
+                        if (json.Read()) throw new InvalidDataException("Unexpected content after config.");
+                    }
+                }
+                saved[key] = value;
+                return VpbAtomicTextFile.TryReplaceWithBackup(path, saved.ToString(Formatting.Indented));
+            }
+            catch (Exception ex)
+            {
+                VPBLogger.Config.LogError("Could not save " + key + " in " + path + ": " + ex.Message);
+                return false;
+            }
         }
 
         public bool IsGalleryUserTagFilterIsolate()

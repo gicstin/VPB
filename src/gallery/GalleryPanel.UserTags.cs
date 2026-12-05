@@ -662,7 +662,7 @@ namespace VPB
         {
             int sticky = _userTagStickyRows != null ? _userTagStickyRows.Count : 0;
             int scroll = _userTagVirtView != null ? _userTagVirtView.Count : 0;
-            int n = sticky + scroll;
+            int n = sticky + scroll - _userTagCategoryHeaderCount;
             Text t = isLeft ? leftUserTagAvailTitleText : rightUserTagAvailTitleText;
             if (t == null) return;
             t.text = FormatUserTagAvailTitle(n);
@@ -4116,7 +4116,7 @@ namespace VPB
             int nCategories = UserTagEditorApplyImportedCategories(importedCategories);
             InvalidateTags();
             userTagsCached = false;
-            if (nCategories > 0) InvalidateUserTagCategoryColorCache();
+            if (nCategories > 0) VpbLocalDatabase.InvalidateUserTagCategoryMetadata();
             try { RefreshFilesThenUpdateTabs(true); } catch { }
             RebuildUserTagEditorRows();
             try { DetailStripRefreshTagMenuAfterMutation(); } catch { }
@@ -4299,6 +4299,8 @@ namespace VPB
                     break;
             }
 
+            OrderUserTagsByCategory(_userTagEditorBuildScratch, e => e.Name);
+            string previousCategory = null;
             int matchCount = _userTagEditorBuildScratch.Count;
             int showCount = matchCount;
             if (showCount > UserTagEditorMaxVisibleRows)
@@ -4318,6 +4320,8 @@ namespace VPB
                 UserTagSideTabEntry e = _userTagEditorBuildScratch[ri];
                 string nameSnap = e.Name;
                 _userTagEditorVisibleRows.Add(e);
+                string header = UserTagGroupHeader(nameSnap, ref previousCategory);
+                if (header != null) DetailStripAddTagMenuEmptyRow(_userTagEditorRowsParent.gameObject, header, rowH, s);
 
                 string label = nameSnap + " (" + e.Count.ToString() + ")";
 
@@ -4340,19 +4344,8 @@ namespace VPB
                 btn.onClick.AddListener(() => UserTagEditorOnRowClicked(
                     nameCapture, riCapture, _userTagEditorVisibleRows, bg, baseCol, selCol));
 
-                Color? catColor = TryGetUserTagCategoryColor(nameSnap);
-                float swSize = rowH * 0.46f;
-                GameObject swGo = new GameObject("CatSwatch");
-                swGo.transform.SetParent(rowGo.transform, false);
-                UI.AddImage(swGo, catColor.HasValue ? catColor.Value : new Color(1f, 1f, 1f, 0.06f), false);
-                RectTransform swRt = swGo.GetComponent<RectTransform>();
-                swRt.anchorMin = new Vector2(0f, 0.5f);
-                swRt.anchorMax = new Vector2(0f, 0.5f);
-                swRt.pivot = new Vector2(0f, 0.5f);
-                swRt.sizeDelta = new Vector2(swSize, swSize);
-                swRt.anchoredPosition = new Vector2(12f * s, 0f);
-
-                float labelLeft = 12f * s + swSize + 8f * s;
+                Color color = TryGetUserTagCategoryColor(nameSnap) ?? new Color(1f, 1f, 1f, 0.06f);
+                float labelLeft = AddUserTagCategorySwatch(rowGo, color, rowH, s);
                 Text txt = UI.CreateLabel(rowGo, label, rowFont, new Color(0.93f, 0.93f, 0.95f, 1f), TextAnchor.MiddleLeft, name: "Label");
                 GalleryUiMetrics.ApplyFont(txt, GalleryUiDesignTokens.PopupMenuRowFontRef, s, GalleryUiDesignTokens.FontMinRef);
                 RectTransform trt = txt.GetComponent<RectTransform>();

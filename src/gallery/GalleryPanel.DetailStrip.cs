@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
@@ -9082,12 +9082,16 @@ namespace VPB
             if (applied.Count > 0)
             {
                 var appliedList = DetailStripOrderTagsWithSession(applied);
+                OrderUserTagsByCategory(appliedList, tag => tag);
+                string previousAppliedCategory = null;
                 for (int i = 0; i < appliedList.Count; i++)
                 {
                     string tag = appliedList[i];
                     // Filter scopes Add column only — Applied stays visible for remove/reorder.
                     if (appliedRows >= DetailStripTagMenuMaxRows) break;
                     string tagSnap = tag;
+                    string group = UserTagGroupHeader(tagSnap, ref previousAppliedCategory);
+                    if (group != null) DetailStripAddTagMenuEmptyRow(_detailStripTagMenuAppliedListGO, group, rowH, s);
                     UserTagSelectionState st = GetUserTagSelectionState(tagSnap);
                     if (st == UserTagSelectionState.Off) st = UserTagSelectionState.On;
                     DetailStripAddTagMenuRow(
@@ -9115,6 +9119,8 @@ namespace VPB
             DetailStripAddTagMenuHubRows(rowH, s);
 
             List<string> availableOrdered = DetailStripOrderAvailableTagsForMenu(vocab, applied, filter);
+            OrderUserTagsByCategory(availableOrdered, tag => tag);
+            string previousAvailableCategory = null;
             int availTotal = availableOrdered.Count;
             int availRows = 0;
             int skipped = 0;
@@ -9124,6 +9130,8 @@ namespace VPB
                 if (string.IsNullOrEmpty(tag)) continue;
                 if (availRows >= DetailStripTagMenuMaxRows) { skipped++; continue; }
                 string tagSnap = tag;
+                string group = UserTagGroupHeader(tagSnap, ref previousAvailableCategory);
+                if (group != null) DetailStripAddTagMenuEmptyRow(_detailStripTagMenuAvailableListGO, group, rowH, s);
                 DetailStripAddTagMenuRow(
                     _detailStripTagMenuAvailableListGO, tagSnap, rowH, s, UserTagSelectionState.Off,
                     () =>
@@ -9237,6 +9245,12 @@ namespace VPB
                 GalleryUiMetrics.ApplyFont(t, GalleryUiDesignTokens.PopupMenuRowFontRef, s, GalleryUiDesignTokens.FontMinRef);
                 if (state == UserTagSelectionState.Mixed)
                     t.color = UI.PopupText;
+                Color? categoryColor = TryGetUserTagCategoryColor(label);
+                if (categoryColor.HasValue)
+                {
+                    float left = AddUserTagCategorySwatch(row, categoryColor.Value, rowH, s);
+                    t.rectTransform.offsetMin = new Vector2(left, t.rectTransform.offsetMin.y);
+                }
             }
             if (state == UserTagSelectionState.Mixed && rowImg != null)
             {

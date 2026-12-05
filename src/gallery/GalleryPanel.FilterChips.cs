@@ -188,7 +188,6 @@ namespace VPB
             Rating,
             Source,
             Subfilter,
-            UserTag,
             UntaggedOnly,
             PackageDeps,
             PackageDependents,
@@ -214,7 +213,6 @@ namespace VPB
                 case FilterChipKind.Rating: return ColorRatingFilter;
                 case FilterChipKind.Source: return ColorSourceFilter;
                 case FilterChipKind.Subfilter: return ColorSubfilterFilter;
-                case FilterChipKind.UserTag: return ColorUserTagFilter;
                 case FilterChipKind.UntaggedOnly: return ColorUserTagFilter;
                 case FilterChipKind.PackageDeps: return DetailStripColorDeps;
                 case FilterChipKind.PackageDependents: return DetailStripColorDependents;
@@ -683,42 +681,9 @@ namespace VPB
                     OnDismiss = () => DismissUntaggedOnlyFilterChip()
                 });
             }
-            else if (IsUserTagIncludeExcludeFilterArmed())
-            {
-                if (activeUserTags != null && activeUserTags.Count > 0)
-                {
-                    var userTags = new List<string>(activeUserTags);
-                    userTags.Sort(StringComparer.OrdinalIgnoreCase);
-                    for (int i = 0; i < userTags.Count; i++)
-                    {
-                        string ut = userTags[i];
-                        specs.Add(new ActiveFilterChipSpec
-                        {
-                            Label = VPBTranslation.T("gallery.filter_chip.user_tag", "User tag") + ": " + TruncateFilterChipLabel(ut, 22),
-                            Kind = FilterChipKind.UserTag,
-                            OnDismiss = () => DismissUserTagFilterChip(ut)
-                        });
-                    }
-                }
-                if (excludedUserTags != null && excludedUserTags.Count > 0)
-                {
-                    var xUserTags = new List<string>(excludedUserTags);
-                    xUserTags.Sort(StringComparer.OrdinalIgnoreCase);
-                    for (int i = 0; i < xUserTags.Count; i++)
-                    {
-                        string xut = xUserTags[i];
-                        specs.Add(new ActiveFilterChipSpec
-                        {
-                            Label = VPBTranslation.T("gallery.filter_chip.user_tag_exclude", "Exclude tag") + ": " + TruncateFilterChipLabel(xut, 22),
-                            Kind = FilterChipKind.UserTag,
-                            OnDismiss = () => DismissExcludedUserTagFilterChip(xut)
-                        });
-                    }
-                }
-            }
 
             // Back / Overflow are chrome — don't count toward Clear all eligibility.
-            int clearAllEligible = 0;
+            int clearAllEligible = IsUserTagIncludeExcludeFilterArmed() ? activeUserTags.Count + excludedUserTags.Count : 0;
             for (int i = 0; i < specs.Count; i++)
             {
                 FilterChipKind k = specs[i].Kind;
