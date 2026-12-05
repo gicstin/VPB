@@ -1652,7 +1652,7 @@ namespace VPB
                 for (int i = 0; i < outlines.Count; i++)
                 {
                     RoundedRectOutline outline = outlines[i];
-                    if (outline == null || !IsLiveSceneUiComponent(outline)) continue;
+                    if (outline == null || outline.excludeFromGlobalRadiusSync || !IsLiveSceneUiComponent(outline)) continue;
                     outline.cornerRadiusFraction = frac;
                 }
             }

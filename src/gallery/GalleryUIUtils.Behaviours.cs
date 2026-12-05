@@ -510,6 +510,7 @@ namespace VPB
             sig = sig * 31 + selectedRimColor.GetHashCode();
             sig = sig * 31 + idleRimColor.GetHashCode();
             RoundedRect rounded = targetGraphic as RoundedRect;
+            sig = sig * 31 + (rounded != null && rounded.excludeFromGlobalRadiusSync ? 1 : 0);
             sig = sig * 31 + Mathf.RoundToInt(
                 (rounded != null ? rounded.cornerRadiusFraction : 0f) * 1000f);
             return sig;
@@ -719,6 +720,7 @@ namespace VPB
             rimBorder.borderThickness = t;
             // Match the button's own corner: rounded when the backdrop is a RoundedRect, square otherwise.
             RoundedRect targetRounded = targetGraphic as RoundedRect;
+            rimBorder.excludeFromGlobalRadiusSync = targetRounded != null && targetRounded.excludeFromGlobalRadiusSync;
             rimBorder.cornerRadiusFraction = targetRounded != null ? targetRounded.cornerRadiusFraction : 0f;
         }
 

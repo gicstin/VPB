@@ -521,6 +521,11 @@ namespace VPB
                     "Collapse all creators and packages.");
             }
 
+            GameObject rulesButton = UI.CreateFloatChromeIconButton(_pluginsFloatFooter.transform, chromeSz, "filter-off",
+                GalleryUiColorTokens.ChromeIconWell, () => OpenPluginBlockEditor(_pluginsFloatPanelRT, null));
+            rulesButton.name = "PluginBlockRules";
+            AddTooltipPlain(rulesButton, PluginBlockEditorTitle());
+
             _pluginsFloatStatusText = UI.CreateLabel(
                 _pluginsFloatFooter,
                 VPBTranslation.T("gallery.plugins.float_hint", "Drag → header Person / Session · void = session"),

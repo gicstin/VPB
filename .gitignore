@@ -11,8 +11,10 @@
 !/tests/VPB.Tests.Runtime/Suites/UserTagFilterRowsSuite.cs
 !/tests/VPB.Tests.Vam/Suites/UserTagFilterTests.cs
 !/tests/VPB.Tests.Vam/Suites/DependencySkipRulesTests.cs
+!/tests/VPB.Tests.Vam/Suites/PluginBlockRulesTests.cs
 !/tests/VPB.Tests.Vam/Suites/GalleryUserTagRenameTests.cs
 !/tests/VPB.Tests.Runtime/Suites/TagCategoryEditorSuite.cs
+!/tests/VPB.Tests.Runtime/Suites/PluginBlockEditorSuite.cs
 !/tests/VPB.Tests.Runtime/Suites/CleanupModeSuite.cs
 !/tests/VPB.Tests.Runtime/Suites/LayoutArrangementSuite.cs
 !/tests/VPB.Tests.Vam/Suites/CleanupModeTests.cs

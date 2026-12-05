@@ -129,6 +129,7 @@ namespace VPB
 
         [SerializeField] private float _cornerRadiusFraction = 0f;
         [SerializeField] private float _borderThickness = 2f;
+        internal bool excludeFromGlobalRadiusSync;
         [SerializeField] private int _cornerSegments = 6;
 
         public float cornerRadiusFraction

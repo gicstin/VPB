@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
   <Import Project="VPB.local.props" Condition="Exists('VPB.local.props')" />
@@ -523,6 +523,7 @@
     <Compile Include="src\gallery\GalleryPanel.IO.cs" />
     <Compile Include="src\gallery\GalleryPanel.PluginsFilter.cs" />
     <Compile Include="src\gallery\GalleryPanel.PluginsFloat.cs" />
+    <Compile Include="src\gallery\GalleryPanel.PluginBlockEditor.cs" />
     <Compile Include="src\gallery\GalleryPanel.PluginsFloat.Catalog.cs" />
     <Compile Include="src\gallery\GalleryPanel.PluginsFloat.Tree.cs" />
     <Compile Include="src\gallery\GalleryPanel.PluginsFloat.Dest.cs" />
@@ -728,6 +729,8 @@
     <Compile Include="src\hook\FileManagement\LocalDiskEntryCache.cs" />
     <Compile Include="src\hook\FileManagement\VamOnDemandLoader.cs" />
     <Compile Include="src\ScanWhitelistManager.cs" />
+    <Compile Include="src\PluginBlockRules.cs" />
+    <Compile Include="src\PluginBlockPattern.cs" />
     <Compile Include="src\hook\Hub\HubBrowse.cs" />
     <Compile Include="src\hook\Hub\HubResourceCreatorSupportUI.cs" />
     <Compile Include="src\hook\Hub\HubResourceItem.cs" />

@@ -1730,6 +1730,14 @@ namespace VPB
                 SetBool = v => { VPBConfig.Instance.InsightsAutoScan = v; VPBConfig.Instance.TriggerChange(); }
             });
             defs.Add(new InternalSettingDefinition {
+                Key = "plugin.loadBlockRules", GroupKey = "plugin_insights",
+                Label = PluginBlockEditorTitle(),
+                Tooltip = VPBTranslation.T("gallery.pluginblock.tip", "Choose which plugin scripts VPB should skip when loading."),
+                ControlType = InternalSettingControlType.Button,
+                ActionLabel = () => VPBTranslation.T("settings.row.manage", "MANAGE"),
+                OnAction = () => OpenPluginBlockEditor(_settingsFloatPanelRT, null)
+            });
+            defs.Add(new InternalSettingDefinition {
                 Key = "insights.confirmUnreviewed", GroupKey = "plugin_insights",
                 Label = VPBTranslation.T("settings.insights.confirm_unreviewed", "Confirm before loading unreviewed plugin code"),
                 Tooltip = VPBTranslation.T("settings.tip.insights.confirm_unreviewed",

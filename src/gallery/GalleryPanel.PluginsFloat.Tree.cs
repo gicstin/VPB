@@ -739,6 +739,10 @@ namespace VPB
             UI.AddLE(verGapGo, minWidth: verGap, preferredWidth: verGap, flexibleWidth: 0f,
                 minHeight: 1f, preferredHeight: 1f);
 
+            GameObject blockButton = UI.CreateFloatChromeIconButton(row.transform, starSz, "filter-off", UI.IconButtonBackdrop, null);
+            blockButton.name = "PluginBlockRules";
+            AddTooltipPlain(blockButton, PluginBlockEditorTitle());
+
             GameObject starBtnGO = UI.CreateUIButton(row, starSz, starSz, "", font, 0, 0,
                 AnchorPresets.middleCenter, null);
             starBtnGO.name = "Star";
@@ -934,6 +938,13 @@ namespace VPB
                     nameText.fontStyle = isCreator ? FontStyle.Bold : FontStyle.Normal;
                 }
             }
+
+            Button blockButton = row.transform.Find("PluginBlockRules").GetComponent<Button>();
+            blockButton.onClick.RemoveAllListeners();
+            string blockUid = isCreator ? null : PluginsFloatPackageUid(data.Entry);
+            blockButton.gameObject.SetActive(!string.IsNullOrEmpty(blockUid));
+            if (!string.IsNullOrEmpty(blockUid))
+                blockButton.onClick.AddListener(() => OpenPluginBlockEditor(_pluginsFloatPanelRT, blockUid));
 
             Transform verTr = row.transform.Find("Ver");
             if (verTr != null)
