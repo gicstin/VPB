@@ -724,6 +724,14 @@ namespace VPB
             bool includePhysical = presetManager.includePhysical;
             bool includeOptional = presetManager.includeOptional;
             JSONClass options = applyManagerOptions ? FindPresetOptions(preset, storableName) : null;
+            JSONClass loadPreset = preset;
+            if (mergeLoad && storableName == "PluginPresets")
+            {
+                JSONStorable manager = targetAtom.GetStorableByID("PluginManager");
+                JSONClass slots = manager != null ? manager.GetJSON(forceStore: true)?["plugins"]?.AsObject : null;
+                if (slots == null) throw new InvalidOperationException("Cannot read the target's plugin slots.");
+                loadPreset = PreparePluginAppend(preset, slots, targetAtom.uid);
+            }
             MaybeSetLastRestoredData(targetAtom, preset, updateLastRestoredData);
 
             try
@@ -736,7 +744,7 @@ namespace VPB
                 }
                 if (!string.IsNullOrEmpty(sourcePath))
                     MVR.FileManagement.FileManager.PushLoadDirFromFilePath(UI.NormalizePath(sourcePath));
-                InvokeLoadPresetFromJSON(presetManager, preset, mergeLoad, appliedLabel);
+                InvokeLoadPresetFromJSON(presetManager, loadPreset, mergeLoad, appliedLabel);
             }
             finally
             {
@@ -1507,7 +1515,7 @@ namespace VPB
         }
 
         // PluginPresets subset: keep only selected plugin#N entries and their param storables.
-        internal static JSONClass BuildSelectedPluginsSlice(JSONClass preset, ICollection<string> selectedPluginKeys)
+        internal static JSONClass BuildSelectedPluginsSlice(JSONClass preset, ICollection<string> selectedPluginKeys, string sourceHostUid)
         {
             if (preset == null || preset["storables"] == null) return null;
             if (selectedPluginKeys == null || selectedPluginKeys.Count == 0) return null;
@@ -1543,73 +1551,48 @@ namespace VPB
             }
             if (!anyPlugin) return null;
             clone["storables"] = kept;
+            clone.Remove("setUnlistedParamsToDefault");
+            JSONExtensions.ReplaceSelfPrefixWithPackageUidMutable(clone, sourceHostUid);
             return clone;
         }
 
-        internal static void MergePluginSliceKeys(JSONClass slice, int startNumber, Dictionary<string, string> targetUrlToExistingKey)
+        internal static JSONClass PreparePluginAppend(JSONClass slice, JSONClass targetPlugins, string targetAtomUid)
         {
-            if (slice == null) return;
-            JSONArray storables = slice["storables"] != null ? slice["storables"].AsArray : null;
-            if (storables == null) return;
+            JSONClass manager = slice.GetStorable("PluginManager");
+            JSONClass plugins = manager?["plugins"]?.AsObject;
+            if (plugins == null || plugins.Count == 0) throw new InvalidOperationException("No plugin slots to append.");
 
-            JSONClass pmStorable = null;
-            JSONClass plugins = null;
-            foreach (JSONNode node in storables)
-            {
-                JSONClass s = node as JSONClass;
-                if (s == null) continue;
-                if (s["id"] != null && s["id"].Value == "PluginManager")
-                {
-                    pmStorable = s;
-                    plugins = s["plugins"] != null ? s["plugins"].AsObject : null;
-                    break;
-                }
-            }
-            if (pmStorable == null || plugins == null || plugins.Count == 0) return;
-
-            // Ascending slot order = stable, contiguous numbering for the appended (new) plugins.
-            List<string> oldKeys = new List<string>(plugins.Keys);
+            var oldKeys = new List<string>(plugins.Keys);
             oldKeys.Sort((a, b) => PluginSlotNumber(a).CompareTo(PluginSlotNumber(b)));
-
-            int next = startNumber < 0 ? 0 : startNumber;
-            Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.Ordinal);
-            JSONClass rebuilt = new JSONClass();   // only NEW plugins remain in the PluginManager dict
-            foreach (string ok in oldKeys)
+            int next = targetPlugins.Count;
+            if (oldKeys.Count > 1000 - next) throw new InvalidOperationException("VaM supports 1000 plugin slots per atom.");
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            var rebuilt = new JSONClass();
+            foreach (string oldKey in oldKeys)
             {
-                string url = plugins[ok] != null ? plugins[ok].Value : "";
-                string existing = null;
-                if (targetUrlToExistingKey != null && !string.IsNullOrEmpty(url))
-                    targetUrlToExistingKey.TryGetValue(url.Trim(), out existing);
-
-                if (!string.IsNullOrEmpty(existing))
-                {
-                    // Already on target: update-in-place. Bind params to the live slot, do not re-add the plugin.
-                    map[ok] = existing;
-                }
-                else
-                {
-                    string nk = "plugin#" + next;
-                    next++;
-                    map[ok] = nk;
-                    rebuilt[nk] = plugins[ok];
-                }
+                string newKey = "plugin#" + next++;
+                map.Add(oldKey, newKey);
+                rebuilt[newKey] = plugins[oldKey];
             }
-            pmStorable["plugins"] = rebuilt;
+            manager["plugins"] = rebuilt;
 
             List<string> changed = new List<string>();
             foreach (string ok in oldKeys)
                 if (map[ok] != ok) changed.Add(ok);
-            if (changed.Count == 0) return;
 
             const string sentPrefix = "\u0000VPBPLG#";
             const string sentSuffix = "\u0000";
             for (int i = 0; i < changed.Count; i++)
-                JSONExtensions.ReplacePluginKeyTokenMutable(slice, changed[i], sentPrefix + i + sentSuffix);
+                JSONExtensions.ReplacePluginKeyTokenWalk(slice, changed[i], sentPrefix + i + sentSuffix, targetAtomUid);
             for (int i = 0; i < changed.Count; i++)
-                JSONExtensions.ReplacePluginKeyTokenMutable(slice, sentPrefix + i + sentSuffix, map[changed[i]]);
+                JSONExtensions.ReplacePluginKeyTokenWalk(slice, sentPrefix + i + sentSuffix, map[changed[i]], targetAtomUid);
+            var managerOnly = new JSONClass();
+            managerOnly["storables"] = new JSONArray();
+            managerOnly["storables"].Add(manager);
+            return managerOnly;
         }
 
-        private static int PluginSlotNumber(string key)
+        internal static int PluginSlotNumber(string key)
         {
             int h = key != null ? key.IndexOf('#') : -1;
             int n;

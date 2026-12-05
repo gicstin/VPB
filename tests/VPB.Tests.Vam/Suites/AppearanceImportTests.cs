@@ -13,6 +13,71 @@ namespace VPB.Tests
     {
         public AppearanceImportTests(VamFixture vam) { }
 
+        [Fact]
+        public void RepeatedImportsAppendEachSelectedInstanceAndKeepItsSettingsAndLinks()
+        {
+            const string url = "Creator.Scene.1:/Custom/Scripts/PostMagic.cslist";
+            JSONClass source = JSON.Parse(@"{""storables"":[
+                {""id"":""PluginManager"",""plugins"":{""plugin#12"":""SELF:/Custom/Scripts/PostMagic.cslist"",""plugin#2"":""SELF:/Custom/Scripts/PostMagic.cslist"",""plugin#1"":""skip.cs""}},
+                {""id"":""plugin#12_Manager"",""strength"":""0.8"",""receiver"":""plugin#2_Manager""},
+                {""id"":""plugin#2_Manager"",""strength"":""0.3"",""receiver"":""plugin#12_Manager"",
+                 ""triggers"":[{""receiverAtom"":""Other"",""receiver"":""plugin#12_Manager""},
+                              {""receiverAtom"":""external_ref:Person"",""receiver"":""plugin#12_Manager""}],
+                 ""link"":""Person:plugin#12_Manager"",""externalLink"":""Other:plugin#12_Manager""},
+                {""id"":""plugin#1_Manager"",""strength"":""0.5""}]}").AsObject;
+            JSONClass target = new JSONClass();
+            target["plugin#0"] = "";
+            target["plugin#2"] = url;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                int first = 2 + 2 * pass;
+                JSONClass slice = VpbImport.BuildSelectedPluginsSlice(source, new[] { "plugin#2", "plugin#12" }, "Creator.Scene.1");
+                JSONClass loadPreset = VpbImport.PreparePluginAppend(slice, target, "Person");
+                Assert.Equal(1, loadPreset["storables"].Count);
+                Assert.Equal("PluginManager", loadPreset["storables"][0]["id"].Value);
+                JSONArray storables = slice["storables"].AsArray;
+                JSONClass plugins = storables[0]["plugins"].AsObject;
+                Assert.Equal(2, plugins.Count);
+                Assert.Equal(url, plugins["plugin#" + first].Value);
+                Assert.Equal(url, plugins["plugin#" + (first + 1)].Value);
+                Assert.Equal(3, storables.Count);
+                Assert.Equal("plugin#" + (first + 1) + "_Manager", storables[1]["id"].Value);
+                Assert.Equal("0.8", storables[1]["strength"].Value);
+                Assert.Equal("plugin#" + first + "_Manager", storables[1]["receiver"].Value);
+                Assert.Equal("plugin#" + first + "_Manager", storables[2]["id"].Value);
+                Assert.Equal("0.3", storables[2]["strength"].Value);
+                Assert.Equal("plugin#" + (first + 1) + "_Manager", storables[2]["receiver"].Value);
+                Assert.Equal("plugin#12_Manager", storables[2]["triggers"][0]["receiver"].Value);
+                Assert.Equal("plugin#" + (first + 1) + "_Manager", storables[2]["triggers"][1]["receiver"].Value);
+                Assert.Equal("Person:plugin#" + (first + 1) + "_Manager", storables[2]["link"].Value);
+                Assert.Equal("Other:plugin#12_Manager", storables[2]["externalLink"].Value);
+                if (pass == 0)
+                {
+                    target.Remove("plugin#2");
+                    target["plugin#1"] = url;
+                }
+                foreach (string key in plugins.Keys) target[key] = plugins[key];
+            }
+            Assert.Equal(6, target.Count);
+            Assert.Equal("plugin#12_Manager", source["storables"][1]["id"].Value);
+        }
+
+        [Fact]
+        public void ExplicitReplacementKeepsSelectedSlotIdsAndOverridesSavedMergeOptions()
+        {
+            JSONClass source = JSON.Parse(@"{""setUnlistedParamsToDefault"":false,""storables"":[
+                {""id"":""PluginManager"",""plugins"":{""plugin#3"":""Custom/Scripts/A.cs"",""plugin#8"":""Custom/Scripts/A.cs""}},
+                {""id"":""plugin#3_Manager"",""receiver"":""plugin#8_Manager""},
+                {""id"":""plugin#8_Manager"",""receiver"":""plugin#3_Manager""}]}").AsObject;
+            JSONClass slice = VpbImport.BuildSelectedPluginsSlice(source, new[] { "plugin#3", "plugin#8" }, null);
+            Assert.False(slice.HasKey("setUnlistedParamsToDefault"));
+            Assert.True(slice["storables"][0]["plugins"].AsObject.HasKey("plugin#3"));
+            Assert.True(slice["storables"][0]["plugins"].AsObject.HasKey("plugin#8"));
+            Assert.Equal("plugin#8_Manager", slice["storables"][1]["receiver"].Value);
+            Assert.Equal("plugin#3_Manager", slice["storables"][2]["receiver"].Value);
+            Assert.True(source.HasKey("setUnlistedParamsToDefault"));
+        }
+
         private static JSONClass Appearance()
         {
             return JSON.Parse(@"{""storables"":[

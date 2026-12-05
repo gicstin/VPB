@@ -55,7 +55,6 @@ namespace VPB
             public string Key;
             public string Name;
             public string Label;
-            public bool OnTarget;
         }
 
         private sealed class ImportCUAChecklistHandles
@@ -465,7 +464,7 @@ namespace VPB
                         () => importSidebarClearExistingPlugins,
                         v => importSidebarClearExistingPlugins = v,
                         null,
-                        VPBTranslation.T("gallery.import.opt.plugin_clear", "Remove the target's current plugins first. Off = merge (existing plugins are kept and duplicates updated in place)."));
+                        VPBTranslation.T("gallery.import.opt.plugin_clear", "Remove the target's current plugins first. When off, each selected slot adds a new instance, even if the same script is already on the target."));
                     BuildImportSidebarPluginChecklist(panel.transform);
                     break;
 
@@ -805,7 +804,6 @@ namespace VPB
             string num = e.Key.StartsWith("plugin#", StringComparison.Ordinal) ? e.Key.Substring(7) : e.Key;
             string text = (selected ? "[x] #" : "[ ] #") + num + "  " + e.Name;
             if (!string.IsNullOrEmpty(e.Label)) text += " (" + e.Label + ")";
-            if (e.OnTarget) text += "  (on target)";
 
             Text t = row.GetComponentInChildren<Text>();
             if (t != null) t.text = text;
@@ -1491,7 +1489,6 @@ namespace VPB
             }
             if (pluginsDict == null) return result;
 
-            HashSet<string> targetUrls = GetTargetPluginUrls();
             foreach (string key in pluginsDict.Keys)
             {
                 string url = pluginsDict[key] != null ? pluginsDict[key].Value : "";
@@ -1499,15 +1496,10 @@ namespace VPB
                 {
                     Key = key,
                     Name = ParsePluginName(url),
-                    Label = labels.ContainsKey(key) ? labels[key] : "",
-                    OnTarget = !string.IsNullOrEmpty(url) && targetUrls.Contains(url.Trim())
+                    Label = labels.ContainsKey(key) ? labels[key] : ""
                 });
             }
-            result.Sort((a, b) =>
-            {
-                if (a.OnTarget != b.OnTarget) return a.OnTarget ? -1 : 1;
-                return PluginKeyNumber(a.Key).CompareTo(PluginKeyNumber(b.Key));
-            });
+            result.Sort((a, b) => VpbImport.PluginSlotNumber(a.Key).CompareTo(VpbImport.PluginSlotNumber(b.Key)));
             return result;
         }
 
@@ -1529,77 +1521,6 @@ namespace VPB
             return keys;
         }
 
-        private HashSet<string> GetTargetPluginUrls()
-        {
-            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (importSidebarTargetAtom == null) return set;
-            try
-            {
-                JSONStorable pm = importSidebarTargetAtom.GetStorableByID("PluginManager");
-                if (pm != null)
-                {
-                    JSONClass j = pm.GetJSON();
-                    JSONClass plugins = (j != null && j["plugins"] != null) ? j["plugins"].AsObject : null;
-                    if (plugins != null)
-                        foreach (string k in plugins.Keys)
-                        {
-                            string u = plugins[k] != null ? plugins[k].Value : "";
-                            if (!string.IsNullOrEmpty(u)) set.Add(u.Trim());
-                        }
-                }
-            }
-            catch (Exception ex) { LogUtil.LogWarning("[VPB import] target plugin scan failed: " + ex.Message); }
-            return set;
-        }
-
-        private static int PluginKeyNumber(string key)
-        {
-            int h = key != null ? key.IndexOf('#') : -1;
-            int n;
-            return (h >= 0 && int.TryParse(key.Substring(h + 1), out n)) ? n : int.MaxValue;
-        }
-
-        private Dictionary<string, string> GetTargetPluginUrlToKey()
-        {
-            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (importSidebarTargetAtom == null) return map;
-            try
-            {
-                JSONStorable pm = importSidebarTargetAtom.GetStorableByID("PluginManager");
-                if (pm != null)
-                {
-                    JSONClass j = pm.GetJSON();
-                    JSONClass plugins = (j != null && j["plugins"] != null) ? j["plugins"].AsObject : null;
-                    if (plugins != null)
-                        foreach (string k in plugins.Keys)
-                        {
-                            string u = plugins[k] != null ? plugins[k].Value : "";
-                            if (string.IsNullOrEmpty(u)) continue;
-                            u = u.Trim();
-                            if (!map.ContainsKey(u)) map[u] = k;
-                        }
-                }
-            }
-            catch (Exception ex) { LogUtil.LogWarning("[VPB import] target plugin url->key scan failed: " + ex.Message); }
-            return map;
-        }
-
-        private int GetTargetPluginCount()
-        {
-            if (importSidebarTargetAtom == null) return 0;
-            try
-            {
-                JSONStorable pm = importSidebarTargetAtom.GetStorableByID("PluginManager");
-                if (pm != null)
-                {
-                    JSONClass j = pm.GetJSON();
-                    JSONClass plugins = (j != null && j["plugins"] != null) ? j["plugins"].AsObject : null;
-                    if (plugins != null) return plugins.Count;
-                }
-            }
-            catch (Exception ex) { LogUtil.LogWarning("[VPB import] target plugin count scan failed: " + ex.Message); }
-            return 0;
-        }
 
         private static string ParsePluginName(string url)
         {
@@ -2338,7 +2259,7 @@ namespace VPB
                 {
                     keys = AllSourcePluginKeys(presetJSON);
                 }
-                JSONClass pluginSlice = VpbImport.BuildSelectedPluginsSlice(presetJSON, keys);
+                JSONClass pluginSlice = VpbImport.BuildSelectedPluginsSlice(presetJSON, keys, sourceHostUid);
                 if (pluginSlice == null)
                 {
                     LogUtil.LogWarning("[VPB import] No plugins to import for type Plugins; skipping.");
@@ -2346,17 +2267,7 @@ namespace VPB
                 }
                 presetJSON = pluginSlice;
 
-                // Existing URLs remap to live slots and only new URLs append, preventing duplicate plugins during merge.
-                if (importSidebarClearExistingPlugins)
-                {
-                    mode = ClothingApplyMode.Replace;
-                }
-                else
-                {
-                    mode = ClothingApplyMode.Merge;
-                    int startNumber = GetTargetPluginCount();
-                    VpbImport.MergePluginSliceKeys(presetJSON, startNumber, GetTargetPluginUrlToKey());
-                }
+                mode = importSidebarClearExistingPlugins ? ClothingApplyMode.Replace : ClothingApplyMode.Merge;
 
                 // Issue #66: rewrite plugin self-references from source to target atom uid (opt-in).
                 if (importSidebarMigratePluginUIDs
@@ -2367,6 +2278,8 @@ namespace VPB
                         presetJSON, importSidebarSourceAtomId, importSidebarTargetAtom.uid);
                 }
             }
+            else
+                JSONExtensions.ReplaceSelfPrefixWithPackageUidMutable(presetJSON, sourceHostUid);
 
             VpbResourceType dispatchType = type;
             if (storableOverride != null
@@ -2379,8 +2292,6 @@ namespace VPB
                 dispatchType = VpbResourceType.General;
             }
 
-            if (!string.IsNullOrEmpty(sourceHostUid))
-                JSONExtensions.ReplaceSelfPrefixWithPackageUidMutable(presetJSON, sourceHostUid);
             if (ResolveImportPresetManager(importSidebarTargetAtom, type) == null)
                 throw new InvalidOperationException("Target cannot import " + type);
             return new PreparedImport { Type = type, DispatchType = dispatchType, Mode = mode,

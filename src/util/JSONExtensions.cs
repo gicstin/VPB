@@ -226,7 +226,7 @@ namespace VPB.src.util
             if (root == null) return;
             if (string.IsNullOrEmpty(fromKey) || string.IsNullOrEmpty(toKey)) return;
             if (fromKey == toKey) return;
-            ReplacePluginKeyTokenWalk(root, fromKey, toKey);
+            ReplacePluginKeyTokenWalk(root, fromKey, toKey, null);
         }
 
         public static void RemapTriggerReceiverMutable(
@@ -281,7 +281,7 @@ namespace VPB.src.util
                 RemapTriggerReceiverWalk(jc[key], receiverAtomUid, fromReceiver, toReceiver);
         }
 
-        static void ReplacePluginKeyTokenWalk(JSONNode node, string fromKey, string toKey)
+        internal static void ReplacePluginKeyTokenWalk(JSONNode node, string fromKey, string toKey, string targetAtomUid)
         {
             if (node == null) return;
 
@@ -290,15 +290,19 @@ namespace VPB.src.util
             if (ja != null)
             {
                 for (int i = 0; i < ja.Count; i++)
-                    ReplacePluginKeyTokenWalk(ja[i], fromKey, toKey);
+                    ReplacePluginKeyTokenWalk(ja[i], fromKey, toKey, targetAtomUid);
                 return;
             }
 
             JSONClass jc = node as JSONClass;
             if (jc != null)
             {
+                string receiverAtom = jc["receiverAtom"]?.Value;
+                bool otherAtom = targetAtomUid != null && !string.IsNullOrEmpty(receiverAtom)
+                    && receiverAtom != targetAtomUid && receiverAtom != "external_ref:" + targetAtomUid;
                 foreach (string key in jc.Keys)
-                    ReplacePluginKeyTokenWalk(jc[key], fromKey, toKey);
+                    if (key != "receiverAtom" && !(key == "receiver" && otherAtom))
+                        ReplacePluginKeyTokenWalk(jc[key], fromKey, toKey, targetAtomUid);
                 return;
             }
 
@@ -306,13 +310,12 @@ namespace VPB.src.util
             {
                 string v = node.Value;
                 if (string.IsNullOrEmpty(v)) return;
-                if (v == fromKey) { node.Value = toKey; return; }
-                if (v.Length > fromKey.Length && v.StartsWith(fromKey, StringComparison.Ordinal))
-                {
-                    char b = v[fromKey.Length];
-                    if (b == '_' || b == ':')
-                        node.Value = toKey + v.Substring(fromKey.Length);
-                }
+                int offset = targetAtomUid != null && v.StartsWith(targetAtomUid + ":", StringComparison.Ordinal)
+                    ? targetAtomUid.Length + 1 : 0;
+                int end = offset + fromKey.Length;
+                if (end <= v.Length && string.CompareOrdinal(v, offset, fromKey, 0, fromKey.Length) == 0
+                    && (end == v.Length || v[end] == '_' || v[end] == ':'))
+                    node.Value = v.Substring(0, offset) + toKey + v.Substring(end);
             }
             catch
             {
