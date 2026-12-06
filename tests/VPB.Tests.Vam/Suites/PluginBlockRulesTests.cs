@@ -41,6 +41,24 @@ namespace VPB.Tests
         }
 
         [Fact]
+        public void OnlyLoadedValidRulesSilenceMissingDependencyWarnings()
+        {
+            using (var install = new TempInstall("plugin-warning"))
+            {
+                string path = GlobalInfo.PluginFile("plugin_load_rules.txt");
+                File.WriteAllText(path, "unknown rule");
+                Assert.False(PluginBlockRules.HasActiveRules);
+                foreach (string rule in new[] { "package Author.Tool", "version Author.Tool.3", "contains PostMagic", "regex ^Tool" })
+                {
+                    Assert.True(PluginBlockRules.TrySave(rule, out string error), error);
+                    Assert.True(PluginBlockRules.HasActiveRules);
+                }
+                Assert.True(PluginBlockRules.TrySave("  ", out string clearError), clearError);
+                Assert.False(PluginBlockRules.HasActiveRules);
+            }
+        }
+
+        [Fact]
         public void AdjacentRepeatsCompleteOnALongNonmatch()
         {
             Assert.False(new PluginBlockPattern("^a*a*a*a*a*a*a*a*a*a*b$").Matches(new string('a', 32000)));

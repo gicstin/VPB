@@ -405,7 +405,7 @@ namespace VPB
                     }
                 }
 
-                if (missing.Count > 0)
+                if (missing.Count > 0 && !PluginBlockRules.HasActiveRules)
                 {
                     var unique = new HashSet<string>(missing, StringComparer.OrdinalIgnoreCase);
                     int shown = 0;

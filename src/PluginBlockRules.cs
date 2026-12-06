@@ -31,6 +31,20 @@ namespace VPB
             }
         }
 
+        internal static bool HasActiveRules
+        {
+            get
+            {
+                try
+                {
+                    return !string.IsNullOrEmpty(Text) && (cachedRules.packages.Count > 0
+                        || cachedRules.versions.Count > 0 || cachedRules.literals.Count > 0 || cachedRules.patterns.Count > 0);
+                }
+                catch (IOException) { return false; }
+                catch (UnauthorizedAccessException) { return false; }
+            }
+        }
+
         private static PluginBlockRules Parse(string text, out string error)
         {
             error = null;
