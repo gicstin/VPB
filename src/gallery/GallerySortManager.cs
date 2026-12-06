@@ -302,8 +302,8 @@ namespace VPB
                 if (fam == null || famCount == 0) return;
                 bool descending = dir == SortDirection.Descending;
                 IEnumerable<KeyValuePair<string, FamilyScanTimes>> ordered = descending
-                    ? fam.OrderByDescending(kv => label == "DateAdded" ? kv.Value.MinScanned : kv.Value.HighestVersionScanned)
-                    : fam.OrderBy(kv => label == "DateAdded" ? kv.Value.MinScanned : kv.Value.HighestVersionScanned);
+                    ? fam.OrderByDescending(kv => label == "DateAdded" ? kv.Value.MinScanned : kv.Value.Updated)
+                    : fam.OrderBy(kv => label == "DateAdded" ? kv.Value.MinScanned : kv.Value.Updated);
 
                 int shown = 0;
                 foreach (var kv in ordered)
@@ -313,7 +313,7 @@ namespace VPB
                     LogUtil.LogWarning("[VPB] SORT_" + label + " family=" + kv.Key
                         + " min=" + (v.MinScanned == DateTime.MinValue ? "n/a" : v.MinScanned.ToString("yyyy-MM-dd HH:mm:ss"))
                         + " highestV=" + v.HighestVersion
-                        + " highestVScanned=" + (v.HighestVersionScanned == DateTime.MinValue ? "n/a" : v.HighestVersionScanned.ToString("yyyy-MM-dd HH:mm:ss")));
+                        + " updated=" + (v.Updated == DateTime.MinValue ? "n/a" : v.Updated.ToString("yyyy-MM-dd HH:mm:ss")));
                 }
                 if (famCount > shown) LogUtil.LogWarning("[VPB] SORT_" + label + " ... (" + (famCount - shown) + " more families)");
             }
@@ -629,6 +629,12 @@ namespace VPB
             public DateTime MinScanned;
             public int HighestVersion;
             public DateTime HighestVersionScanned;
+            public DateTime HighestVersionCreated;
+
+            public DateTime Updated
+            {
+                get { return HighestVersionScanned != DateTime.MinValue ? HighestVersionScanned : HighestVersionCreated; }
+            }
         }
 
         private static string ComputeFamilyKey(FileEntry file)
@@ -749,13 +755,19 @@ namespace VPB
             Dictionary<string, FamilyScanTimes> map,
             string familyKey,
             int version,
-            DateTime versionDate)
+            DateTime firstScanned,
+            DateTime created)
         {
             if (map == null || string.IsNullOrEmpty(familyKey)) return;
             FamilyScanTimes dates;
             map.TryGetValue(familyKey, out dates);
+            dates.MinScanned = VpbGalleryFamilyDate.EarliestKnown(dates.MinScanned, created);
+            if (version > dates.HighestVersion)
+                dates.HighestVersionCreated = created;
+            else if (version == dates.HighestVersion)
+                dates.HighestVersionCreated = VpbGalleryFamilyDate.EarliestKnown(dates.HighestVersionCreated, created);
             VpbGalleryFamilyDate.AccumulateVersion(
-                versionDate,
+                firstScanned,
                 version,
                 ref dates.MinScanned,
                 ref dates.HighestVersion,
@@ -832,7 +844,8 @@ namespace VPB
                         map,
                         ComputeFamilyKeyFromUid(pkg.Uid),
                         GetUidVersionNumberFromUid(pkg.Uid),
-                        VpbGalleryFamilyDate.EarliestKnown(firstScanned, created));
+                        firstScanned,
+                        created);
                 }
             }
 
@@ -854,11 +867,9 @@ namespace VPB
                     continue;
                 }
 
-                DateTime scanned = VpbGalleryFamilyDate.EarliestKnown(
+                AccumulatePackageVersion(map, famKey, GetUidVersionNumber(f),
                     GetIndexedFirstScannedForFile(f),
                     GetPackageFileCreationTime(f));
-                int version = GetUidVersionNumber(f);
-                AccumulatePackageVersion(map, famKey, version, scanned);
             }
             return map;
         }
@@ -970,7 +981,7 @@ namespace VPB
         {
             string k = ComputeFamilyKey(file);
             if (k == null || fam == null) return DateTime.MinValue;
-            return fam.TryGetValue(k, out FamilyScanTimes fst) ? fst.HighestVersionScanned : DateTime.MinValue;
+            return fam.TryGetValue(k, out FamilyScanTimes fst) ? fst.Updated : DateTime.MinValue;
         }
 
         private static DateTime GetSortCreationTime(FileEntry file)
