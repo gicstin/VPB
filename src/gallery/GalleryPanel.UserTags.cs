@@ -3867,6 +3867,7 @@ namespace VPB
             _userTagEditorAnchorTag = null;
             if (_userTagEditorMergeModalInput != null) _userTagEditorMergeModalInput.text = "";
             InvalidateTags();
+            InvalidateUserTagCategoryColorCache();
             userTagsCached = false;
             var actSnapM = new List<string>(activeUserTags);
             for (int ai = 0; ai < actSnapM.Count; ai++)
@@ -4005,6 +4006,7 @@ namespace VPB
             _userTagEditorRenameSourcePrefix = null;
             UserTagEditorRemapActiveUserTagsAfterRename(normPref, normTarget);
             InvalidateTags();
+            InvalidateUserTagCategoryColorCache();
             userTagsCached = false;
             try { RefreshFilesThenUpdateTabs(true); } catch { }
             RebuildUserTagEditorRows();
