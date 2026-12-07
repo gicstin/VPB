@@ -1080,8 +1080,13 @@ namespace VPB
             }
             _outlinerStartupSettled = true;
             if (!_outlinerListening) BindOutlinerAtomEvents(true);
-            RefreshOutlinerPlayBanner();
             TickOutlinerTargets();
+            if (SceneLoadingUtils.AreSceneTargetsLoading())
+            {
+                QueueOutlinerRebuild();
+                return;
+            }
+            RefreshOutlinerPlayBanner();
             TickOutlinerResetUndo();
             SyncOutlinerUndoButtons();
             if (_outlinerRebuildQueued)

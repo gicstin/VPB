@@ -62,6 +62,7 @@ namespace VPB
                         conn.ExecUtf8("DROP TABLE gallery_item_user_tag;");
                         conn.ExecUtf8("ALTER TABLE gallery_item_user_tag__v11 RENAME TO gallery_item_user_tag;");
                         conn.ExecUtf8("COMMIT;");
+                        InvalidateGalleryUserTags();
                     }
                     catch
                     {
@@ -109,6 +110,18 @@ namespace VPB
         }
 
         internal static int UserTagCategoryRevision { get; private set; }
+
+        private static long s_GalleryUserTagRevision;
+
+        internal static long GalleryUserTagRevision
+        {
+            get { return System.Threading.Interlocked.Read(ref s_GalleryUserTagRevision); }
+        }
+
+        internal static void InvalidateGalleryUserTags()
+        {
+            System.Threading.Interlocked.Increment(ref s_GalleryUserTagRevision);
+        }
 
         internal static void InvalidateUserTagCategoryMetadata()
         {
@@ -643,6 +656,7 @@ namespace VPB
                             }
                         }
                         conn.ExecUtf8("COMMIT;");
+                        if (inserted > 0) InvalidateGalleryUserTags();
                         return true;
                     }
                     catch
@@ -755,6 +769,7 @@ namespace VPB
                             }
 
                             conn.ExecUtf8("COMMIT;");
+                            if (rowsTouched > 0) InvalidateGalleryUserTags();
                             return true;
                         }
                         catch
@@ -839,6 +854,7 @@ namespace VPB
                             }
 
                             conn.ExecUtf8("COMMIT;");
+                            if (rowsTouched > 0) InvalidateGalleryUserTags();
                             return true;
                         }
                         catch
@@ -876,7 +892,7 @@ namespace VPB
                             del.BindText(2, pkgUid);
                             del.BindText(3, internalPath);
                             del.BindText(4, name);
-                            del.Step();
+                            if (del.Step() == VpbSqlite3.SqliteDone) InvalidateGalleryUserTags();
                         }
                     }
                 }
@@ -1227,13 +1243,14 @@ namespace VPB
                         st.BindText(2, pkgUid ?? "");
                         st.BindText(3, internalPath ?? "");
                     }
-                    while (st.Step() == VpbSqlite3.SqliteRow)
+                    int result;
+                    while ((result = st.Step()) == VpbSqlite3.SqliteRow)
                     {
                         string n = st.ColumnText(0);
                         if (!string.IsNullOrEmpty(n)) outNames.Add(n);
                     }
+                    return result == VpbSqlite3.SqliteDone;
                 }
-                return true;
             }
             catch
             {
@@ -1345,13 +1362,14 @@ namespace VPB
                         "SELECT DISTINCT gt.name FROM gallery_item_user_tag gut INNER JOIN gallery_user_tag gt ON gt.tag_id=gut.tag_id WHERE gut.pkg_uid=?"))
                     {
                         st.BindText(1, pkgUid);
-                        while (st.Step() == VpbSqlite3.SqliteRow)
+                        int result;
+                        while ((result = st.Step()) == VpbSqlite3.SqliteRow)
                         {
                             string n = st.ColumnText(0);
                             if (!string.IsNullOrEmpty(n)) outNames.Add(n);
                         }
+                        return result == VpbSqlite3.SqliteDone;
                     }
-                    return true;
                 }
             }
             catch
@@ -1507,6 +1525,7 @@ namespace VPB
                             delTag.Step();
                         }
                         conn.ExecUtf8("COMMIT;");
+                        InvalidateGalleryUserTags();
                         InvalidateUserTagCategoryMetadata();
                         return true;
                     }
@@ -1607,6 +1626,7 @@ namespace VPB
                         }
 
                         conn.ExecUtf8("COMMIT;");
+                        InvalidateGalleryUserTags();
                         InvalidateUserTagCategoryMetadata();
                         return true;
                     }
@@ -1805,6 +1825,7 @@ namespace VPB
                         }
 
                         conn.ExecUtf8("COMMIT;");
+                        InvalidateGalleryUserTags();
                         InvalidateUserTagCategoryMetadata();
                         return true;
                     }
@@ -1914,6 +1935,7 @@ namespace VPB
                             }
                         }
                         conn.ExecUtf8("COMMIT;");
+                        InvalidateGalleryUserTags();
                         return true;
                     }
                     catch

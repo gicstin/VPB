@@ -133,7 +133,7 @@ namespace VPB
                 {
                     try
                     {
-                        recyclingGrid.SetItemCount(currentFilteredFiles != null ? currentFilteredFiles.Count : 0);
+                        recyclingGrid.SetItemCount(DisplayedFiles != null ? DisplayedFiles.Count : 0);
                         recyclingGrid.Refresh();
                     }
                     catch { }
@@ -143,7 +143,7 @@ namespace VPB
                 {
                     bool historyBrowse = activeContentType == ContentType.History;
                     string navKey = GetCurrentSelectionAnchorIdentityKey(historyBrowse);
-                    int idx = FindIndexBySelectionIdentity(currentFilteredFiles, navKey, historyBrowse);
+                    int idx = FindIndexBySelectionIdentity(DisplayedFiles, navKey, historyBrowse);
                     if (idx >= 0)
                     {
                         _detailStripScrubIndex = idx;
@@ -254,7 +254,7 @@ namespace VPB
             bool historyBrowse)
         {
             if (removeRefs == null || removeRefs.Count == 0) return;
-            if (currentFilteredFiles == null || currentFilteredFiles.Count == 0) return;
+            if (DisplayedFiles == null || DisplayedFiles.Count == 0) return;
 
             bool anySelectedRemoved = false;
             int firstRemovedSelIdx = -1;
@@ -267,7 +267,7 @@ namespace VPB
                 && removeKeys != null
                 && removeKeys.Contains(anchorKey))
             {
-                anchorRemovedIdx = FindIndexBySelectionIdentity(currentFilteredFiles, anchorKey, historyBrowse);
+                anchorRemovedIdx = FindIndexBySelectionIdentity(DisplayedFiles, anchorKey, historyBrowse);
             }
 
             if (selectedFiles != null)
@@ -280,7 +280,7 @@ namespace VPB
                     {
                         anySelectedRemoved = true;
                         int idx = FindIndexBySelectionIdentity(
-                            currentFilteredFiles,
+                            DisplayedFiles,
                             GetSelectionIdentityKey(sel, historyBrowse),
                             historyBrowse);
                         if (idx >= 0 && (firstRemovedSelIdx < 0 || idx < firstRemovedSelIdx))
@@ -328,9 +328,9 @@ namespace VPB
             int pivot = anchorRemovedIdx >= 0 ? anchorRemovedIdx : firstRemovedSelIdx;
             if (pivot < 0)
             {
-                for (int i = 0; i < currentFilteredFiles.Count; i++)
+                for (int i = 0; i < DisplayedFiles.Count; i++)
                 {
-                    if (IsFileRemovedForRatingPrune(currentFilteredFiles[i], removeRefs, removeKeys, historyBrowse))
+                    if (IsFileRemovedForRatingPrune(DisplayedFiles[i], removeRefs, removeKeys, historyBrowse))
                     {
                         pivot = i;
                         break;
@@ -339,7 +339,7 @@ namespace VPB
             }
 
             FileEntry next = FindNearestSurvivorForRatingPrune(
-                currentFilteredFiles, removeRefs, removeKeys, pivot, historyBrowse);
+                DisplayedFiles, removeRefs, removeKeys, pivot, historyBrowse);
 
             selectedFiles.Clear();
             selectedFilePaths.Clear();
@@ -644,7 +644,7 @@ namespace VPB
                             GallerySortManager.Instance.SortFiles(currentFilteredFiles, state);
                             if (recyclingGrid != null)
                             {
-                                recyclingGrid.SetItemCount(currentFilteredFiles.Count);
+                                recyclingGrid.SetItemCount(DisplayedFiles.Count);
                                 recyclingGrid.Refresh();
                             }
                             ScrollGalleryToTop();
@@ -697,7 +697,7 @@ namespace VPB
                     lastFilteredFiles.AddRange(currentFilteredFiles);
                 }
 
-                recyclingGrid.SetItemCount(currentFilteredFiles.Count);
+                recyclingGrid.SetItemCount(DisplayedFiles.Count);
                 recyclingGrid.Refresh();
                 ScrollGalleryToTop();
 
@@ -1033,7 +1033,7 @@ namespace VPB
                             GallerySortManager.Instance.SortFiles(currentFilteredFiles, state);
                             if (recyclingGrid != null)
                             {
-                                recyclingGrid.SetItemCount(currentFilteredFiles.Count);
+                                recyclingGrid.SetItemCount(DisplayedFiles.Count);
                                 recyclingGrid.Refresh();
                             }
                             ScrollGalleryToTop();

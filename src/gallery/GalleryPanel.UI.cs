@@ -2300,7 +2300,7 @@ namespace VPB
                     Button sab = tboxSelectAllBtn.GetComponent<Button>();
                     if (sab != null)
                     {
-                        int totalForSelectAll = currentFilteredFiles != null ? currentFilteredFiles.Count : 0;
+                        int totalForSelectAll = DisplayedFiles != null ? DisplayedFiles.Count : 0;
                         sab.interactable = totalForSelectAll > 0 && totalForSelectAll <= SelectAllSafetyMaxItemCount;
                     }
                 }
@@ -3247,7 +3247,7 @@ namespace VPB
 
         private bool TrySelectAllCurrentGalleryView(string source)
         {
-            var list = currentFilteredFiles;
+            var list = DisplayedFiles;
             if (list == null || list.Count == 0) return false;
 
             if (_stripKeepSubScenePickActive)

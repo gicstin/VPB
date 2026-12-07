@@ -191,6 +191,7 @@ namespace VPB
         internal void RefreshDisplayedVarPathsAfterPackageMoves(HashSet<string> packageUids)
         {
             if (packageUids == null || packageUids.Count == 0) return;
+            CancelDuplicateGalleryRows();
             RefreshVarRelatedPathsInList(currentFilteredFiles, packageUids);
             RefreshVarRelatedPathsInList(selectedFiles, packageUids);
             RefreshVarRelatedPathsInList(topSearchBaseFiles, packageUids);
@@ -256,13 +257,13 @@ namespace VPB
         private void SaveFilterScrollAnchor()
         {
             filterRestoreAnchorKey = null;
-            if (recyclingGrid == null || currentFilteredFiles == null || currentFilteredFiles.Count == 0) return;
+            if (recyclingGrid == null || DisplayedFiles == null || DisplayedFiles.Count == 0) return;
 
             int idx = -1;
             try { idx = recyclingGrid.GetCenterItemIndex(); } catch { idx = -1; }
-            if (idx < 0 || idx >= currentFilteredFiles.Count) return;
+            if (idx < 0 || idx >= DisplayedFiles.Count) return;
 
-            filterRestoreAnchorKey = GetEntryAnchorKey(currentFilteredFiles[idx]);
+            filterRestoreAnchorKey = GetEntryAnchorKey(DisplayedFiles[idx]);
         }
 
         private bool TryGetPackageFromEntry(FileEntry file, out VarPackage pkg, out string label)
@@ -369,10 +370,10 @@ namespace VPB
 
         private void RefreshRecycleGridAfterFilterChange()
         {
-            if (recyclingGrid == null || currentFilteredFiles == null) return;
+            if (recyclingGrid == null || DisplayedFiles == null) return;
             try
             {
-                recyclingGrid.SetItemCount(currentFilteredFiles.Count);
+                recyclingGrid.SetItemCount(DisplayedFiles.Count);
                 recyclingGrid.Refresh();
             }
             catch (Exception ex)
@@ -714,12 +715,12 @@ namespace VPB
             filterRestoreCoroutine = null;
 
             if (string.IsNullOrEmpty(filterRestoreAnchorKey)) yield break;
-            if (recyclingGrid == null || currentFilteredFiles == null || currentFilteredFiles.Count == 0) yield break;
+            if (recyclingGrid == null || DisplayedFiles == null || DisplayedFiles.Count == 0) yield break;
 
             int idx = -1;
-            for (int i = 0; i < currentFilteredFiles.Count; i++)
+            for (int i = 0; i < DisplayedFiles.Count; i++)
             {
-                string key = GetEntryAnchorKey(currentFilteredFiles[i]);
+                string key = GetEntryAnchorKey(DisplayedFiles[i]);
                 if (!string.IsNullOrEmpty(key) && string.Equals(key, filterRestoreAnchorKey, StringComparison.OrdinalIgnoreCase))
                 {
                     idx = i;
@@ -1868,8 +1869,8 @@ namespace VPB
             // Save UID of the centred item to restore scroll after list mutation.
             string anchorUid = null;
             int centerIdx = recyclingGrid.GetCenterItemIndex();
-            if (centerIdx >= 0 && centerIdx < currentFilteredFiles.Count)
-                anchorUid = currentFilteredFiles[centerIdx]?.Uid;
+            if (centerIdx >= 0 && centerIdx < DisplayedFiles.Count)
+                anchorUid = DisplayedFiles[centerIdx]?.Uid;
 
             bool changed = false;
             bool skippedForNoCache = false;
@@ -2084,15 +2085,15 @@ namespace VPB
 
             InvalidateGalleryPreHideFileListSnapshot();
 
-            recyclingGrid.SetItemCount(currentFilteredFiles.Count);
+            recyclingGrid.SetItemCount(DisplayedFiles.Count);
             try { recyclingGrid.Refresh(); } catch { }
 
             if (anchorUid != null)
             {
                 int newIdx = -1;
-                for (int i = 0; i < currentFilteredFiles.Count; i++)
+                for (int i = 0; i < DisplayedFiles.Count; i++)
                 {
-                    if (string.Equals(currentFilteredFiles[i]?.Uid, anchorUid, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(DisplayedFiles[i]?.Uid, anchorUid, StringComparison.OrdinalIgnoreCase))
                     { newIdx = i; break; }
                 }
                 if (newIdx >= 0) recyclingGrid.ScrollToCenterItem(newIdx);
@@ -2609,12 +2610,12 @@ namespace VPB
                 recyclingGrid.onCreateItem = () => CreateNewFileButtonGO();
                 recyclingGrid.onBindItem = (go, index) =>
                 {
-                    if (index >= 0 && index < currentFilteredFiles.Count)
+                    if (index >= 0 && index < DisplayedFiles.Count)
                     {
                         int centerIdx = recyclingGrid != null ? recyclingGrid.CachedCenterItemIndex : 0;
                         int dist = Mathf.Abs(index - centerIdx);
                         _nextThumbPriority = Mathf.Min(90, dist * 3);
-                        BindFileButton(go, currentFilteredFiles[index]);
+                        BindFileButton(go, DisplayedFiles[index]);
                     }
                 };
 
@@ -2631,9 +2632,9 @@ namespace VPB
                 }
 
                 if (savedCenterItemIndex >= 0)
-                    recyclingGrid.SetItemCountAtItem(currentFilteredFiles.Count, savedCenterItemIndex);
+                    recyclingGrid.SetItemCountAtItem(DisplayedFiles.Count, savedCenterItemIndex);
                 else
-                    recyclingGrid.SetItemCountAtScroll(currentFilteredFiles.Count, savedScrollNormalizedPos);
+                    recyclingGrid.SetItemCountAtScroll(DisplayedFiles.Count, savedScrollNormalizedPos);
             }
 
             UpdatePaginationText();
@@ -4325,13 +4326,13 @@ namespace VPB
                     return go0;
                 };
                 recyclingGrid.onBindItem = (go, index) => {
-                    if (index >= 0 && index < currentFilteredFiles.Count)
+                    if (index >= 0 && index < DisplayedFiles.Count)
                     {
                         int centerIdx = recyclingGrid != null ? recyclingGrid.CachedCenterItemIndex : 0;
                         int dist = Mathf.Abs(index - centerIdx);
                         _nextThumbPriority = Mathf.Min(90, dist * 3);
                         var swB = System.Diagnostics.Stopwatch.StartNew();
-                        BindFileButton(go, currentFilteredFiles[index]);
+                        BindFileButton(go, DisplayedFiles[index]);
                         swB.Stop();
                         deepGbBindTotalMs += swB.ElapsedMilliseconds;
                         deepGbBindCount++;
@@ -4355,15 +4356,15 @@ namespace VPB
 
                 if (scrollToBottom)
                 {
-                    recyclingGrid.SetItemCountAtScroll(currentFilteredFiles.Count, 0f);
+                    recyclingGrid.SetItemCountAtScroll(DisplayedFiles.Count, 0f);
                 }
                 else if (savedCenterItemIndex >= 0)
                 {
-                    recyclingGrid.SetItemCountAtItem(currentFilteredFiles.Count, savedCenterItemIndex);
+                    recyclingGrid.SetItemCountAtItem(DisplayedFiles.Count, savedCenterItemIndex);
                 }
                 else
                 {
-                    recyclingGrid.SetItemCountAtScroll(currentFilteredFiles.Count, savedScrollNormalizedPos);
+                    recyclingGrid.SetItemCountAtScroll(DisplayedFiles.Count, savedScrollNormalizedPos);
                 }
                 if (swDeep != null) deepGbSetItemMs = swDeep.ElapsedMilliseconds;
             }
@@ -4914,7 +4915,7 @@ namespace VPB
                 if (activeContentType != ContentType.History)
                     GallerySortManager.Instance.SortFiles(currentFilteredFiles, st);
 
-                recyclingGrid.SetItemCount(currentFilteredFiles.Count);
+                recyclingGrid.SetItemCount(DisplayedFiles.Count);
                 recyclingGrid.Refresh();
 
                 if (keepScroll)
@@ -4997,7 +4998,7 @@ namespace VPB
                 {
                     if (recyclingGrid != null)
                     {
-                        recyclingGrid.SetItemCount(currentFilteredFiles.Count);
+                        recyclingGrid.SetItemCount(DisplayedFiles.Count);
                         recyclingGrid.Refresh();
                     }
                     if (!scrollToBottom)

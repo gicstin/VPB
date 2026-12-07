@@ -1166,7 +1166,7 @@ namespace VPB
             SuperController.LogError("Error during hub request " + err);
         }
 
-        protected void RefreshCallback(SimpleJSON.JSONNode jsonNode, string page)
+        protected void RefreshCallback(SimpleJSON.JSONNode jsonNode, string page, bool keepScroll)
         {
             Stopwatch sw = Stopwatch.StartNew();
             if (refreshIndicator != null)
@@ -1208,10 +1208,7 @@ namespace VPB
                 {
                     items = new List<HubResourceItemUI>();
                 }
-                if (itemScrollRect != null)
-                {
-                    itemScrollRect.verticalNormalizedPosition = 1f;
-                }
+
                 JSONArray asArray = asObject["resources"].AsArray;
                 if (!(itemContainer != null) || !(itemPrefab != null) || !(asArray != null))
                 {
@@ -1262,6 +1259,7 @@ namespace VPB
                     {
                         numResourcesJSON.val = "Total: " + totalFound;
                     }
+                    if (!keepScroll && itemScrollRect != null) itemScrollRect.verticalNormalizedPosition = 1f;
                     if (VPBLogger.Verbose || Settings.Instance?.LogHubRequests?.Value == true) LogUtil.Log($"HubBrowse.RefreshCallback DONE page={page} items={count} ms={sw.ElapsedMilliseconds}");
                     return;
                 }
@@ -1278,6 +1276,11 @@ namespace VPB
         }
 
         public void RefreshResources()
+        {
+            RefreshResourceList(false);
+        }
+
+        private void RefreshResourceList(bool keepScroll)
         {
             if (VPBLogger.Verbose || Settings.Instance?.LogHubRequests?.Value == true) LogUtil.Log($"HubBrowse.RefreshResources: Page={_currentPageString}, Sort={_sortPrimary},{_sortSecondary}, Filter=[Hosted:{_hostedOption}, Pay:{_payTypeFilter}, Cat:{_categoryFilter}, Creator:{_creatorFilter}, Tags:{_tagsFilter}, Search:{_searchFilter}, OnlyDl:{(onlyDownloadable != null && onlyDownloadable.val)}, HideDownloaded:{(hideDownloaded != null && hideDownloaded.val)}]");
             _hasBeenRefreshed = true;
@@ -1337,13 +1340,13 @@ namespace VPB
                     int backfillApiPerPage = Mathf.Clamp(_numPerPageInt * 4, 100, 200);
                     apiPerPage = backfillApiPerPage;
                     jSONClass["perpage"] = apiPerPage.ToString();
-                    refreshResourcesRoutine = StartCoroutine(RefreshResourcesWithBackfill(jSONClass, page));
+                    refreshResourcesRoutine = StartCoroutine(RefreshResourcesWithBackfill(jSONClass, page, keepScroll));
                 }
                 else
                 {
                     string postData = jSONClass.ToString();
                     refreshResourcesRoutine = StartCoroutine(PostRequest(apiUrl, postData,
-                        jsonNode => { RefreshCallback(jsonNode, page); },
+                        jsonNode => { RefreshCallback(jsonNode, page, keepScroll); },
                         RefreshErrorCallback));
                 }
 
@@ -1377,7 +1380,7 @@ namespace VPB
             return true;
         }
 
-        private IEnumerator RefreshResourcesWithBackfill(JSONClass requestTemplate, string initialPage)
+        private IEnumerator RefreshResourcesWithBackfill(JSONClass requestTemplate, string initialPage, bool keepScroll)
         {
             int requestedVisiblePage = 1;
             if (!int.TryParse(initialPage, out requestedVisiblePage) || requestedVisiblePage < 1)
@@ -1421,7 +1424,7 @@ namespace VPB
                 bool successByResources = responseObj != null && responseObj["resources"] != null;
                 if (responseObj == null || (!successByStatus && !successByResources))
                 {
-                    RefreshCallback(responseNode, initialPage);
+                    RefreshCallback(responseNode, initialPage, keepScroll);
                     yield break;
                 }
 
@@ -1489,7 +1492,7 @@ namespace VPB
 
             if (mergedResponse != null)
             {
-                RefreshCallback(mergedResponse, initialPage);
+                RefreshCallback(mergedResponse, initialPage, keepScroll);
             }
             else
             {
@@ -2767,7 +2770,7 @@ namespace VPB
             if (registerCount > 0) FileManager.ScheduleHubDownloadRefresh();
 
             try { Gallery.RefreshVisiblePanelRowVisuals(); } catch { }
-            RefreshResources();
+            RefreshResourceList(true);
         }
 
         public void FindPackages(IList<string> packageNames, Action<Dictionary<string, JSONClass>> onComplete, Action<string> onError = null)

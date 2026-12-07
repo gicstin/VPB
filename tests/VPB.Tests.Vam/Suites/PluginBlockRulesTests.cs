@@ -1,8 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
-using System.Reflection.Emit;
 using HarmonyLib;
 using Xunit;
 
@@ -117,35 +115,40 @@ namespace VPB.Tests
             }
         }
 
-        [Fact]
-        public void LoadingRulesRunAfterRemovingThePreviousPluginAndBeforeCheckingTheNewFile()
+        [Theory]
+        [InlineData("Custom/Scripts/Blocked.cs", true)]
+        [InlineData("Custom/Scripts/Allowed.cs", false)]
+        public void NativeLoaderSeesAnEmptyUrlOnlyForBlockedSlots(string url, bool blocked)
         {
-            var cleanupMethod = AccessTools.Method(typeof(MVRPluginManager), "RemovePluginScriptControllers");
-            var urlField = AccessTools.Field(typeof(MVRPlugin), "pluginURLJSON");
-            var getter = AccessTools.PropertyGetter(typeof(JSONStorableString), "val");
-            var exists = AccessTools.Method(typeof(MVR.FileManagement.FileManager), "FileExists",
-                new[] { typeof(string), typeof(bool), typeof(bool) });
-            var target = AccessTools.Method(typeof(MVRPluginManager), "SyncPluginUrlInternal");
-            string il = BitConverter.ToString(target.GetMethodBody().GetILAsByteArray());
-            string readUrl = InstructionBytes(OpCodes.Ldfld, urlField) + "-" + InstructionBytes(OpCodes.Callvirt, getter);
-            Assert.True(il.IndexOf(InstructionBytes(OpCodes.Call, cleanupMethod), StringComparison.Ordinal) >= 0);
-            Assert.True(il.IndexOf(readUrl, StringComparison.Ordinal) > il.IndexOf(InstructionBytes(OpCodes.Call, cleanupMethod), StringComparison.Ordinal));
-            Assert.True(il.IndexOf(InstructionBytes(OpCodes.Call, exists), StringComparison.Ordinal) > il.IndexOf(readUrl, StringComparison.Ordinal));
-            var instructions = new List<CodeInstruction>(MVRPluginManagerHook.FilterPluginLoad(new[] {
-                new CodeInstruction(OpCodes.Call, cleanupMethod), new CodeInstruction(OpCodes.Ldfld, urlField),
-                new CodeInstruction(OpCodes.Callvirt, getter), new CodeInstruction(OpCodes.Call, exists)
-            }));
-            int cleanup = instructions.FindIndex(i => i.operand is MethodInfo m && m.Name == "RemovePluginScriptControllers");
-            int filter = instructions.FindIndex(i => i.operand is MethodInfo m && m.Name == "AllowedPluginUrl");
-            int open = instructions.FindIndex(i => i.operand is MethodInfo m && m.Name == "FileExists");
-            Assert.True(cleanup >= 0 && filter > cleanup && open > filter,
-                "Changing a blocked slot must tear down its previous scripts before any check or load of the replacement file.");
-            Assert.Equal(OpCodes.Call, instructions[filter].opcode);
+            using (var install = new TempInstall("plugin-slot"))
+            {
+                Assert.True(PluginBlockRules.TrySave("contains Blocked", out string error), error);
+                var original = new JSONStorableUrl("url", url);
+                var slot = new MVRPlugin { pluginURLJSON = original };
+                MVRPluginManagerHook.PreSyncPluginUrl(slot, out var saved);
+                try
+                {
+                    Assert.Same(original, slot.pluginURLJSON);
+                    MVRPluginManagerHook.PrepareReplacement(new MVRPlugin());
+                    Assert.Same(original, slot.pluginURLJSON);
+                    MVRPluginManagerHook.PrepareReplacement(slot);
+                    Assert.Equal(blocked ? "" : url, slot.pluginURLJSON.val);
+                    Assert.Equal(blocked, saved.OriginalUrl != null);
+                    Assert.Equal(url, original.val);
+                }
+                finally { MVRPluginManagerHook.RestorePluginSlot(slot, saved); }
+                Assert.Same(original, slot.pluginURLJSON);
+            }
         }
 
-        private static string InstructionBytes(OpCode code, MemberInfo member)
+        [Fact]
+        public void PluginCompilationUsesANativeBodyWithAPrefix()
         {
-            return code.Value.ToString("X2") + "-" + BitConverter.ToString(BitConverter.GetBytes(member.MetadataToken));
+            var prefix = AccessTools.Method(typeof(MVRPluginManagerHook), "PreSyncPluginUrl");
+            Assert.NotNull(prefix);
+            Assert.True(prefix.IsDefined(typeof(HarmonyPrefix), false));
+            Assert.DoesNotContain(typeof(MVRPluginManagerHook).GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic),
+                method => method.IsDefined(typeof(HarmonyTranspiler), false));
         }
     }
 }

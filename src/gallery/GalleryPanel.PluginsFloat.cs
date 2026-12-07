@@ -17,6 +17,57 @@ namespace VPB
         private static readonly Color PluginsFloatRowBg = GalleryUiColorTokens.SurfaceDarker;
         private static readonly Color PluginsFloatChildRowBg = GalleryUiColorTokens.SurfacePanel;
 
+        private GameObject _pluginsPackageMenu;
+
+        private void ClosePluginsPackageMenu()
+        {
+            if (_pluginsPackageMenu == null) return;
+            _pluginsPackageMenu.SetActive(false);
+            Destroy(_pluginsPackageMenu);
+            _pluginsPackageMenu = null;
+        }
+
+        internal void ShowPluginPackageMenu(FileEntry entry)
+        {
+            ClosePluginsPackageMenu();
+            if (_pluginsFloatPanelRT == null || entry == null) return;
+            if (!TryGetTboxResolvablePackageState(entry, out string uid, out _, out _, out bool autoInstall, out bool autoLoad, out _))
+            {
+                ShowTemporaryStatus("Package actions are available for plugins in VARs.");
+                return;
+            }
+
+            var targets = new List<FileEntry> { entry };
+            _pluginsPackageMenu = UI.CreatePopupMenuRoot(_pluginsFloatPanelRT.gameObject, "PluginPackageMenu", ClosePluginsPackageMenu);
+            var panel = UI.CreatePopupMenuPanel(_pluginsPackageMenu, "PackageActions", AnchorPresets.middleCenter,
+                new Vector2(220f * ChromeScale, 0f), Vector2.zero);
+            bool enabled = autoInstall || autoLoad;
+            UI.AddStretchPopupMenuRow(panel.transform, enabled ? "Remove AutoLoad" : "AutoLoad", () =>
+            {
+                ClosePluginsPackageMenu();
+                if (enabled) DisablePackageAutoLoad(targets);
+                else EnablePackageAutoLoad(targets);
+            });
+            var manager = ScanWhitelistManager.Instance;
+            bool persistent = manager.IsUidOverridePersisted(uid);
+            UI.AddStretchPopupMenuRow(panel.transform, persistent ? "Remove whitelist" : "Whitelist", () =>
+            {
+                ClosePluginsPackageMenu();
+                if (persistent) manager.RemoveUidOverride(uid);
+                else manager.AddUidOverride(uid);
+                manager.Save();
+                RefreshVisibleGridVisualsOnly();
+                DetailStripRefreshBadgesForSelection();
+            }, persistent, manager.IsEnabled);
+            bool temporary = manager.IsUidTemporaryOverrideOnly(uid);
+            UI.AddStretchPopupMenuRow(panel.transform, temporary ? "Remove session whitelist" : "Whitelist for this session", () =>
+            {
+                ClosePluginsPackageMenu();
+                ApplyDesktopScanWhitelistTemporaryToggle(targets);
+            }, temporary, manager.IsEnabled && !persistent);
+            SetLayerRecursive(_pluginsPackageMenu, _pluginsFloatPanelRT.gameObject.layer);
+        }
+
         private GameObject _pluginsFloatRoot;
         private RectTransform _pluginsFloatPanelRT;
         private RectTransform _pluginsFloatTitleBarRT;
@@ -113,6 +164,7 @@ namespace VPB
 
         private void HidePluginsFloat()
         {
+            ClosePluginsPackageMenu();
             CapturePluginsFloatGeometryToMemory();
             PersistPluginsFloatGeometry();
             if (_pluginsFloatRoot != null)
@@ -528,7 +580,7 @@ namespace VPB
 
             _pluginsFloatStatusText = UI.CreateLabel(
                 _pluginsFloatFooter,
-                VPBTranslation.T("gallery.plugins.float_hint", "Drag → header Person / Session · void = session"),
+                VPBTranslation.T("gallery.plugins.float_atom_hint", "Drag to an atom or Session. Right-click or hold in VR for package actions."),
                 font, GalleryUiColorTokens.TextDim, TextAnchor.MiddleLeft,
                 raycastTarget: false, name: "Hint");
             GalleryUiMetrics.ApplyFont(_pluginsFloatStatusText, GalleryUiDesignTokens.FontBodyRef, s, GalleryUiDesignTokens.FontMinRef);
@@ -584,7 +636,7 @@ namespace VPB
             _pluginsFloatScrollRect.horizontal = false;
             _pluginsFloatScrollRect.vertical = true;
             _pluginsFloatScrollRect.movementType = ScrollRect.MovementType.Clamped;
-            _pluginsFloatScrollRect.scrollSensitivity = VpbScrollTuning.Sensitivity(25f, 1f);
+            _pluginsFloatScrollRect.scrollSensitivity = PluginsFloatVirtRowStride() / VpbScrollTuning.VamScrollUnitsPerNotch;
             _pluginsFloatScrollRect.verticalScrollbar = null;
 
             GameObject viewport = UI.CreateChildRT(_pluginsFloatScrollHost, "Viewport", AnchorPresets.stretchAll);
@@ -810,6 +862,8 @@ namespace VPB
 
             CapturePluginsFloatGeometryToMemory();
             _pluginsFloatChromeScale = s;
+            if (_pluginsFloatScrollRect != null)
+                _pluginsFloatScrollRect.scrollSensitivity = PluginsFloatVirtRowStride() / VpbScrollTuning.VamScrollUnitsPerNotch;
 
             float titleH = GalleryUiDesignTokens.QuickFiltersTitleBarHeightRef * s;
             float footerH = GalleryUiDesignTokens.QuickFiltersFooterHeightRef * s;

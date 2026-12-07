@@ -2139,7 +2139,7 @@ namespace VPB
             if (tbox == null) return;
 
             int sel = (selectedFiles != null) ? selectedFiles.Count : 0;
-            int total = (currentFilteredFiles != null) ? currentFilteredFiles.Count : 0;
+            int total = (DisplayedFiles != null) ? DisplayedFiles.Count : 0;
 
             if (tboxLabel != null)
             {

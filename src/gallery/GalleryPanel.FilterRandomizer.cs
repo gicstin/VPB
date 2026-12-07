@@ -61,8 +61,8 @@ namespace VPB
         {
             _quietGalleryRefresh = true;
             _quietDisplayFiles.Clear();
-            if (currentFilteredFiles != null && currentFilteredFiles.Count > 0)
-                _quietDisplayFiles.AddRange(currentFilteredFiles);
+            if (DisplayedFiles != null && DisplayedFiles.Count > 0)
+                _quietDisplayFiles.AddRange(DisplayedFiles);
 
             // Redirect bind so scroll during quiet rebuild still shows frozen cells.
             if (recyclingGrid != null && _quietDisplayFiles.Count > 0)
@@ -85,16 +85,16 @@ namespace VPB
             _quietGalleryRefresh = false;
             _quietDisplayFiles.Clear();
 
-            if (recyclingGrid != null && currentFilteredFiles != null)
+            if (recyclingGrid != null && DisplayedFiles != null)
             {
                 recyclingGrid.onBindItem = (go, index) =>
                 {
-                    if (index >= 0 && index < currentFilteredFiles.Count)
+                    if (index >= 0 && index < DisplayedFiles.Count)
                     {
                         int centerIdx = recyclingGrid != null ? recyclingGrid.CachedCenterItemIndex : 0;
                         int dist = Mathf.Abs(index - centerIdx);
                         _nextThumbPriority = Mathf.Min(90, dist * 3);
-                        BindFileButton(go, currentFilteredFiles[index]);
+                        BindFileButton(go, DisplayedFiles[index]);
                     }
                 };
             }
@@ -278,7 +278,13 @@ namespace VPB
                     }
 
                     yield return WaitForFilterRefresh(gen);
-                    if (gen != _filterRandomizeGen) yield break;
+                    do
+                    {
+                        if (gen != _filterRandomizeGen) yield break;
+                        UpdateDuplicateGalleryRows();
+                        if (duplicateScan == null || duplicateScan.Published) break;
+                        yield return null;
+                    } while (true);
 
                     var pool = GetRandomCandidatePool();
 

@@ -723,6 +723,7 @@ namespace VPB
                 nameRT.offsetMax = new Vector2(-4f * s, 0f);
             }
             UIDraggableItem draggable = dragHost.AddComponent<UIDraggableItem>();
+            draggable.HasPluginPackageMenu = true;
             draggable.Panel = this;
 
             // Fixed version column — body size, gap before ★ (not crowded against star).
@@ -1043,14 +1044,14 @@ namespace VPB
                 if (empty)
                 {
                     _pluginsFloatStatusText.text = VPBTranslation.T(
-                        "gallery.plugins.float_hint", "Drag → header Person / Session · void = session");
+                        "gallery.plugins.float_atom_hint", "Drag to an atom or Session. Right-click or hold in VR for package actions.");
                 }
                 else
                 {
                     _pluginsFloatStatusText.text = string.Format(
                         VPBTranslation.T(
-                            "gallery.plugins.float_count",
-                            "{0} plugins · drop Person or Session"),
+                            "gallery.plugins.float_atom_count",
+                            "{0} plugins · right-click or hold in VR for package actions"),
                         visibleRoots);
                 }
             }

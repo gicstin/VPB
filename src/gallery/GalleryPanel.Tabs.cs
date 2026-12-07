@@ -2343,7 +2343,7 @@ namespace VPB
             _gridLabelDualBandValid = true;
             _gridLabelDualBandCached = false;
 
-            List<FileEntry> list = currentFilteredFiles;
+            List<FileEntry> list = DisplayedFiles;
             if (list == null || list.Count == 0) return false;
 
             for (int i = 0; i < list.Count; i++)

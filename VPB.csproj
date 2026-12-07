@@ -521,6 +521,8 @@
     <Compile Include="src\gallery\GalleryPanel.Helpers.cs" />
     <Compile Include="src\gallery\GalleryPanel.GlobalSourceFilter.cs" />
     <Compile Include="src\gallery\GalleryPanel.IO.cs" />
+    <Compile Include="src\gallery\GalleryPanel.Duplicates.cs" />
+    <Compile Include="src\gallery\GalleryDuplicateFingerprint.cs" />
     <Compile Include="src\gallery\GalleryPanel.PluginsFilter.cs" />
     <Compile Include="src\gallery\GalleryPanel.PluginsFloat.cs" />
     <Compile Include="src\gallery\GalleryPanel.PluginBlockEditor.cs" />

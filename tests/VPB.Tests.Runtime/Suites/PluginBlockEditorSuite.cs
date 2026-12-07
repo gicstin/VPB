@@ -8,6 +8,62 @@ namespace VPB.Tests.Runtime
     public static class PluginBlockEditorSuite
     {
         [VpbRuntimeTest]
+        public static void FloatingPluginRowOpensPackageActions()
+        {
+            CheckPluginPackageGesture(false);
+        }
+
+        [VpbRuntimeTest]
+        public static void VrStationaryHoldSurvivesImmediateBeginDrag()
+        {
+            if (!VPB.src.util.XrUtils.IsVrActive()) RuntimeAssert.Inconclusive("Run in VR to check the stationary trigger hold.");
+            CheckPluginPackageGesture(true);
+        }
+
+        private static void CheckPluginPackageGesture(bool hold)
+        {
+            if (Gallery.singleton != null)
+                foreach (GalleryPanel panel in Gallery.singleton.Panels)
+                {
+                    if (panel == null) continue;
+                    var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                    var root = (GameObject)typeof(GalleryPanel).GetField("_pluginsFloatRoot", flags).GetValue(panel);
+                    if (root == null || !root.activeInHierarchy) continue;
+                    foreach (var drag in root.GetComponentsInChildren<UIDraggableItem>())
+                    {
+                        if (drag.FileEntry == null || !(drag.FileEntry is VarFileEntry)) continue;
+                        var input = new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current);
+                        input.button = hold ? UnityEngine.EventSystems.PointerEventData.InputButton.Left : UnityEngine.EventSystems.PointerEventData.InputButton.Right;
+                        input.pointerCurrentRaycast = new UnityEngine.EventSystems.RaycastResult {
+                            gameObject = drag.gameObject, worldPosition = drag.transform.position
+                        };
+                        try
+                        {
+                            drag.OnPointerDown(input);
+                            if (hold)
+                            {
+                                drag.OnBeginDrag(input);
+                                drag.OnDrag(input);
+                                typeof(UIDraggableItem).GetField("_pointerDownTime", flags).SetValue(drag, Time.unscaledTime - 1f);
+                                typeof(UIDraggableItem).GetMethod("Update", flags).Invoke(drag, null);
+                            }
+                            var menu = (GameObject)typeof(GalleryPanel).GetField("_pluginsPackageMenu", flags).GetValue(panel);
+                            RuntimeAssert.NotNull(menu, "The package gesture must open actions on the pressed plugin.");
+                            RuntimeAssert.Equal(3, menu.transform.Find("PackageActions").GetComponentsInChildren<Button>().Length,
+                                "The plugin menu must offer AutoLoad, persistent whitelist and session whitelist.");
+                        }
+                        finally
+                        {
+                            drag.OnPointerUp(input);
+                            typeof(GalleryPanel).GetMethod("ClosePluginsPackageMenu", flags).Invoke(panel, null);
+                        }
+                        return;
+                    }
+                }
+            RuntimeAssert.Inconclusive("Open the floating Plugins window with a visible packaged script.");
+        }
+
+        [VpbRuntimeTest]
         public static void PackageShortcutsOnlyEditTheDraft()
         {
             if (Gallery.singleton != null)

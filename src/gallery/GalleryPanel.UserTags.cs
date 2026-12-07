@@ -134,7 +134,7 @@ namespace VPB
 
             if (recyclingGrid != null)
             {
-                recyclingGrid.SetItemCount(currentFilteredFiles.Count);
+                recyclingGrid.SetItemCount(DisplayedFiles.Count);
                 recyclingGrid.Refresh();
             }
             try { UpdatePaginationText(); } catch { }
@@ -284,7 +284,7 @@ namespace VPB
             {
                 if (recyclingGrid != null)
                 {
-                    recyclingGrid.SetItemCount(currentFilteredFiles.Count);
+                    recyclingGrid.SetItemCount(DisplayedFiles.Count);
                     recyclingGrid.Refresh();
                 }
                 try { UpdatePaginationText(); } catch { }
@@ -1089,9 +1089,9 @@ namespace VPB
             UIDraggableItem diag = binder != null ? binder.draggable : null;
             try
             {
-                if (settingsListViewActive && currentFilteredFiles != null
-                    && rgvItem.index >= 0 && rgvItem.index < currentFilteredFiles.Count)
-                    return currentFilteredFiles[rgvItem.index];
+                if (settingsListViewActive && DisplayedFiles != null
+                    && rgvItem.index >= 0 && rgvItem.index < DisplayedFiles.Count)
+                    return DisplayedFiles[rgvItem.index];
                 if (diag != null) return diag.FileEntry;
             }
             catch { return diag != null ? diag.FileEntry : null; }
@@ -1106,9 +1106,9 @@ namespace VPB
             RecyclingGridItem rgvItem = binder != null ? binder.gridItem : null;
             try
             {
-                if (settingsListViewActive && rgvItem != null && currentFilteredFiles != null
-                    && rgvItem.index >= 0 && rgvItem.index < currentFilteredFiles.Count)
-                    return currentFilteredFiles[rgvItem.index];
+                if (settingsListViewActive && rgvItem != null && DisplayedFiles != null
+                    && rgvItem.index >= 0 && rgvItem.index < DisplayedFiles.Count)
+                    return DisplayedFiles[rgvItem.index];
                 if (diag != null) return diag.FileEntry;
             }
             catch { return diag != null ? diag.FileEntry : null; }

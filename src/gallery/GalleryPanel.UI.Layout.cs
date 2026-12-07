@@ -1911,33 +1911,6 @@ namespace VPB
                 UpdateRemoveClothingButtonLabels(0);
             }
 
-            if (isHair)
-            {
-                int count = 0;
-                try
-                {
-                    var atoms = SuperController.singleton != null ? SuperController.singleton.GetAtoms() : null;
-                    if (atoms != null) foreach (Atom tgt in atoms)
-                    {
-                        if (tgt == null || !SceneUtils.IsPersonLikeAtom(tgt)) continue;
-                        DAZCharacterSelector dcs = tgt.GetComponentInChildren<DAZCharacterSelector>();
-                        if (dcs != null && dcs.hairItems != null)
-                        {
-                            foreach (var it in dcs.hairItems)
-                            {
-                                if (it != null && it.active) count++;
-                            }
-                        }
-                    }
-                }
-                catch { }
-                UpdateRemoveHairButtonLabels(count);
-            }
-            else
-            {
-                UpdateRemoveHairButtonLabels(0);
-            }
-
             if (!isHair && (leftActiveContent == ContentType.RemoveHair || rightActiveContent == ContentType.RemoveHair))
             {
                 if (leftActiveContent == ContentType.RemoveHair) leftActiveContent = leftPrevActiveContent;

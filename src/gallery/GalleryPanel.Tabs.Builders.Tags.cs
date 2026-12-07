@@ -53,7 +53,7 @@ namespace VPB
                         else if (opt == "Female") cnt = isActive ? tagFacets.ClothingSubfilterCountFemale : tagFacets.ClothingSubfilterFacetCountFemale;
                         else if (opt == "Decals") cnt = isActive ? tagFacets.ClothingSubfilterCountDecals : tagFacets.ClothingSubfilterFacetCountDecals;
 
-                        if (isActive && currentFilteredFiles != null) cnt = currentFilteredFiles.Count;
+                        if (isActive && DisplayedFiles != null) cnt = DisplayedFiles.Count;
 
                         string label = opt + " (" + cnt + ")";
 
@@ -111,7 +111,7 @@ namespace VPB
                         else if (opt == "Male") cnt = isActive ? tagFacets.HairSubfilterCountMale : tagFacets.HairSubfilterFacetCountMale;
                         else if (opt == "Female") cnt = isActive ? tagFacets.HairSubfilterCountFemale : tagFacets.HairSubfilterFacetCountFemale;
 
-                        if (isActive && currentFilteredFiles != null) cnt = currentFilteredFiles.Count;
+                        if (isActive && DisplayedFiles != null) cnt = DisplayedFiles.Count;
 
                         string label = opt + " (" + cnt + ")";
 

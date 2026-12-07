@@ -1146,30 +1146,151 @@ namespace VPB
                 + Path.GetFileName(cachePath ?? string.Empty));
         }
 
-        private static void TryUpgradeDiskCacheMetaIfStale(string cachePath, MetadataEntry resolvedMeta, int rawLength, bool queueCreateMipMaps)
+        private static void TryUpgradeDiskCacheMetaIfStale(string cachePath, MetadataEntry resolvedMeta, int rawLength, bool queueCreateMipMaps, bool writeOnCallingThread = false)
         {
             if (string.IsNullOrEmpty(cachePath) || resolvedMeta == null || rawLength <= 0) return;
             string metaPath = cachePath + "meta";
             if (!DiskMetaNeedsMipUpgrade(metaPath, resolvedMeta)) return;
 
-            ThreadPool.QueueUserWorkItem(_ =>
+            if (writeOnCallingThread)
+            {
+                WriteUpgradedDiskCacheMeta(metaPath, resolvedMeta, rawLength, queueCreateMipMaps);
+                return;
+            }
+            ThreadPool.QueueUserWorkItem(_ => WriteUpgradedDiskCacheMeta(metaPath, resolvedMeta, rawLength, queueCreateMipMaps));
+        }
+
+        private static void WriteUpgradedDiskCacheMeta(string metaPath, MetadataEntry resolvedMeta, int rawLength, bool queueCreateMipMaps)
+        {
+            try
+            {
+                if (!File.Exists(metaPath)) return;
+                var metaJson = JSON.Parse(File.ReadAllText(metaPath));
+                TextureUtil.WriteMipFieldsToMeta(metaJson, resolvedMeta.Width, resolvedMeta.Height, resolvedMeta.Format, rawLength, queueCreateMipMaps);
+                if (TextureUtil.IsMipPayloadConsistent(
+                        metaJson["createMipMaps"].AsBool, metaJson["mipStorage"].Value,
+                        rawLength, resolvedMeta.Width, resolvedMeta.Height, resolvedMeta.Format))
+                    TextureUtil.WriteCacheVersionToMeta(metaJson);
+                string temp = metaPath + ".tmp";
+                File.WriteAllText(temp, VPB.src.util.JsonSerializationUtil.Serialize(metaJson, 1024));
+                if (File.Exists(metaPath)) File.Delete(metaPath);
+                File.Move(temp, metaPath);
+            }
+            catch { }
+        }
+
+        internal static bool ExistingZstdMetaNeedsUpgrade(JSONNode meta, bool queueCreateMipMaps)
+        {
+            if (meta == null) return true;
+            int width, height, version, mipCount;
+            bool storedMips;
+            if (!int.TryParse(meta["width"].Value, out width) || width <= 0 || width > MaxCacheDimension
+                || !int.TryParse(meta["height"].Value, out height) || height <= 0 || height > MaxCacheDimension
+                || !int.TryParse(meta["vpbVer"].Value, out version) || version != TextureUtil.TextureCacheVersion
+                || !int.TryParse(meta["mipCount"].Value, out mipCount) || mipCount != TextureUtil.CountMipLevels(width, height)
+                || !bool.TryParse(meta["createMipMaps"].Value, out storedMips)) return true;
+
+            TextureFormat format;
+            try { format = (TextureFormat)Enum.Parse(typeof(TextureFormat), meta["format"].Value); }
+            catch { return true; }
+
+            string storage = meta["mipStorage"].Value;
+            bool fullChain = string.Equals(storage, TextureUtil.MipStorageFull, StringComparison.OrdinalIgnoreCase);
+            if (!fullChain && !string.Equals(storage, TextureUtil.MipStorageBase, StringComparison.OrdinalIgnoreCase)) return true;
+            int rawLength = fullChain
+                ? TextureUtil.GetExpectedFullMipChainSize(width, height, format)
+                : TextureUtil.GetExpectedRawDataSize(width, height, format);
+            if (rawLength <= 0) return true;
+
+            bool resolvedMips = TextureUtil.ResolveCreateMipMaps(queueCreateMipMaps, storedMips, storage, rawLength, width, height, format);
+            if (!TextureUtil.IsMipMetaRepairableOnServe(resolvedMips, storage, width, height, format)) resolvedMips = false;
+            return storedMips != resolvedMips;
+        }
+
+        private static bool ExistingZstdMetaFileNeedsUpgrade(string zstdPath, bool queueCreateMipMaps)
+        {
+            try
+            {
+                byte[] bytes = ReadCacheFileBytes(zstdPath + "meta", 64 * 1024);
+                return bytes == null || ExistingZstdMetaNeedsUpgrade(JSON.Parse(Encoding.UTF8.GetString(bytes)), queueCreateMipMaps);
+            }
+            catch { return true; }
+        }
+
+        internal sealed class ZstdMetaUpgradeRequests
+        {
+            internal sealed class Request
+            {
+                internal bool CreateMipMaps;
+            }
+
+            private readonly object gate = new object();
+            private readonly Dictionary<string, Request> pending = new Dictionary<string, Request>(StringComparer.Ordinal);
+
+            internal bool TryBegin(string path, bool createMipMaps, out Request request)
+            {
+                lock (gate)
+                {
+                    if (pending.TryGetValue(path, out request))
+                    {
+                        request.CreateMipMaps |= createMipMaps;
+                        return false;
+                    }
+                    request = new Request { CreateMipMaps = createMipMaps };
+                    pending.Add(path, request);
+                    return true;
+                }
+            }
+
+            internal bool GetMipIntent(Request request)
+            {
+                lock (gate) return request.CreateMipMaps;
+            }
+
+            internal bool Complete(string path, Request request, bool processedMipIntent)
+            {
+                lock (gate)
+                {
+                    Request current;
+                    if (!pending.TryGetValue(path, out current) || !object.ReferenceEquals(current, request)) return false;
+                    if (!processedMipIntent && current.CreateMipMaps) return true;
+                    pending.Remove(path);
+                    return false;
+                }
+            }
+
+            internal void Cancel(string path, Request request)
+            {
+                lock (gate)
+                {
+                    Request current;
+                    if (pending.TryGetValue(path, out current) && object.ReferenceEquals(current, request)) pending.Remove(path);
+                }
+            }
+        }
+
+        private readonly ZstdMetaUpgradeRequests pendingZstdMetaUpgrades = new ZstdMetaUpgradeRequests();
+
+        private void QueueExistingZstdMetaUpgrade(string zstdPath, bool queueCreateMipMaps)
+        {
+            ZstdMetaUpgradeRequests.Request request;
+            if (!pendingZstdMetaUpgrades.TryBegin(zstdPath, queueCreateMipMaps, out request)) return;
+            if (TryQueueBackground(_ =>
             {
                 try
                 {
-                    if (!File.Exists(metaPath)) return;
-                    var metaJson = JSON.Parse(File.ReadAllText(metaPath));
-                    TextureUtil.WriteMipFieldsToMeta(metaJson, resolvedMeta.Width, resolvedMeta.Height, resolvedMeta.Format, rawLength, queueCreateMipMaps);
-                    if (TextureUtil.IsMipPayloadConsistent(
-                            metaJson["createMipMaps"].AsBool, metaJson["mipStorage"].Value,
-                            rawLength, resolvedMeta.Width, resolvedMeta.Height, resolvedMeta.Format))
-                        TextureUtil.WriteCacheVersionToMeta(metaJson);
-                    string temp = metaPath + ".tmp";
-                    File.WriteAllText(temp, VPB.src.util.JsonSerializationUtil.Serialize(metaJson, 1024));
-                    if (File.Exists(metaPath)) File.Delete(metaPath);
-                    File.Move(temp, metaPath);
+                    bool repeat;
+                    do
+                    {
+                        bool mipIntent = pendingZstdMetaUpgrades.GetMipIntent(request);
+                        TryUpgradeExistingZstdMeta(zstdPath, mipIntent);
+                        repeat = pendingZstdMetaUpgrades.Complete(zstdPath, request, mipIntent);
+                    }
+                    while (repeat);
                 }
-                catch { }
-            });
+                finally { pendingZstdMetaUpgrades.Cancel(zstdPath, request); }
+            })) return;
+            pendingZstdMetaUpgrades.Cancel(zstdPath, request);
         }
 
         private void TryUpgradeExistingZstdMeta(string zstdPath, bool queueCreateMipMaps)
@@ -1177,12 +1298,13 @@ namespace VPB
             if (string.IsNullOrEmpty(zstdPath) || !File.Exists(zstdPath) || !File.Exists(zstdPath + "meta")) return;
             try
             {
+                if (!ExistingZstdMetaFileNeedsUpgrade(zstdPath, queueCreateMipMaps)) return;
                 var meta = FastLoadMetadata(zstdPath);
                 if (meta == null) return;
                 byte[] data = FastGetDecompressed(zstdPath);
                 if (data == null || data.Length == 0) return;
                 if (!IsRawDataValidForMeta(meta, data, queueCreateMipMaps, zstdPath)) return;
-                TryUpgradeDiskCacheMetaIfStale(zstdPath, meta, data.Length, queueCreateMipMaps);
+                TryUpgradeDiskCacheMetaIfStale(zstdPath, meta, data.Length, queueCreateMipMaps, true);
                 lock (metadataCacheLock)
                 {
                     metadataCache[zstdPath] = meta;
@@ -3498,8 +3620,12 @@ namespace VPB
 
         public void DrainPendingRuntimeZstdWrites()
         {
-            if (LogUtil.IsSceneLoading() || LogUtil.IsSceneLoadActive()) return;
+            lock (runtimeZstdWriteQueueLock)
+            {
+                if (runtimeZstdWriteQueue.Count == 0) return;
+            }
             if (Thread.VolatileRead(ref activeRuntimeZstdWrites) >= MaxActiveRuntimeZstdWrites) return;
+            if (LogUtil.IsSceneLoading() || LogUtil.IsSceneLoadActive()) return;
 
             float deadline = Time.realtimeSinceStartup + RuntimeZstdWriteFrameBudgetSec;
             int processed = 0;
@@ -3916,7 +4042,7 @@ namespace VPB
             if (File.Exists(zstdPath) && File.Exists(zstdPath + "meta"))
             {
                 bool queueMip = ResolveQueueCreateMipMaps(qi);
-                ThreadPool.QueueUserWorkItem(_ => TryUpgradeExistingZstdMeta(zstdPath, queueMip));
+                QueueExistingZstdMetaUpgrade(zstdPath, queueMip);
                 return false;
             }
 

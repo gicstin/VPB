@@ -14,17 +14,17 @@ namespace VPB
         private RectTransform _pluginsFloatDestContentRT;
         private GameObject _pluginsFloatSessionDestBtn;
         private Image _pluginsFloatSessionDestBg;
-        private readonly List<GameObject> _pluginsFloatPersonDestPool = new List<GameObject>(8);
-        private readonly List<string> _pluginsFloatPersonDestUids = new List<string>(8);
+        private readonly List<GameObject> _pluginsFloatAtomDestPool = new List<GameObject>(8);
+        private readonly List<string> _pluginsFloatAtomDestUids = new List<string>(8);
         private UIDraggableItem _pluginsFloatDropBridge;
         private PluginsFloatDestKind _pluginsFloatDropHoverKind = PluginsFloatDestKind.None;
-        private string _pluginsFloatDropHoverPersonUid;
+        private string _pluginsFloatDropHoverAtomUid;
 
         private enum PluginsFloatDestKind
         {
             None = 0,
             Session = 1,
-            Person = 2
+            Atom = 2
         }
 
         private void BuildPluginsFloatDestBar(GameObject titleBar, float s, int font, float chromeSz)
@@ -139,7 +139,6 @@ namespace VPB
             meta.labelRT = t != null ? t.GetComponent<RectTransform>() : null;
             meta.genderBadge = badge;
             meta.genderBadgeRT = badgeRT;
-            meta.isPerson = false;
             return go;
         }
 
@@ -183,11 +182,11 @@ namespace VPB
             _pluginsFloatDestContentRT = null;
             _pluginsFloatSessionDestBtn = null;
             _pluginsFloatSessionDestBg = null;
-            _pluginsFloatPersonDestPool.Clear();
-            _pluginsFloatPersonDestUids.Clear();
+            _pluginsFloatAtomDestPool.Clear();
+            _pluginsFloatAtomDestUids.Clear();
             _pluginsFloatDropBridge = null;
             _pluginsFloatDropHoverKind = PluginsFloatDestKind.None;
-            _pluginsFloatDropHoverPersonUid = null;
+            _pluginsFloatDropHoverAtomUid = null;
         }
 
         private void RefreshPluginsFloatDestButtons()
@@ -199,7 +198,7 @@ namespace VPB
             GalleryModalTypography type = new GalleryModalTypography(s);
             int font = type.Caption > 0 ? type.Caption : type.Body;
 
-            var persons = new List<Atom>(8);
+            var atoms = new List<Atom>(8);
             try
             {
                 if (SuperController.singleton != null)
@@ -207,15 +206,15 @@ namespace VPB
                     foreach (Atom a in SuperController.singleton.GetAtoms())
                     {
                         if (a == null) continue;
-                        if (!SceneUtils.IsPersonLikeAtom(a)) continue;
-                        persons.Add(a);
+                        if (!UIDraggableItem.CanHostPlugin(a)) continue;
+                        atoms.Add(a);
                     }
                 }
             }
             catch { }
 
             // Stable order by uid for muscle memory.
-            persons.Sort((x, y) =>
+            atoms.Sort((x, y) =>
             {
                 string xu = "";
                 string yu = "";
@@ -224,36 +223,35 @@ namespace VPB
                 return string.Compare(xu, yu, StringComparison.OrdinalIgnoreCase);
             });
 
-            EnsurePluginsFloatPersonDestPool(persons.Count, s, font, chromeSz);
+            EnsurePluginsFloatAtomDestPool(atoms.Count, s, font, chromeSz);
 
-            _pluginsFloatPersonDestUids.Clear();
-            for (int i = 0; i < _pluginsFloatPersonDestPool.Count; i++)
+            _pluginsFloatAtomDestUids.Clear();
+            for (int i = 0; i < _pluginsFloatAtomDestPool.Count; i++)
             {
-                GameObject go = _pluginsFloatPersonDestPool[i];
+                GameObject go = _pluginsFloatAtomDestPool[i];
                 if (go == null) continue;
-                if (i >= persons.Count)
+                if (i >= atoms.Count)
                 {
                     go.SetActive(false);
                     continue;
                 }
 
-                Atom person = persons[i];
+                Atom atom = atoms[i];
                 string uid = null;
                 string display = null;
-                try { uid = person.uid; } catch { uid = null; }
-                try { display = person.name; } catch { display = null; }
-                if (string.IsNullOrEmpty(display)) display = uid ?? "Person";
-                _pluginsFloatPersonDestUids.Add(uid ?? "");
+                try { uid = atom.uid; } catch { uid = null; }
+                try { display = atom.name; } catch { display = null; }
+                if (string.IsNullOrEmpty(display)) display = uid ?? "Atom";
+                _pluginsFloatAtomDestUids.Add(uid ?? "");
 
                 go.SetActive(true);
                 PluginsFloatDestChipMeta meta = go.GetComponent<PluginsFloatDestChipMeta>();
                 if (meta != null)
                 {
-                    meta.isPerson = true;
-                    meta.personUid = uid;
+                    meta.atomUid = uid;
                     if (meta.label != null) meta.label.text = display;
                     float badgeW = ApplyPluginsFloatChipGender(
-                        meta, VPB.src.util.AtomGenderUtils.ClassifyForBadge(person), s);
+                        meta, SceneUtils.IsPersonLikeAtom(atom) ? VPB.src.util.AtomGenderUtils.ClassifyForBadge(atom) : VPB.src.util.LooseVapGenderProbe.Gender.Unknown, s);
                     LayoutElement le = go.GetComponent<LayoutElement>();
                     if (le != null)
                     {
@@ -270,26 +268,26 @@ namespace VPB
                 {
                     string captureUid = uid;
                     btn.onClick.RemoveAllListeners();
-                    btn.onClick.AddListener(() => OpenPluginsFloatPersonUi(captureUid));
+                    btn.onClick.AddListener(() => OpenPluginsFloatAtomUi(captureUid));
                 }
                 AddTooltipPlain(go,
-                    VPBTranslation.T("gallery.tooltip.plugins_dest_person", "Click: open Person Plugins. Drop: load onto this person.")
+                    VPBTranslation.T("gallery.tooltip.plugins_dest_atom", "Click: open Plugins. Drop: load onto this atom.")
                     + "\n" + display);
             }
 
             ApplyPluginsFloatDestHoverVisuals();
         }
 
-        private void EnsurePluginsFloatPersonDestPool(int needed, float s, int font, float height)
+        private void EnsurePluginsFloatAtomDestPool(int needed, float s, int font, float height)
         {
             if (_pluginsFloatDestContentRT == null) return;
-            while (_pluginsFloatPersonDestPool.Count < needed)
+            while (_pluginsFloatAtomDestPool.Count < needed)
             {
                 GameObject go = CreatePluginsFloatDestChip(
-                    _pluginsFloatDestContentRT, s, font, height, "Person", "PersonDest",
+                    _pluginsFloatDestContentRT, s, font, height, "Atom", "AtomDest",
                     GalleryUiColorTokens.SurfaceMid, null);
                 if (go == null) break;
-                _pluginsFloatPersonDestPool.Add(go);
+                _pluginsFloatAtomDestPool.Add(go);
             }
         }
 
@@ -348,17 +346,17 @@ namespace VPB
             }
         }
 
-        private void OpenPluginsFloatPersonUi(string personUid)
+        private void OpenPluginsFloatAtomUi(string atomUid)
         {
-            if (string.IsNullOrEmpty(personUid)) return;
+            if (string.IsNullOrEmpty(atomUid)) return;
             try
             {
                 if (SuperController.singleton == null) return;
-                Atom atom = SuperController.singleton.GetAtomByUid(personUid);
-                if (atom == null || !SceneUtils.IsPersonLikeAtom(atom))
+                Atom atom = SuperController.singleton.GetAtomByUid(atomUid);
+                if (!UIDraggableItem.CanHostPlugin(atom))
                 {
                     ShowTemporaryStatus(
-                        VPBTranslation.T("gallery.plugins.person_missing", "Person not found."),
+                        VPBTranslation.T("gallery.plugins.atom_missing", "Plugin target unavailable."),
                         1.8f);
                     RefreshPluginsFloatDestButtons();
                     return;
@@ -367,7 +365,7 @@ namespace VPB
                 if (atom.mainController != null)
                     SuperController.singleton.SelectController(atom.mainController, false, false, true);
                 ShowPluginsFloatVamMainHud();
-                StartCoroutine(PluginsFloatWaitOpenPersonPluginsTab(atom));
+                StartCoroutine(PluginsFloatWaitOpenAtomPluginsTab(atom));
             }
             catch (Exception ex)
             {
@@ -375,7 +373,7 @@ namespace VPB
             }
         }
 
-        private IEnumerator PluginsFloatWaitOpenPersonPluginsTab(Atom atom)
+        private IEnumerator PluginsFloatWaitOpenAtomPluginsTab(Atom atom)
         {
             float deadline = Time.unscaledTime + 1f;
             while (Time.unscaledTime < deadline && atom != null)
@@ -400,30 +398,32 @@ namespace VPB
         }
 
         private PluginsFloatDestKind ProbePluginsFloatDest(
-            PointerEventData eventData, out string personUid, out string personLabel)
+            PointerEventData eventData, out string atomUid, out string atomLabel)
         {
-            personUid = null;
-            personLabel = null;
+            atomUid = null;
+            atomLabel = null;
             if (!IsPluginsFloatOpen() || eventData == null)
                 return PluginsFloatDestKind.None;
 
             Camera cam = eventData.pressEventCamera;
             if (cam == null) cam = eventData.enterEventCamera;
             Vector2 screen = eventData.position;
+            if (_pluginsFloatDestContentRT == null || !RectTransformUtility.RectangleContainsScreenPoint(
+                _pluginsFloatDestContentRT.parent as RectTransform, screen, cam)) return PluginsFloatDestKind.None;
 
-            for (int i = 0; i < _pluginsFloatPersonDestPool.Count; i++)
+            for (int i = 0; i < _pluginsFloatAtomDestPool.Count; i++)
             {
-                GameObject go = _pluginsFloatPersonDestPool[i];
+                GameObject go = _pluginsFloatAtomDestPool[i];
                 if (go == null || !go.activeInHierarchy) continue;
                 RectTransform rt = go.transform as RectTransform;
                 if (rt == null) continue;
                 if (!RectTransformUtility.RectangleContainsScreenPoint(rt, screen, cam))
                     continue;
                 PluginsFloatDestChipMeta meta = go.GetComponent<PluginsFloatDestChipMeta>();
-                if (meta == null || string.IsNullOrEmpty(meta.personUid)) continue;
-                personUid = meta.personUid;
-                personLabel = meta.label != null ? meta.label.text : meta.personUid;
-                return PluginsFloatDestKind.Person;
+                if (meta == null || string.IsNullOrEmpty(meta.atomUid)) continue;
+                atomUid = meta.atomUid;
+                atomLabel = meta.label != null ? meta.label.text : meta.atomUid;
+                return PluginsFloatDestKind.Atom;
             }
 
             if (_pluginsFloatSessionDestBtn != null)
@@ -443,18 +443,18 @@ namespace VPB
         }
 
         internal string DescribePluginsFloatSessionDrop(
-            PointerEventData eventData, string pluginName, out bool isPersonChip)
+            PointerEventData eventData, string pluginName, out bool isAtomChip)
         {
-            isPersonChip = false;
-            string personUid;
-            string personLabel;
-            PluginsFloatDestKind kind = ProbePluginsFloatDest(eventData, out personUid, out personLabel);
+            isAtomChip = false;
+            string atomUid;
+            string atomLabel;
+            PluginsFloatDestKind kind = ProbePluginsFloatDest(eventData, out atomUid, out atomLabel);
             if (kind == PluginsFloatDestKind.Session)
                 return "Add " + pluginName + " · session";
-            if (kind == PluginsFloatDestKind.Person)
+            if (kind == PluginsFloatDestKind.Atom)
             {
-                isPersonChip = true;
-                string who = !string.IsNullOrEmpty(personLabel) ? personLabel : personUid;
+                isAtomChip = true;
+                string who = !string.IsNullOrEmpty(atomLabel) ? atomLabel : atomUid;
                 return "Adding " + pluginName + " to " + who;
             }
             return null;
@@ -462,24 +462,24 @@ namespace VPB
 
         internal void SetPluginsFloatSessionDropHover(PointerEventData eventData)
         {
-            string personUid;
-            string personLabel;
-            PluginsFloatDestKind kind = ProbePluginsFloatDest(eventData, out personUid, out personLabel);
+            string atomUid;
+            string atomLabel;
+            PluginsFloatDestKind kind = ProbePluginsFloatDest(eventData, out atomUid, out atomLabel);
             if (kind == _pluginsFloatDropHoverKind
-                && string.Equals(_pluginsFloatDropHoverPersonUid, personUid, StringComparison.OrdinalIgnoreCase))
+                && string.Equals(_pluginsFloatDropHoverAtomUid, atomUid, StringComparison.OrdinalIgnoreCase))
                 return;
             _pluginsFloatDropHoverKind = kind;
-            _pluginsFloatDropHoverPersonUid = personUid;
+            _pluginsFloatDropHoverAtomUid = atomUid;
             ApplyPluginsFloatDestHoverVisuals();
         }
 
         internal void ClearPluginsFloatSessionDropHover()
         {
             if (_pluginsFloatDropHoverKind == PluginsFloatDestKind.None
-                && string.IsNullOrEmpty(_pluginsFloatDropHoverPersonUid))
+                && string.IsNullOrEmpty(_pluginsFloatDropHoverAtomUid))
                 return;
             _pluginsFloatDropHoverKind = PluginsFloatDestKind.None;
-            _pluginsFloatDropHoverPersonUid = null;
+            _pluginsFloatDropHoverAtomUid = null;
             ApplyPluginsFloatDestHoverVisuals();
         }
 
@@ -493,15 +493,15 @@ namespace VPB
                     : GalleryUiColorTokens.ActiveOn;
             }
 
-            for (int i = 0; i < _pluginsFloatPersonDestPool.Count; i++)
+            for (int i = 0; i < _pluginsFloatAtomDestPool.Count; i++)
             {
-                GameObject go = _pluginsFloatPersonDestPool[i];
+                GameObject go = _pluginsFloatAtomDestPool[i];
                 if (go == null || !go.activeSelf) continue;
                 PluginsFloatDestChipMeta meta = go.GetComponent<PluginsFloatDestChipMeta>();
                 if (meta == null || meta.background == null) continue;
-                bool hot = _pluginsFloatDropHoverKind == PluginsFloatDestKind.Person
-                    && !string.IsNullOrEmpty(_pluginsFloatDropHoverPersonUid)
-                    && string.Equals(meta.personUid, _pluginsFloatDropHoverPersonUid, StringComparison.OrdinalIgnoreCase);
+                bool hot = _pluginsFloatDropHoverKind == PluginsFloatDestKind.Atom
+                    && !string.IsNullOrEmpty(_pluginsFloatDropHoverAtomUid)
+                    && string.Equals(meta.atomUid, _pluginsFloatDropHoverAtomUid, StringComparison.OrdinalIgnoreCase);
                 meta.background.color = hot
                     ? Color.Lerp(GalleryUiColorTokens.AccentSelected, Color.white, 0.2f)
                     : GalleryUiColorTokens.SurfaceMid;
@@ -511,9 +511,9 @@ namespace VPB
         internal bool TryConsumePluginsFloatSessionDrop(PointerEventData eventData, FileEntry entry)
         {
             if (entry == null || eventData == null) return false;
-            string personUid;
-            string personLabel;
-            PluginsFloatDestKind kind = ProbePluginsFloatDest(eventData, out personUid, out personLabel);
+            string atomUid;
+            string atomLabel;
+            PluginsFloatDestKind kind = ProbePluginsFloatDest(eventData, out atomUid, out atomLabel);
             ClearPluginsFloatSessionDropHover();
             if (kind == PluginsFloatDestKind.None) return false;
 
@@ -528,14 +528,14 @@ namespace VPB
                 return true;
             }
 
-            if (kind == PluginsFloatDestKind.Person && !string.IsNullOrEmpty(personUid))
+            if (kind == PluginsFloatDestKind.Atom && !string.IsNullOrEmpty(atomUid))
             {
                 Atom atom = null;
-                try { atom = SuperController.singleton.GetAtomByUid(personUid); } catch { atom = null; }
-                if (atom == null || !SceneUtils.IsPersonLikeAtom(atom))
+                try { atom = SuperController.singleton.GetAtomByUid(atomUid); } catch { atom = null; }
+                if (!UIDraggableItem.CanHostPlugin(atom))
                 {
                     ShowTemporaryStatus(
-                        VPBTranslation.T("gallery.plugins.person_missing", "Person not found."),
+                        VPBTranslation.T("gallery.plugins.atom_missing", "Plugin target unavailable."),
                         1.8f);
                     RefreshPluginsFloatDestButtons();
                     return true;
@@ -574,8 +574,7 @@ namespace VPB
 
     internal sealed class PluginsFloatDestChipMeta : MonoBehaviour
     {
-        public bool isPerson;
-        public string personUid;
+        public string atomUid;
         public Image background;
         public Text label;
         public RectTransform labelRT;

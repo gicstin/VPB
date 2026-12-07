@@ -1466,19 +1466,19 @@ namespace VPB
              {
                  string pluginName = !string.IsNullOrEmpty(FileEntry.Name) ? FileEntry.Name : "plugin";
                  string floatMsg = null;
-                 bool floatPersonChip = false;
+                 bool floatAtomChip = false;
                  if (Panel != null)
-                     floatMsg = Panel.DescribePluginsFloatSessionDrop(eventData, pluginName, out floatPersonChip);
+                     floatMsg = Panel.DescribePluginsFloatSessionDrop(eventData, pluginName, out floatAtomChip);
                  if (!string.IsNullOrEmpty(floatMsg))
                  {
                      if (ghostBorder != null)
-                         ghostBorder.color = floatPersonChip
+                         ghostBorder.color = floatAtomChip
                              ? new Color(0.45f, 0.75f, 1f, 0.45f)
                              : new Color(0.35f, 0.95f, 0.55f, 0.45f);
                      if (ghostText != null)
                      {
                          ghostText.text = floatMsg.Replace(" · ", "\n");
-                         ghostText.color = floatPersonChip
+                         ghostText.color = floatAtomChip
                              ? new Color(0.65f, 0.9f, 1f)
                              : new Color(0.55f, 1f, 0.65f);
                      }
@@ -1486,7 +1486,7 @@ namespace VPB
                      return;
                  }
                  try { if (Panel != null) Panel.ClearPluginsFloatSessionDropHover(); } catch { }
-                 if (isValidTarget)
+                 if (CanHostPlugin(atom))
                  {
                      if (ghostBorder != null) ghostBorder.color = new Color(0f, 1f, 0f, 0.4f);
                      if (ghostText != null)
@@ -1500,7 +1500,9 @@ namespace VPB
                      if (ghostBorder != null) ghostBorder.color = new Color(0.6f, 0.9f, 1f, 0.35f);
                      if (ghostText != null)
                      {
-                         ghostText.text = VPBTranslation.T("gallery.drag.ghost_release_session", "Release for session") + "\n" + pluginName;
+                         ghostText.text = atom == null
+                             ? VPBTranslation.T("gallery.drag.ghost_release_session", "Release for session") + "\n" + pluginName
+                             : "This atom cannot host plugins.";
                          ghostText.color = new Color(0.6f, 0.9f, 1f);
                      }
                  }

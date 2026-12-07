@@ -12,10 +12,39 @@ using UnityEngine;
 
 namespace VPB
 {
+    internal sealed class SceneTargetRefreshSchedule
+    {
+        int remainingRefreshes;
+        int framesUntilRefresh;
+
+        internal bool HasPending { get { return remainingRefreshes > 0; } }
+
+        internal void Request()
+        {
+            if (!HasPending) framesUntilRefresh = 5;
+            remainingRefreshes = 4;
+        }
+
+        internal bool Tick(bool loading)
+        {
+            if (!HasPending) return false;
+            if (loading)
+            {
+                framesUntilRefresh = 5;
+                return false;
+            }
+            if (--framesUntilRefresh > 0) return false;
+            remainingRefreshes--;
+            framesUntilRefresh = 3;
+            return true;
+        }
+    }
+
     public static class SceneLoadingUtils
     {
         static int sceneLoadSerial;
         static int lastScheduledSceneLoadSerial;
+        static readonly SceneTargetRefreshSchedule s_GalleryTargetRefresh = new SceneTargetRefreshSchedule();
 
         // Gallery PrepareSceneEntry already applied temp WL + prewarm; LoadInternal must not redo.
         static bool s_GalleryScenePrepArmed;
@@ -1627,38 +1656,21 @@ namespace VPB
         /// <summary>After LoadInternal returns, atoms may still be spawning for a few frames — defer so the target list matches the new scene.</summary>
         public static void ScheduleGalleryTargetListRefresh()
         {
-            try
-            {
-                SuperController sc = SuperController.singleton;
-                if (sc == null) return;
-                sc.StartCoroutine(GalleryTargetListRefreshAfterSceneCoroutine());
-            }
-            catch { }
+            s_GalleryTargetRefresh.Request();
         }
 
-        static IEnumerator GalleryTargetListRefreshAfterSceneCoroutine()
+        internal static bool AreSceneTargetsLoading()
         {
-            yield return new WaitForEndOfFrame();
-            yield return new WaitForEndOfFrame();
-            yield return new WaitForEndOfFrame();
-            yield return new WaitForEndOfFrame();
-            yield return new WaitForEndOfFrame();
+            if ((VPBConfig.Instance != null && VPBConfig.Instance.IsLoadingScene)
+                || LogUtil.IsSceneLoadActive() || LogUtil.IsSceneLoadInternalActive()) return true;
+            SuperController sc = SuperController.singleton;
+            return sc != null && sc.isLoading;
+        }
 
-            float loadWaitStart = Time.realtimeSinceStartup;
-            while (VPBConfig.Instance != null && VPBConfig.Instance.IsLoadingScene
-                   && (Time.realtimeSinceStartup - loadWaitStart) < 45f)
-                yield return null;
-
-            GalleryPanel.NotifyAllPanelsSceneTargetsChanged();
-
-            // Person atoms can still register a few frames after loading ends; re-sync briefly.
-            for (int i = 0; i < 3; i++)
-            {
-                yield return new WaitForEndOfFrame();
-                yield return new WaitForEndOfFrame();
-                yield return new WaitForEndOfFrame();
+        internal static void TickGalleryTargetListRefresh()
+        {
+            if (s_GalleryTargetRefresh.HasPending && s_GalleryTargetRefresh.Tick(AreSceneTargetsLoading()))
                 GalleryPanel.NotifyAllPanelsSceneTargetsChanged();
-            }
         }
     }
 }

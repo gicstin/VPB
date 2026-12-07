@@ -1,29 +1,49 @@
 using System;
-using System.Collections.Generic;
-using System.Reflection;
-using System.Reflection.Emit;
 using HarmonyLib;
 
 namespace VPB
 {
     class MVRPluginManagerHook
     {
-        [HarmonyTranspiler]
-        [HarmonyPatch(typeof(MVRPluginManager), "SyncPluginUrlInternal")]
-        internal static IEnumerable<CodeInstruction> FilterPluginLoad(IEnumerable<CodeInstruction> instructions)
+        internal sealed class PendingLoad
         {
-            var body = new List<CodeInstruction>(instructions);
-            FieldInfo urlField = AccessTools.Field(typeof(MVRPlugin), "pluginURLJSON");
-            MethodInfo getter = AccessTools.PropertyGetter(typeof(JSONStorableString), "val");
-            int index = body.FindIndex(i => i.opcode == OpCodes.Ldfld && Equals(i.operand, urlField));
-            if (index < 0 || index + 1 >= body.Count || !Equals(body[index + 1].operand, getter))
-            {
-                LogUtil.LogError("[VPB] Plugin loading rules unavailable: plugin URL read was not found.");
-                return body;
-            }
-            body.Insert(index + 2, new CodeInstruction(OpCodes.Call,
-                AccessTools.Method(typeof(MVRPluginManagerHook), nameof(AllowedPluginUrl))));
-            return body;
+            internal MVRPlugin Slot;
+            internal JSONStorableUrl OriginalUrl;
+            internal PendingLoad Previous;
+        }
+
+        [ThreadStatic]
+        private static PendingLoad currentLoad;
+
+        [HarmonyPrefix]
+        [HarmonyPatch(typeof(MVRPluginManager), "SyncPluginUrlInternal")]
+        internal static void PreSyncPluginUrl(MVRPlugin mvrp, out PendingLoad __state)
+        {
+            __state = new PendingLoad { Slot = mvrp, Previous = currentLoad };
+            currentLoad = __state;
+        }
+
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(MVRPluginManager), "RemovePluginScriptControllers")]
+        internal static void PrepareReplacement(MVRPlugin mvrp)
+        {
+            PendingLoad load = currentLoad;
+            if (load == null || mvrp == null || load.Slot != mvrp || mvrp.pluginURLJSON == null) return;
+            load.Slot = null;
+            string url = mvrp.pluginURLJSON.val;
+            if (string.IsNullOrEmpty(url) || !string.IsNullOrEmpty(AllowedPluginUrl(url))) return;
+            var emptySlot = new JSONStorableUrl(mvrp.pluginURLJSON.name, "");
+            load.OriginalUrl = mvrp.pluginURLJSON;
+            mvrp.pluginURLJSON = emptySlot;
+        }
+
+        [HarmonyFinalizer]
+        [HarmonyPatch(typeof(MVRPluginManager), "SyncPluginUrlInternal")]
+        internal static void RestorePluginSlot(MVRPlugin mvrp, PendingLoad __state)
+        {
+            if (__state == null) return;
+            if (__state.OriginalUrl != null) mvrp.pluginURLJSON = __state.OriginalUrl;
+            currentLoad = __state.Previous;
         }
 
         internal static string AllowedPluginUrl(string url)

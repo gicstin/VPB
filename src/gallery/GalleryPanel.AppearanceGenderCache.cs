@@ -273,7 +273,7 @@ namespace VPB
 
             if (recyclingGrid != null)
             {
-                recyclingGrid.SetItemCount(currentFilteredFiles.Count);
+                recyclingGrid.SetItemCount(DisplayedFiles.Count);
                 recyclingGrid.Refresh();
             }
             try { UpdatePaginationText(); } catch { }

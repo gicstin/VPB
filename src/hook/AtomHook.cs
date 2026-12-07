@@ -51,15 +51,7 @@ namespace VPB
         {
             if (VPBLogger.Verbose || Settings.Instance?.LogVerboseUi?.Value == true || Settings.Instance?.LogStartupDetails?.Value == true) LogUtil.Log("[VPB hook]PreLoadAppearancePreset " + saveName);
             try { VpbLocalDatabase.TryRecordItemUseFromPath(saveName, "appearance"); } catch { }
-            SuperControllerHook.ParsePresetForSimTextures(saveName);
-            if (FileManager.FileExists(saveName))
-            {
-                using (FileEntryStreamReader fileEntryStreamReader = FileManager.OpenStreamReader(saveName, true))
-                {
-                    string aJSON = fileEntryStreamReader.ReadToEnd();
-                    FileButton.EnsureInstalledInternal(aJSON);
-                }
-            }
+            PrepareLegacyPreset(saveName);
         }
 
         [HarmonyPrefix]
@@ -68,15 +60,44 @@ namespace VPB
         {
             if (VPBLogger.Verbose || Settings.Instance?.LogVerboseUi?.Value == true || Settings.Instance?.LogStartupDetails?.Value == true) LogUtil.Log("[VPB hook]PreLoadPreset " + saveName);
             try { VpbLocalDatabase.TryRecordItemUseFromPath(saveName, "appearance"); } catch { }
-            SuperControllerHook.ParsePresetForSimTextures(saveName);
-            if (FileManager.FileExists(saveName))
+            PrepareLegacyPreset(saveName);
+        }
+
+        static void PrepareLegacyPreset(string saveName)
+        {
+            bool simTexturesScanned = false;
+            if (!FileManager.FileExists(saveName))
             {
-                using (FileEntryStreamReader fileEntryStreamReader = FileManager.OpenStreamReader(saveName, true))
+                SuperControllerHook.ParsePresetForSimTextures(saveName);
+                simTexturesScanned = true;
+                if (!FileManager.FileExists(saveName)) return;
+            }
+
+            string text;
+            using (FileEntryStreamReader reader = FileManager.OpenStreamReader(saveName, true))
+                text = reader.ReadToEnd();
+
+            if (!simTexturesScanned)
+            {
+                try
                 {
-                    string aJSON = fileEntryStreamReader.ReadToEnd();
-                    FileButton.EnsureInstalledInternal(aJSON);
+                    string simText = text;
+                    VarFileEntry entry = FileManager.GetVarFileEntry(saveName);
+                    if (entry != null && entry.Package != null)
+                    {
+                        string packageUid = entry.Package.Uid;
+                        simText = simText.Replace("SELF:/", packageUid + ":/");
+                        simText = simText.Replace("SELF:\\\\", packageUid + ":/");
+                        simText = simText.Replace("SELF:\\", packageUid + ":/");
+                    }
+                    SuperControllerHook.ParsePresetForSimTextures(JSON.Parse(simText), saveName);
+                }
+                catch (Exception ex)
+                {
+                    LogUtil.LogWarning("[VPB SIM] Failed to parse preset for sim textures: " + saveName + " - " + ex.Message);
                 }
             }
+            FileButton.EnsureInstalledInternal(text);
         }
         [HarmonyPrefix]
         [HarmonyPatch(typeof(MeshVR.PresetManagerControl), "SyncPresetBrowsePath", new Type[] { typeof(string) })]

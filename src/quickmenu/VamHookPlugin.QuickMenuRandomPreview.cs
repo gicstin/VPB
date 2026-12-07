@@ -484,7 +484,7 @@ namespace VPB
             }
 
             m_QmPreviewDeskRt.localRotation = Quaternion.identity;
-            QuickMenuClampDeskPreviewToScreen();
+            QuickMenuClampDesktopPanelToScreen(m_QmPreviewDeskRt);
         }
 
         private void QuickMenuApplyPreviewVrTilt(RectTransform rt)
@@ -514,9 +514,8 @@ namespace VPB
         }
 
         /// <summary>Nudge desktop card onto the monitor. Avoid ScreenToWorldPoint (frustum spam on HUD edges).</summary>
-        private void QuickMenuClampDeskPreviewToScreen()
+        private void QuickMenuClampDesktopPanelToScreen(RectTransform rt)
         {
-            RectTransform rt = m_QmPreviewDeskRt;
             if (rt == null) return;
             RectTransform parent = rt.parent as RectTransform;
             if (parent == null) return;
@@ -566,7 +565,7 @@ namespace VPB
             if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
                 parent, pivotScreen + new Vector2(dx, dy), cam, out local))
                 return;
-            rt.anchoredPosition = local;
+            rt.localPosition = new Vector3(local.x, local.y, rt.localPosition.z);
         }
 
         internal void QuickMenuClearWatchRandomPreviewRefs()

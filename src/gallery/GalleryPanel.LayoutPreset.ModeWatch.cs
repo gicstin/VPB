@@ -243,6 +243,11 @@ namespace VPB
 
             snap.Name = "";
             snap.RestoreFilters = false;
+            if (snap.Panes[0] != null)
+            {
+                snap.Panes[0].CategoryTitle = "";
+                snap.Panes[0].CategoryPath = "";
+            }
 
             LogUtil.Log("[VPB][Layout] restoring arrangement: panes=" + snap.Panes.Count
                 + " docked=" + CountDockedPanes(snap) + " wantedEdges=" + GalleryDockLayout.WantedSideCount()

@@ -14,7 +14,7 @@ using VPB.src.util;
 
 namespace VPB
 {
-    public partial class UIDraggableItem : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerDownHandler
+    public partial class UIDraggableItem : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerDownHandler, IPointerUpHandler
 {
         private static string GetDragActionVerb(ItemType itemType, bool replaceMode)
         {
@@ -174,9 +174,47 @@ namespace VPB
             }
         }
 
+        internal bool HasPluginPackageMenu;
+        private PointerEventData _pluginMenuPress;
+        private FileEntry _pluginMenuEntry;
+        private Vector3 _pluginMenuPressLocal;
+        private Vector2 _pluginMenuPressScreen;
+
+        private bool PluginPointerMoved(PointerEventData data)
+        {
+            if ((data.position - _pluginMenuPressScreen).sqrMagnitude > 36f) return true;
+            var hit = data.pointerCurrentRaycast;
+            if (hit.gameObject == null || !hit.gameObject.transform.IsChildOf(transform)) return true;
+            return (transform.InverseTransformPoint(hit.worldPosition) - _pluginMenuPressLocal).sqrMagnitude > 36f;
+        }
+        private bool _pluginMenuConsumed;
+
+        public void OnPointerUp(PointerEventData eventData)
+        {
+            _pluginMenuPress = null;
+        }
+
         public void OnPointerDown(PointerEventData eventData)
         {
             bool isVR = XrUtils.IsVrActive();
+            _pluginMenuConsumed = false;
+            _pluginMenuPress = null;
+            if (HasPluginPackageMenu && FileEntry != null && Panel != null)
+            {
+                if (eventData.button == PointerEventData.InputButton.Right)
+                {
+                    Panel.ShowPluginPackageMenu(FileEntry);
+                    _pluginMenuConsumed = true;
+                    return;
+                }
+                if (isVR && eventData.button == PointerEventData.InputButton.Left)
+                {
+                    _pluginMenuPress = eventData;
+                    _pluginMenuEntry = FileEntry;
+                    _pluginMenuPressScreen = eventData.position;
+                    _pluginMenuPressLocal = transform.InverseTransformPoint(eventData.pointerCurrentRaycast.worldPosition);
+                }
+            }
             if (isVR || eventData.button == PointerEventData.InputButton.Left)
             {
                 _galleryPassthroughScrollUntilItemDrag = false;
@@ -206,6 +244,7 @@ namespace VPB
 
         public void OnBeginDrag(PointerEventData eventData)
         {
+            if (_pluginMenuConsumed || _pluginMenuPress != null) return;
             bool isVR = XrUtils.IsVrActive();
             if (!isVR && eventData.button != PointerEventData.InputButton.Left) return;
             if (VPBConfig.Instance != null && !VPBConfig.Instance.EffectiveEnableDragDrop)
@@ -296,6 +335,17 @@ namespace VPB
 
         public void OnDrag(PointerEventData eventData)
         {
+            if (_pluginMenuConsumed) return;
+            if (_pluginMenuPress != null)
+            {
+                if (!PluginPointerMoved(eventData)) return;
+                _pluginMenuPress = null;
+                if (FileEntry != _pluginMenuEntry) { _pluginMenuConsumed = true; return; }
+                if (VPBConfig.Instance != null && VPBConfig.Instance.EffectiveEnableDragDrop)
+                    StartGalleryItemDragFromPointer(eventData);
+                else
+                    ForwardPointerEventToScrollRect(ResolveGalleryScrollRectForPassthrough(), eventData, ExecuteEvents.beginDragHandler);
+            }
             if (isDraggingItem)
             {
                 string msg;
@@ -325,6 +375,20 @@ namespace VPB
 
         private void Update()
         {
+            if (_pluginMenuPress != null)
+            {
+                if (FileEntry != _pluginMenuEntry)
+                {
+                    _pluginMenuPress = null;
+                    _pluginMenuConsumed = true;
+                }
+                else if (Time.unscaledTime - _pointerDownTime >= 0.6f && !PluginPointerMoved(_pluginMenuPress))
+                {
+                    _pluginMenuPress = null;
+                    _pluginMenuConsumed = true;
+                    Panel.ShowPluginPackageMenu(FileEntry);
+                }
+            }
             if (isDraggingItem && (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.Escape)))
                 CancelDrag();
         }
@@ -346,6 +410,7 @@ namespace VPB
 
         public void OnEndDrag(PointerEventData eventData)
         {
+            if (_pluginMenuConsumed) return;
             if (isDraggingItem)
             {
                 DestroyGhost();
@@ -475,10 +540,12 @@ namespace VPB
                     }
                     else if (itemTypeForDrop == ItemType.Plugins && FileEntry != null && IsPluginScriptEntry(FileEntry))
                     {
-                        if (atom != null && SceneUtils.IsPersonLikeAtom(atom))
+                        if (CanHostPlugin(atom))
                             LoadPlugins(atom);
-                        else
+                        else if (atom == null)
                             LoadPluginsAsSession();
+                        else
+                            Panel?.ShowTemporaryStatus("This atom cannot host plugins.", 2f);
                     }
                     else if (atom != null && FileEntry != null)
                     {
@@ -520,6 +587,7 @@ namespace VPB
 
         public void OnDisable()
         {
+            _pluginMenuPress = null;
             _galleryScrollRectPassthrough = null;
             _galleryPassthroughScrollUntilItemDrag = false;
             // Only cancel if this component still owns the active item drag.
@@ -616,10 +684,10 @@ namespace VPB
                     else
                     {
                         if (Panel != null) Panel.ClearOutlinerDropHover();
-                        if (atom != null && SceneUtils.IsPersonLikeAtom(atom))
+                        if (CanHostPlugin(atom))
                             statusMsg = "Adding " + pluginName + " to " + atom.name;
                         else
-                            statusMsg = "Release for session: " + pluginName;
+                            statusMsg = atom == null ? "Release for session: " + pluginName : "This atom cannot host plugins.";
                     }
                 }
             }
@@ -953,6 +1021,11 @@ namespace VPB
             try { VpbLocalDatabase.TryRecordItemUse(VpbLocalDatabase.BuildUsageKey(FileEntry), "morphs"); } catch { }
             LogUtil.Log($"[VPB] LoadMorphs: Applying {FileEntry.Name} to {target.uid}");
             ApplyClothingToAtom(target, FileEntry.Uid);
+        }
+
+        internal static bool CanHostPlugin(Atom atom)
+        {
+            return atom != null && atom.GetStorableByID("PluginManager") is MVRPluginManager;
         }
 
         public void LoadPlugins(Atom target)

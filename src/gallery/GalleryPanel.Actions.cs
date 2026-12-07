@@ -416,8 +416,8 @@ namespace VPB
 
         internal List<FileEntry> GetRandomCandidatePool()
         {
-            var pool = (currentFilteredFiles != null && currentFilteredFiles.Count > 0)
-                ? currentFilteredFiles
+            var pool = (DisplayedFiles != null && DisplayedFiles.Count > 0)
+                ? DisplayedFiles
                 : lastFilteredFiles;
             List<FileEntry> filtered = FilterRandomPoolForCurrentCategory(pool);
             return ApplySimilarRandomBias(filtered);
@@ -1505,7 +1505,7 @@ namespace VPB
 
         private string GetFilteredVisibleItemsCountText()
         {
-            int total = (currentFilteredFiles != null) ? currentFilteredFiles.Count : 0;
+            int total = (DisplayedFiles != null) ? DisplayedFiles.Count : 0;
             int sel = (selectedFiles != null) ? selectedFiles.Count : 0;
             if (sel > 0)
             {
@@ -1798,7 +1798,7 @@ namespace VPB
         {
             if (recyclingGrid != null)
             {
-                recyclingGrid.SetItemCount(currentFilteredFiles.Count);
+                recyclingGrid.SetItemCount(DisplayedFiles.Count);
                 ScrollGalleryToTop();
                 recyclingGrid.Refresh();
             }
@@ -1937,7 +1937,7 @@ namespace VPB
                 ? SnapshotSelectionIdentityKeys(this)
                 : null;
 
-            if (shift && currentFilteredFiles != null && currentFilteredFiles.Count > 0)
+            if (shift && DisplayedFiles != null && DisplayedFiles.Count > 0)
             {
                 string anchorPath = selectionAnchorPath;
                 if (string.IsNullOrEmpty(anchorPath)) anchorPath = selectedPath;
@@ -1945,9 +1945,9 @@ namespace VPB
 
                 int anchorIndex = -1;
                 int clickIndex = -1;
-                for (int i = 0; i < currentFilteredFiles.Count; i++)
+                for (int i = 0; i < DisplayedFiles.Count; i++)
                 {
-                    var f = currentFilteredFiles[i];
+                    var f = DisplayedFiles[i];
                     if (f == null || string.IsNullOrEmpty(f.Path)) continue;
                     if (anchorIndex < 0 && string.Equals(f.Path, anchorPath, StringComparison.OrdinalIgnoreCase)) anchorIndex = i;
                     if (clickIndex < 0 && string.Equals(f.Path, file.Path, StringComparison.OrdinalIgnoreCase)) clickIndex = i;
@@ -1971,7 +1971,7 @@ namespace VPB
 
                     for (int i = lo; i <= hi; i++)
                     {
-                        var f = currentFilteredFiles[i];
+                        var f = DisplayedFiles[i];
                         if (f == null || string.IsNullOrEmpty(f.Path)) continue;
                         if (selectedFilePaths.Add(f.Path))
                         {
@@ -2246,9 +2246,9 @@ namespace VPB
                         FileEntry feForVisuals = null;
                         try
                         {
-                            if (settingsListViewActive && currentFilteredFiles != null
-                                && rgvItem.index >= 0 && rgvItem.index < currentFilteredFiles.Count)
-                                feForVisuals = currentFilteredFiles[rgvItem.index];
+                            if (settingsListViewActive && DisplayedFiles != null
+                                && rgvItem.index >= 0 && rgvItem.index < DisplayedFiles.Count)
+                                feForVisuals = DisplayedFiles[rgvItem.index];
                             else if (diag != null) feForVisuals = diag.FileEntry;
                         }
                         catch { feForVisuals = diag != null ? diag.FileEntry : null; }
@@ -2275,9 +2275,9 @@ namespace VPB
                         FileEntry feForVisuals = null;
                         try
                         {
-                            if (settingsListViewActive && rgvItem != null && currentFilteredFiles != null
-                                && rgvItem.index >= 0 && rgvItem.index < currentFilteredFiles.Count)
-                                feForVisuals = currentFilteredFiles[rgvItem.index];
+                            if (settingsListViewActive && rgvItem != null && DisplayedFiles != null
+                                && rgvItem.index >= 0 && rgvItem.index < DisplayedFiles.Count)
+                                feForVisuals = DisplayedFiles[rgvItem.index];
                             else if (diag != null) feForVisuals = diag.FileEntry;
                         }
                         catch { feForVisuals = diag != null ? diag.FileEntry : null; }
@@ -2346,7 +2346,7 @@ namespace VPB
             if (tbox == null) return;
 
             int sel = (selectedFiles != null) ? selectedFiles.Count : 0;
-            int total = (currentFilteredFiles != null) ? currentFilteredFiles.Count : 0;
+            int total = (DisplayedFiles != null) ? DisplayedFiles.Count : 0;
 
             if (tboxLabel != null)
             {
@@ -2378,7 +2378,7 @@ namespace VPB
         {
             selectionContextLastUpdateTime = Time.unscaledTime;
             _selectionContextLastSelCount = (selectedFiles != null) ? selectedFiles.Count : 0;
-            _selectionContextLastTotalCount = (currentFilteredFiles != null) ? currentFilteredFiles.Count : 0;
+            _selectionContextLastTotalCount = (DisplayedFiles != null) ? DisplayedFiles.Count : 0;
         }
 
         public bool NotifyPackagesChanged(DateTime refreshTime)

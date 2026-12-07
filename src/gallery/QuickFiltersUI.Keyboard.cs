@@ -8,6 +8,10 @@ namespace VPB
 {
     public partial class QuickFiltersUI
     {
+        private readonly List<RaycastResult> keyboardRaycastHits = new List<RaycastResult>();
+        private PointerEventData keyboardPointerData;
+        private EventSystem keyboardEventSystem;
+
         public bool TryHandleKeyboard()
         {
             ExpireSoftDeleteIfNeeded();
@@ -18,7 +22,8 @@ namespace VPB
 
             if (!inputFocused || renamingEntry == null)
             {
-                if (Input.GetKeyDown(KeyCode.U) && softDeleteEntry != null && Time.unscaledTime <= softDeleteExpireTime)
+                if (Input.GetKeyDown(KeyCode.U) && softDeleteEntry != null && Time.unscaledTime <= softDeleteExpireTime
+                    && OwnsKeyboardInput())
                 {
                     TryUndoSoftDelete();
                     return true;
@@ -47,8 +52,16 @@ namespace VPB
 
             bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
             bool alt = Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
+            bool save = ctrl && Input.GetKeyDown(KeyCode.S);
+            bool down = Input.GetKeyDown(KeyCode.DownArrow);
+            bool up = Input.GetKeyDown(KeyCode.UpArrow);
+            bool apply = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+            bool randomize = Input.GetKeyDown(KeyCode.D);
 
-            if (ctrl && Input.GetKeyDown(KeyCode.S))
+            if (!save && !down && !up && !apply && !randomize) return false;
+            if (!OwnsKeyboardInput()) return false;
+
+            if (save)
             {
                 string typed = (listFilter ?? "").Trim();
                 if (typed.Length == 0 && searchInput != null)
@@ -76,10 +89,10 @@ namespace VPB
             List<QuickFilterEntry> display = BuildDisplayList();
             if (display.Count == 0) return false;
 
-            if (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.UpArrow))
+            if (down || up)
             {
                 int idx = IndexOfDisplayEntry(display, keyboardFocusEntry);
-                if (Input.GetKeyDown(KeyCode.DownArrow))
+                if (down)
                     idx = idx < 0 ? 0 : Mathf.Min(display.Count - 1, idx + 1);
                 else
                     idx = idx < 0 ? 0 : Mathf.Max(0, idx - 1);
@@ -88,7 +101,7 @@ namespace VPB
                 return true;
             }
 
-            if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
+            if (apply)
             {
                 QuickFilterEntry e = ResolveKeyboardTarget(display);
                 if (e != null)
@@ -99,7 +112,7 @@ namespace VPB
                 return true;
             }
 
-            if (Input.GetKeyDown(KeyCode.D))
+            if (randomize)
             {
                 QuickFilterEntry e = ResolveKeyboardTarget(display);
                 if (e != null && panel != null)
@@ -108,6 +121,45 @@ namespace VPB
             }
 
             return false;
+        }
+
+        private bool OwnsKeyboardInput()
+        {
+            if (floatCollapsed || containerGO == null || !containerGO.activeInHierarchy) return false;
+            EventSystem system = EventSystem.current;
+            if (system == null) return false;
+
+            GameObject selected = system.currentSelectedGameObject;
+            if (!VPB.src.util.XrUtils.IsVrActive())
+            {
+                if (keyboardPointerData == null || keyboardEventSystem != system)
+                {
+                    keyboardEventSystem = system;
+                    keyboardPointerData = new PointerEventData(system);
+                }
+                keyboardPointerData.Reset();
+                keyboardPointerData.position = Input.mousePosition;
+                keyboardRaycastHits.Clear();
+                try
+                {
+                    system.RaycastAll(keyboardPointerData, keyboardRaycastHits);
+                    GameObject pointed = keyboardRaycastHits.Count > 0 ? keyboardRaycastHits[0].gameObject : null;
+                    return OwnsKeyboardInput(containerGO, selected, pointed, true);
+                }
+                finally { keyboardRaycastHits.Clear(); }
+            }
+
+            PointerEventData pointer = panel != null ? panel.currentPointerData : null;
+            return OwnsKeyboardInput(containerGO, selected,
+                pointer != null ? pointer.pointerCurrentRaycast.gameObject : null, pointer != null);
+        }
+
+        internal static bool OwnsKeyboardInput(GameObject root, GameObject selected, GameObject pointed, bool hasPointer)
+        {
+            if (root == null || !root.activeInHierarchy) return false;
+            GameObject target = hasPointer ? pointed : selected;
+            if (target == null || !target.activeInHierarchy) return false;
+            return target == root || target.transform.IsChildOf(root.transform);
         }
 
         private static bool IsAnyInputFieldFocused()

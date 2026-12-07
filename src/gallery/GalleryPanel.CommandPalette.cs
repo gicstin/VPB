@@ -1285,14 +1285,14 @@ namespace VPB
             FileEntry file = null;
             if (selectedFiles != null && selectedFiles.Count > 0)
                 file = selectedFiles[selectedFiles.Count - 1];
-            if (file == null && currentFilteredFiles != null && currentFilteredFiles.Count > 0)
+            if (file == null && DisplayedFiles != null && DisplayedFiles.Count > 0)
             {
                 // No selection — apply first visible only if user already navigated (hover path set).
                 if (!string.IsNullOrEmpty(selectedPath))
                 {
-                    for (int i = 0; i < currentFilteredFiles.Count; i++)
+                    for (int i = 0; i < DisplayedFiles.Count; i++)
                     {
-                        FileEntry f = currentFilteredFiles[i];
+                        FileEntry f = DisplayedFiles[i];
                         if (f == null) continue;
                         if (string.Equals(f.Path, selectedPath, StringComparison.OrdinalIgnoreCase)
                             || string.Equals(f.Uid, selectedPath, StringComparison.OrdinalIgnoreCase))
@@ -1329,12 +1329,12 @@ namespace VPB
             if (selectedFiles != null && selectedFiles.Count > 0)
                 file = selectedFiles[selectedFiles.Count - 1];
 
-            if (file == null && currentFilteredFiles != null && currentFilteredFiles.Count > 0
+            if (file == null && DisplayedFiles != null && DisplayedFiles.Count > 0
                 && !string.IsNullOrEmpty(selectedPath))
             {
-                for (int i = 0; i < currentFilteredFiles.Count; i++)
+                for (int i = 0; i < DisplayedFiles.Count; i++)
                 {
-                    FileEntry f = currentFilteredFiles[i];
+                    FileEntry f = DisplayedFiles[i];
                     if (f == null) continue;
                     if (string.Equals(f.Path, selectedPath, StringComparison.OrdinalIgnoreCase)
                         || string.Equals(f.Uid, selectedPath, StringComparison.OrdinalIgnoreCase))

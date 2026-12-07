@@ -342,7 +342,7 @@ namespace VPB
 
         private void EnsureKeyboardGridSelection()
         {
-            if (currentFilteredFiles == null || currentFilteredFiles.Count == 0)
+            if (DisplayedFiles == null || DisplayedFiles.Count == 0)
                 return;
 
             bool historyBrowse = activeContentType == ContentType.History;
@@ -350,16 +350,16 @@ namespace VPB
 
             string navKey = GetCurrentSelectionAnchorIdentityKey(historyBrowse);
             if (!string.IsNullOrEmpty(navKey))
-                idx = FindIndexBySelectionIdentity(currentFilteredFiles, navKey, historyBrowse);
+                idx = FindIndexBySelectionIdentity(DisplayedFiles, navKey, historyBrowse);
 
             if (idx < 0 && !string.IsNullOrEmpty(selectedPath))
-                idx = FindIndexBySelectionIdentity(currentFilteredFiles, selectedPath, historyBrowse);
+                idx = FindIndexBySelectionIdentity(DisplayedFiles, selectedPath, historyBrowse);
 
             bool hadVisibleAnchor = idx >= 0;
             if (idx < 0)
                 idx = 0;
 
-            FileEntry file = currentFilteredFiles[idx];
+            FileEntry file = DisplayedFiles[idx];
             if (file == null) return;
 
             bool selectionEmpty = selectedFiles == null || selectedFiles.Count == 0;

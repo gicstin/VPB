@@ -417,6 +417,7 @@ namespace VPB
 
         void OnDestroy()
         {
+            CancelDuplicateGalleryRows();
             try { HideHubFetchConfirmModal(); } catch { }
             try { ClearSimilarFilterState(); } catch { }
             ReleaseVamMenuAnchor();

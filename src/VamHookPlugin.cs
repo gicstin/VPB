@@ -954,9 +954,10 @@ namespace VPB
             if (m_PendingTargetListRefresh)
             {
                 m_PendingTargetListRefresh = false;
-                // The coroutine waits for IsLoadingScene to clear before refreshing.
                 try { SceneLoadingUtils.ScheduleGalleryTargetListRefresh(); } catch { }
             }
+            try { SceneLoadingUtils.TickGalleryTargetListRefresh(); }
+            catch (Exception ex) { LogUtil.LogError("[VPB] Scene target refresh failed: " + ex); }
 
             float unscaledDt = Time.unscaledDeltaTime;
             if (LogUtil.IsSceneLoadActive())

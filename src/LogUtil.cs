@@ -1131,39 +1131,8 @@ namespace VPB
         {
             try
             {
-                if (SuperController.singleton == null)
-                {
-                    return null;
-                }
-
-                var tr = Traverse.Create(SuperController.singleton);
-
-                foreach (var name in new[] { "isLoading", "loading", "_isLoading", "_loading", "loadingUIActive", "isLoadingScene" })
-                {
-                    try
-                    {
-                        var v = tr.Property(name);
-                        if (v != null)
-                        {
-                            var obj = v.GetValue();
-                            if (obj is bool b1) return b1;
-                        }
-                    }
-                    catch { }
-
-                    try
-                    {
-                        var v = tr.Field(name);
-                        if (v != null)
-                        {
-                            var obj = v.GetValue();
-                            if (obj is bool b2) return b2;
-                        }
-                    }
-                    catch { }
-                }
-
-                return null;
+                SuperController sc = SuperController.singleton;
+                return sc != null ? (bool?)sc.isLoading : null;
             }
             catch
             {

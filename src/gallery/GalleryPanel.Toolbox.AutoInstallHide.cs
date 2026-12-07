@@ -8,9 +8,14 @@ namespace VPB
     {
         private void TboxAutoInstallSelectedPackages()
         {
+            EnablePackageAutoLoad(selectedFiles);
+        }
+
+        private void EnablePackageAutoLoad(List<FileEntry> targets)
+        {
             try
             {
-                if (selectedFiles == null || selectedFiles.Count == 0)
+                if (targets == null || targets.Count == 0)
                 {
                     ShowTemporaryStatus("No selection.");
                     return;
@@ -26,9 +31,9 @@ namespace VPB
 
                 try
                 {
-                    for (int i = 0; i < selectedFiles.Count; i++)
+                    for (int i = 0; i < targets.Count; i++)
                     {
-                        var f = selectedFiles[i];
+                        var f = targets[i];
                         if (f == null) continue;
                         if (!TryGetTboxResolvablePackageState(f, out string uid, out _, out _, out bool fiAi, out bool uidAl, out bool uidWl))
                             continue;
@@ -138,7 +143,7 @@ namespace VPB
                 if (scanWlDirty)
                 {
                     try { ScanWhitelistManager.Instance.Save(); } catch { }
-                    try { BeginScanWlBadgePulseFromFiles(selectedFiles); } catch { }
+                    try { BeginScanWlBadgePulseFromFiles(targets); } catch { }
                 }
 
                 if (installOk == 0 && loadOk == 0 && scanWlOk == 0)
@@ -311,7 +316,7 @@ namespace VPB
             {
                 if (recyclingGrid != null)
                 {
-                    recyclingGrid.SetItemCount(currentFilteredFiles.Count);
+                    recyclingGrid.SetItemCount(DisplayedFiles.Count);
                     recyclingGrid.Refresh();
                 }
             }
@@ -413,9 +418,14 @@ namespace VPB
 
         private void TboxDisableAutoInstallSelectedPackages()
         {
+            DisablePackageAutoLoad(selectedFiles);
+        }
+
+        private void DisablePackageAutoLoad(List<FileEntry> targets)
+        {
             try
             {
-                if (selectedFiles == null || selectedFiles.Count == 0)
+                if (targets == null || targets.Count == 0)
                 {
                     ShowTemporaryStatus("No selection.");
                     return;
@@ -431,9 +441,9 @@ namespace VPB
 
                 try
                 {
-                    for (int i = 0; i < selectedFiles.Count; i++)
+                    for (int i = 0; i < targets.Count; i++)
                     {
-                        var f = selectedFiles[i];
+                        var f = targets[i];
                         if (f == null) continue;
                         if (!TryGetTboxResolvablePackageState(f, out string uid, out _, out _, out bool fiAi, out bool uidAl, out bool uidWl))
                             continue;
@@ -539,7 +549,7 @@ namespace VPB
                 if (scanWlDirty)
                 {
                     try { ScanWhitelistManager.Instance.Save(); } catch { }
-                    try { BeginScanWlBadgePulseFromFiles(selectedFiles); } catch { }
+                    try { BeginScanWlBadgePulseFromFiles(targets); } catch { }
                 }
 
                 try { if (recyclingGrid != null) recyclingGrid.Refresh(); } catch { }

@@ -1472,8 +1472,11 @@ namespace VPB
             typeof(string),typeof(bool),typeof(bool)
         })]
         public static void PreLoadInternal(SuperController __instance,
-            string saveName, bool loadMerge, bool editMode)
+            string saveName, bool loadMerge, bool editMode, out bool __state)
         {
+            __state = __instance != null && !__instance.isLoading;
+            if (!__state) return;
+
             if (VPBLogger.Verbose) LogUtil.Log("PreLoadInternal " + saveName + " " + loadMerge + " " + editMode);
             LogUtil.BeginSceneLoad(saveName);
             LogUtil.MarkScenePhasePreLoadInternal();
@@ -1539,8 +1542,9 @@ namespace VPB
             typeof(string),typeof(bool),typeof(bool)
         })]
         public static void PostLoadInternal(SuperController __instance,
-            string saveName, bool loadMerge, bool editMode)
+            string saveName, bool loadMerge, bool editMode, bool __state)
         {
+            if (!__state) return;
             LogUtil.MarkScenePhasePostLoadInternal();
             LogUtil.EndSceneLoadInternal("LoadInternal");
             try { SceneLoadingUtils.ScheduleGalleryTargetListRefresh(); } catch { }

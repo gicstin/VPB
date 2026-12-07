@@ -38,7 +38,7 @@ namespace VPB
 
         private bool GridCreatorIsDominatedOnThisPage()
         {
-            List<FileEntry> list = currentFilteredFiles;
+            List<FileEntry> list = DisplayedFiles;
             int count = list != null ? list.Count : 0;
             if (count == 0) return false;
 

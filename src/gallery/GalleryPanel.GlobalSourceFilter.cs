@@ -271,6 +271,15 @@ namespace VPB
                 "gallery.filter.tip.old_versions",
                 "Newest (default) hides older .var revisions. All = every version. Old only = superseded.");
 
+            AddBrowseFilterLabeledRow(
+                VPBTranslation.T("gallery.filter.duplicates", "Duplicates"),
+                "layers-union", ShowGalleryDuplicates,
+                new string[] { VPBTranslation.T("gallery.filter.seg_hide", "Hide"), VPBTranslation.T("gallery.filter.seg_show", "Show") },
+                ShowGalleryDuplicates ? 1 : 0,
+                i => Settings.Instance.ShowGalleryDuplicates.Value = i == 1,
+                "gallery.filter.tip.duplicates",
+                "Show every identical copy in all gallery windows. Hide prefers the standalone package within your filters.");
+
             int tagSeg = _userTagAvailMode == UserTagAvailMode.FilterUntagged
                 ? 1
                 : (_userTagAvailMode == UserTagAvailMode.FilterTaggedOnly ? 2 : 0);

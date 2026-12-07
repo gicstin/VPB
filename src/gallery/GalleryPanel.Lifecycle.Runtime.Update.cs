@@ -130,6 +130,7 @@ namespace VPB
                 return;
             }
 
+            UpdateDuplicateGalleryRows();
             try { GalleryVrThumbstickScroll.TickOncePerFrame(); } catch { }
             try { DetailStripScrubTick(); } catch { }
 
@@ -160,7 +161,7 @@ namespace VPB
                 try
                 {
                     int sel = (selectedFiles != null) ? selectedFiles.Count : 0;
-                    int total = (currentFilteredFiles != null) ? currentFilteredFiles.Count : 0;
+                    int total = (DisplayedFiles != null) ? DisplayedFiles.Count : 0;
                     bool countsChanged = sel != _selectionContextLastSelCount || total != _selectionContextLastTotalCount;
                     if (countsChanged || (Time.unscaledTime - selectionContextLastUpdateTime) >= SelectionContextUpdateInterval)
                     {
@@ -1041,7 +1042,7 @@ namespace VPB
 
             if (move == 0 && moveH == 0) return;
             
-            if (currentFilteredFiles == null || currentFilteredFiles.Count == 0) return;
+            if (DisplayedFiles == null || DisplayedFiles.Count == 0) return;
 
             // Click/keyboard selection may resize detail strip again after thumb-scrub lock.
             try { DetailStripUnlockAfterExternalSelectionChange(); } catch { }
@@ -1053,7 +1054,7 @@ namespace VPB
             
             if (!string.IsNullOrEmpty(navPath))
             {
-                currentIndex = FindIndexBySelectionIdentity(currentFilteredFiles, navPath, historyBrowseForNav);
+                currentIndex = FindIndexBySelectionIdentity(DisplayedFiles, navPath, historyBrowseForNav);
             }
 
             if (currentIndex < 0) 
@@ -1080,18 +1081,18 @@ namespace VPB
             }
 
             if (newIndex < 0) newIndex = 0;
-            if (newIndex >= currentFilteredFiles.Count) newIndex = currentFilteredFiles.Count - 1;
+            if (newIndex >= DisplayedFiles.Count) newIndex = DisplayedFiles.Count - 1;
 
             if (newIndex != currentIndex || (selectedFiles.Count == 0))
             {
-                FileEntry newFile = currentFilteredFiles[newIndex];
+                FileEntry newFile = DisplayedFiles[newIndex];
                 
                 if (shift)
                 {
                     bool historyBrowse = activeContentType == ContentType.History;
                     string anchor = GetCurrentSelectionAnchorIdentityKey(historyBrowse);
                     int anchorIndex = -1;
-                    if (!string.IsNullOrEmpty(anchor)) anchorIndex = FindIndexBySelectionIdentity(currentFilteredFiles, anchor, historyBrowse);
+                    if (!string.IsNullOrEmpty(anchor)) anchorIndex = FindIndexBySelectionIdentity(DisplayedFiles, anchor, historyBrowse);
                     
                     if (anchorIndex < 0) anchorIndex = currentIndex; 
 
@@ -1115,7 +1116,7 @@ namespace VPB
 
                     for (int i = lo; i <= hi; i++)
                     {
-                        var f = currentFilteredFiles[i];
+                        var f = DisplayedFiles[i];
                         AddFileToSelection(f, historyBrowse, historySelectionKeys);
                     }
                 }

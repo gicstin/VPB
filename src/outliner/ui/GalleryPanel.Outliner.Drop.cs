@@ -111,7 +111,7 @@ namespace VPB
             }
 
             if (SceneUtils.IsPersonLikeAtom(atom) && !string.IsNullOrEmpty(uid))
-                OpenPluginsFloatPersonUi(uid);
+                OpenPluginsFloatAtomUi(uid);
             else
             {
                 OutlinerEdits.SelectInVam(atom, false);

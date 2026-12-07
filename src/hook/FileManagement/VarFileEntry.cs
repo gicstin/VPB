@@ -108,6 +108,15 @@ namespace VPB
 			_galleryIndexedFileCreationTicks = packageFileCreationTicksOrMin;
 		}
 
+		internal string RowArchivePath
+		{
+			get
+			{
+				VarPackage resolved = _packageStore;
+				return resolved != null ? resolved.Path : _deferredVarPathHint;
+			}
+		}
+
 		internal string GetRowPackageUid()
 		{
 			if (_deferredPackageUid != null) return _deferredPackageUid;

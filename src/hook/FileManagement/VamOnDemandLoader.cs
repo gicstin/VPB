@@ -575,6 +575,8 @@ namespace VPB
             new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         private static readonly object s_FailedLock = new object();
         private const long FailedRetryCooldownMs = 30000;
+        private static readonly LatestUidMissCache s_LatestUidMisses =
+            new LatestUidMissCache(1024, FailedRetryCooldownMs * TimeSpan.TicksPerMillisecond);
         private static readonly HashSet<string> s_StartupDeferredScriptUidsLogged =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static readonly object s_StartupDeferredLock = new object();
@@ -724,6 +726,7 @@ namespace VPB
 
         public static void ClearCache()
         {
+            s_LatestUidMisses.Clear();
             lock (s_RegisteredLock)
                 s_RegisteredOnDemand.Clear();
             lock (s_ForcedTargetsLock)
@@ -789,6 +792,7 @@ namespace VPB
 
         public static void NotifyNativeCatalogRefreshed()
         {
+            s_LatestUidMisses.Clear();
             LocalDiskEntryCache.Invalidate();
             bool skipMorphs = VpbCatalogRefreshGuard.SkipPackageMorphRefresh;
             lock (s_CatalogStaleLock)
@@ -2266,6 +2270,12 @@ namespace VPB
                 || (!VamScanFilter.HasVamRefreshedAtLeastOnce && !SafeIsStartupReadyLogged()))
                 return null;
 
+            long inventoryStamp = FileManager.lastPackageRefreshTime.Ticks;
+            int missGeneration;
+            if (s_LatestUidMisses.Contains(group, inventoryStamp, DateTime.UtcNow.Ticks, out missGeneration))
+                return null;
+
+            bool completed = true;
             bestVersion = -1;
             bestUid = null;
             foreach (string root in new[] { "AddonPackages", "AllPackages" })
@@ -2288,9 +2298,85 @@ namespace VPB
                         }
                     }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    completed = false;
+                    VPBLogger.Files.LogWarning("[VPB OnDemand] Latest package scan failed root=" + root + ": " + ex.Message, false);
+                }
             }
+            if (bestUid == null && completed && !ShouldDeferHeavyOnDemandProbe()
+                && FileManager.lastPackageRefreshTime.Ticks == inventoryStamp)
+                s_LatestUidMisses.Remember(group, inventoryStamp, missGeneration, DateTime.UtcNow.Ticks);
             return bestUid;
+        }
+
+        internal sealed class LatestUidMissCache
+        {
+            readonly object _sync = new object();
+            readonly Dictionary<string, long> _misses = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            readonly int _capacity;
+            readonly long _ttlTicks;
+            long _inventoryStamp = long.MinValue;
+            int _generation;
+
+            internal LatestUidMissCache(int capacity, long ttlTicks)
+            {
+                _capacity = Math.Max(1, capacity);
+                _ttlTicks = Math.Max(0L, ttlTicks);
+            }
+
+            internal bool Contains(string group, long inventoryStamp, long nowTicks, out int generation)
+            {
+                lock (_sync)
+                {
+                    if (_inventoryStamp != inventoryStamp)
+                    {
+                        _misses.Clear();
+                        _inventoryStamp = inventoryStamp;
+                        unchecked { _generation++; }
+                    }
+                    generation = _generation;
+                    long recorded;
+                    if (!_misses.TryGetValue(group, out recorded)) return false;
+                    long elapsed = nowTicks - recorded;
+                    if (elapsed >= 0 && elapsed < _ttlTicks) return true;
+                    _misses.Remove(group);
+                    return false;
+                }
+            }
+
+            internal void Remember(string group, long inventoryStamp, int generation, long nowTicks)
+            {
+                if (string.IsNullOrEmpty(group) || group.Length > 512) return;
+                lock (_sync)
+                {
+                    if (_inventoryStamp != inventoryStamp || _generation != generation) return;
+                    if (_misses.Count >= _capacity && !_misses.ContainsKey(group))
+                    {
+                        string oldest = null;
+                        long oldestTicks = long.MaxValue;
+                        foreach (KeyValuePair<string, long> entry in _misses)
+                        {
+                            if (oldest == null || entry.Value < oldestTicks)
+                            {
+                                oldest = entry.Key;
+                                oldestTicks = entry.Value;
+                            }
+                        }
+                        if (oldest != null) _misses.Remove(oldest);
+                    }
+                    _misses[group] = nowTicks;
+                }
+            }
+
+            internal void Clear()
+            {
+                lock (_sync)
+                {
+                    _misses.Clear();
+                    unchecked { _generation++; }
+                }
+            }
         }
 
         private static string TryFindVarPathForUid(string uid)

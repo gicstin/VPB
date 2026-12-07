@@ -564,6 +564,7 @@ namespace VPB
             if (m_QmAssignFloatCollapsed)
                 QuickMenuToggleAssignFloatCollapsed();
 
+            bool firstPlacement = !m_QmAssignFloatPlaced && !m_QmAssignFloatSavedPosCenter.HasValue;
             if (m_QmAssignFloatSavedPosCenter.HasValue)
             {
                 m_QuickMenuAssignPopupRT.anchoredPosition = FloatPanelCoords.CenterToTopLeft(
@@ -574,11 +575,16 @@ namespace VPB
             {
                 m_QuickMenuAssignPopupRT.anchoredPosition = fallbackTopLeft;
                 m_QmAssignFloatPlaced = true;
-                QuickMenuCaptureAssignFloatGeometryToMemory();
-                QuickMenuPersistAssignFloatGeometry();
             }
 
             if (!m_QuickMenuAssignPopupRoot.activeSelf) m_QuickMenuAssignPopupRoot.SetActive(true);
+            Vector2 beforeClamp = m_QuickMenuAssignPopupRT.anchoredPosition;
+            if (!QuickMenuIsVrActive()) QuickMenuClampDesktopPanelToScreen(m_QuickMenuAssignPopupRT);
+            if (firstPlacement || beforeClamp != m_QuickMenuAssignPopupRT.anchoredPosition)
+            {
+                QuickMenuCaptureAssignFloatGeometryToMemory();
+                QuickMenuPersistAssignFloatGeometry();
+            }
             try { m_QuickMenuAssignPopupRoot.transform.SetAsLastSibling(); } catch { }
             float s = QmAssignFloatChromeScale;
             float chromeSz = GalleryUiDesignTokens.ButtonSizeRef * s;

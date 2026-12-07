@@ -458,6 +458,43 @@ namespace VPB
 				}
 			}
 
+            internal bool TryReadGalleryThumbnail(GalleryThumbnailCache cache)
+            {
+                if (!isThumbnail || skipCache || thumbnailUnityDecodeOnly || cache == null
+                    || (onDemandCacheBuild && onDemandDecodeFromSource)) return false;
+
+                long lastWriteTime = 0;
+                if (!cache.IsPackagePath(imgPath))
+                {
+                    lastWriteTime = GetLooseThumbnailLastWriteTime(imgPath);
+                    if (lastWriteTime == 0)
+                    {
+                        bool found;
+                        try { found = FileManager.FileExists(imgPath); }
+                        catch { found = false; }
+                        if (!found) return false;
+                    }
+                }
+
+                byte[] data;
+                int cachedWidth;
+                int cachedHeight;
+                TextureFormat cachedFormat;
+                if (!cache.TryGetThumbnail(imgPath, lastWriteTime, out data, out cachedWidth, out cachedHeight, out cachedFormat, turboJpegScaleDenom))
+                    return false;
+
+                raw = data;
+                width = cachedWidth;
+                height = cachedHeight;
+                textureFormat = cachedFormat;
+                preprocessed = true;
+                needsDecoding = false;
+                loadedFromGalleryCache = true;
+                loadedFromCache = true;
+                loadedFromDownscaledCache = false;
+                return true;
+            }
+
 			public void Process()
 			{
 				if (processed || cancel)
@@ -561,43 +598,7 @@ namespace VPB
 						else
 						{
 							if (isThumbnail && !skipCache && !thumbnailUnityDecodeOnly)
-							{
-	                            long lastWriteTime = 0;
-	                            bool foundTime = false;
-	                            
-	                            if (GalleryThumbnailCache.Instance.IsPackagePath(imgPath))
-	                            {
-	                                lastWriteTime = 0;
-	                                foundTime = true;
-	                            }
-	                            else
-	                            {
-	                                lastWriteTime = GetLooseThumbnailLastWriteTime(imgPath);
-	                                foundTime = lastWriteTime != 0;
-	                                if (!foundTime)
-	                                {
-	                                    try { foundTime = FileManager.FileExists(imgPath); } catch { foundTime = false; }
-	                                }
-	                            }
-
-								if (foundTime)
-								{
-									int w, h;
-									TextureFormat fmt;
-									byte[] data;
-									if (GalleryThumbnailCache.Instance.TryGetThumbnail(imgPath, lastWriteTime, out data, out w, out h, out fmt, turboJpegScaleDenom))
-									{
-										raw = data;
-										width = w;
-										height = h;
-										textureFormat = fmt;
-										preprocessed = true;
-										loadedFromGalleryCache = true;
-										loadedFromCache = true;
-										loadedFromDownscaledCache = false;
-									}
-								}
-							}
+								TryReadGalleryThumbnail(GalleryThumbnailCache.Instance);
 
 							if (!loadedFromGalleryCache && !preprocessed && !onDemandCacheBuild && ImageLoadingMgr.singleton != null)
 							{
@@ -837,12 +838,18 @@ namespace VPB
 				needsDecoding = false;
 			}
 
-			private void TrySaveGalleryThumbnail(ref bool savedToGalleryCache)
+			private void TrySaveGalleryThumbnail(ref bool suppressNativeCacheWrite)
 			{
-				if (!isThumbnail || GalleryThumbnailCache.Instance == null || Regex.IsMatch(imgPath, "^http") || loadedFromGalleryCache || tex == null)
+				if (!isThumbnail || Regex.IsMatch(imgPath, "^http") || loadedFromGalleryCache || tex == null)
 				{
 					return;
 				}
+				TrySaveGalleryThumbnail(GalleryThumbnailCache.Instance, ref suppressNativeCacheWrite);
+			}
+
+			internal void TrySaveGalleryThumbnail(GalleryThumbnailCache cache, ref bool suppressNativeCacheWrite)
+			{
+				if (!isThumbnail || cache == null || Regex.IsMatch(imgPath, "^http") || loadedFromGalleryCache || tex == null || cancel) return;
 
 				try
 				{
@@ -850,7 +857,7 @@ namespace VPB
 
 					long lastWriteTime = 0;
 					bool foundTime = false;
-					if (GalleryThumbnailCache.Instance.IsPackagePath(imgPath))
+					if (cache.IsPackagePath(imgPath))
 					{
 						lastWriteTime = 0;
 						foundTime = true;
@@ -863,10 +870,12 @@ namespace VPB
 
 					if (!foundTime || tex.width > 512 || tex.height > 512) return;
 
+					suppressNativeCacheWrite = true;
+					if (cache.SavingPaused || tex.width != tex.height) return;
+
 					byte[] rawTextureData2 = tex.GetRawTextureData();
-					GalleryThumbnailCache.Instance.SaveThumbnail(imgPath, rawTextureData2, rawTextureData2.Length, tex.width, tex.height, tex.format, lastWriteTime, turboJpegScaleDenom);
-					savedToGalleryCache = true;
-					loadedFromGalleryCache = true;
+					if (cache.TrySaveThumbnail(imgPath, rawTextureData2, rawTextureData2.Length, tex.width, tex.height, tex.format, lastWriteTime, turboJpegScaleDenom))
+						loadedFromGalleryCache = true;
 				}
 				catch (Exception ex)
 				{
@@ -1049,9 +1058,9 @@ namespace VPB
 					bool skipDiskWhileScroll = isThumbnail && IsGalleryScrollHot;
 					if (!skipDiskWhileScroll)
 					{
-						bool savedToGalleryCache = loadedFromCache || loadedFromGalleryCache;
-						TrySaveGalleryThumbnail(ref savedToGalleryCache);
-						TryWriteVaMDiskCache(savedToGalleryCache);
+						bool suppressNativeCacheWrite = loadedFromCache || loadedFromGalleryCache;
+						TrySaveGalleryThumbnail(ref suppressNativeCacheWrite);
+						TryWriteVaMDiskCache(suppressNativeCacheWrite);
 					}
 				}
 
@@ -1586,7 +1595,11 @@ namespace VPB
                 try
                 {
                     if (qi.cancel || qi.processed) continue;
-                    RunVarThumbIoRead(qi);
+                    GalleryThumbnailCache cache = null;
+                    if (!qi.skipCache && !qi.thumbnailUnityDecodeOnly
+                        && !VaMCompatibleImageDecode.ShouldUseVaMDecode(qi.isThumbnail, qi.onDemandDecodeFromSource, qi.imgPath))
+                        cache = GalleryThumbnailCache.Instance;
+                    RunVarThumbIoRead(qi, cache);
                 }
                 catch (Exception ex)
                 {
@@ -1599,28 +1612,23 @@ namespace VPB
                 }
                 finally
                 {
-                    QueuedImage q = qi;
-                    try
+                    if (qi != null)
                     {
-                        if (q != null) q.thumbVarIoPending = false;
+                        qi.processed = true;
+                        qi.thumbVarIoPending = false;
                     }
-                    catch { }
-
-                    try
-                    {
-                        if (singleton != null && q != null) singleton.StartThumbnailDecodeThread(q);
-                    }
-                    catch { }
                 }
             }
         }
 
-        private static void RunVarThumbIoRead(QueuedImage qi)
+        internal static void RunVarThumbIoRead(QueuedImage qi, GalleryThumbnailCache cache)
         {
             if (qi == null || string.IsNullOrEmpty(qi.imgPath)) return;
             if (!qi.isThumbnail) return;
             if (!IsVarPackageVfsPath(qi.imgPath)) return;
             if (qi.cancel) return;
+            if (!VaMCompatibleImageDecode.ShouldUseVaMDecode(qi.isThumbnail, qi.onDemandDecodeFromSource, qi.imgPath)
+                && qi.TryReadGalleryThumbnail(cache)) return;
 
 			try { qi.debugStage = 11; qi.debugStageAux = 0; qi.debugStageRealtime = Time.realtimeSinceStartup; } catch { }
 
@@ -2351,7 +2359,7 @@ namespace VPB
 		protected void PostProcessImageQueue()
 		{
             System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
-            long maxTicks = PostProcessBudgetMs * 10000L;
+            long maxTicks = PostProcessBudgetMs * Stopwatch.Frequency / 1000L;
 
             for (int i = dispatchedImages.Count - 1; i >= 0; i--)
             {
@@ -2752,7 +2760,6 @@ namespace VPB
             }
             else
             {
-                // Thumbnails: - VAR pkg:/ paths enqueue IO read on dedicated thread, then decode on per-thumb thread.
                 try
                 {
                     try { head.debugStage = 1; head.debugStageAux = 0; head.debugStageRealtime = Time.realtimeSinceStartup; } catch { }

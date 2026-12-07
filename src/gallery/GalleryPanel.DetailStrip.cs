@@ -249,6 +249,8 @@ namespace VPB
         private bool _detailStripScrubActive;
         private int _detailStripScrubPendingSteps;
         private int _detailStripScrubIndex = -1;
+        private DetailStripNavigationCache _detailStripNavigationCache;
+        private DetailStripTagFingerprintCache _detailStripTagFingerprintCache;
         private float _detailStripScrubLastInputTime;
         private bool _detailStripScrubHeightLocked;
         private float _detailStripScrubLockedHeight = -1f;
@@ -1210,6 +1212,8 @@ namespace VPB
             _detailStripCacheKey = "";
             _detailStripThumbFile = null;
             _detailStripBoundFile = null;
+            _detailStripNavigationCache = null;
+            _detailStripTagFingerprintCache = null;
             _detailStripBoundCreator = "";
             _detailStripMetaAvailWidth = -1f;
             _detailStripMeasuredHeight = -1f;
@@ -2310,25 +2314,13 @@ namespace VPB
         /// <summary>Enable/disable ◀▶ at list ends. No alloc.</summary>
         private void DetailStripSyncThumbNavChrome()
         {
-            int count = currentFilteredFiles != null ? currentFilteredFiles.Count : 0;
-            int idx = _detailStripScrubIndex;
+            List<FileEntry> files = DisplayedFiles;
+            int count = files != null ? files.Count : 0;
             bool historyBrowse = activeContentType == ContentType.History;
             string navKey = GetCurrentSelectionAnchorIdentityKey(historyBrowse);
-            bool cachedIndexMatchesSelection = idx >= 0
-                && idx < count
-                && !string.IsNullOrEmpty(navKey)
-                && currentFilteredFiles != null
-                && string.Equals(
-                    GetSelectionIdentityKey(currentFilteredFiles[idx], historyBrowse),
-                    navKey,
-                    StringComparison.OrdinalIgnoreCase);
-            if (!cachedIndexMatchesSelection)
-            {
-                if (string.IsNullOrEmpty(navKey) && selectedFiles != null && selectedFiles.Count > 0)
-                    navKey = GetSelectionIdentityKey(selectedFiles[0], historyBrowse);
-                if (!string.IsNullOrEmpty(navKey) && currentFilteredFiles != null)
-                    idx = FindIndexBySelectionIdentity(currentFilteredFiles, navKey, historyBrowse);
-            }
+            if (_detailStripNavigationCache == null)
+                _detailStripNavigationCache = new DetailStripNavigationCache(GetSelectionIdentityKey);
+            int idx = _detailStripNavigationCache.Find(files, navKey, historyBrowse, _detailStripScrubIndex);
 
             bool canPrev = count > 1 && idx > 0;
             bool canNext = count > 1 && idx >= 0 && idx < count - 1;
@@ -2340,6 +2332,61 @@ namespace VPB
 
             DetailStripSetThumbNavEnabled(_detailStripThumbPrevBtn, _detailStripThumbPrevBtnImage, canPrev);
             DetailStripSetThumbNavEnabled(_detailStripThumbNextBtn, _detailStripThumbNextBtnImage, canNext);
+        }
+
+        internal sealed class DetailStripNavigationCache
+        {
+            private readonly Func<FileEntry, bool, string> identity;
+            private List<FileEntry> source;
+            private List<FileEntry>.Enumerator version;
+            private string selection;
+            private bool history;
+            private int preference;
+            private int index;
+
+            internal DetailStripNavigationCache(Func<FileEntry, bool, string> identity)
+            {
+                this.identity = identity;
+            }
+
+            internal int Find(List<FileEntry> files, string key, bool historyBrowse, int preferredIndex)
+            {
+                if (files == null || string.IsNullOrEmpty(key))
+                {
+                    source = null;
+                    version = default(List<FileEntry>.Enumerator);
+                    selection = null;
+                    return preferredIndex;
+                }
+                if (ReferenceEquals(files, source)
+                    && history == historyBrowse
+                    && preference == preferredIndex
+                    && string.Equals(selection, key, StringComparison.OrdinalIgnoreCase))
+                {
+                    var probe = version;
+                    bool unchanged;
+                    try { probe.MoveNext(); unchanged = true; }
+                    catch (InvalidOperationException) { unchanged = false; }
+                    if (unchanged && (index < 0 || (index < files.Count && files[index] != null
+                        && string.Equals(identity(files[index], historyBrowse), key, StringComparison.OrdinalIgnoreCase))))
+                        return index;
+                }
+
+                source = files;
+                version = files.GetEnumerator();
+                selection = key;
+                history = historyBrowse;
+                preference = preferredIndex;
+                index = -1;
+                if (preferredIndex >= 0 && preferredIndex < files.Count
+                    && files[preferredIndex] != null
+                    && string.Equals(identity(files[preferredIndex], historyBrowse), key, StringComparison.OrdinalIgnoreCase))
+                    return index = preferredIndex;
+                for (int i = 0; i < files.Count; i++)
+                    if (files[i] != null && string.Equals(identity(files[i], historyBrowse), key, StringComparison.OrdinalIgnoreCase))
+                        return index = i;
+                return -1;
+            }
         }
 
         private static void DetailStripSetThumbNavEnabled(Button btn, Image img, bool enabled)
@@ -2368,8 +2415,8 @@ namespace VPB
             if (_detailStripThumbScrubIndexGO == null) return;
 
             bool want = (_detailStripScrubActive || _detailStripScrubHeightLocked)
-                && currentFilteredFiles != null
-                && currentFilteredFiles.Count > 0
+                && DisplayedFiles != null
+                && DisplayedFiles.Count > 0
                 && DetailStripIsExpanded();
 
             if (!want)
@@ -2384,7 +2431,7 @@ namespace VPB
                 return;
             }
 
-            int count = currentFilteredFiles.Count;
+            int count = DisplayedFiles.Count;
             int idx = _detailStripScrubIndex;
             if (idx < 0 || idx >= count) idx = 0;
             int display = idx + 1;
@@ -3827,6 +3874,8 @@ namespace VPB
             _detailStripSideContentKey = "";
             _detailStripThumbFile = null;
             _detailStripBoundFile = null;
+            _detailStripNavigationCache = null;
+            _detailStripTagFingerprintCache = null;
             _detailStripBoundCreator = "";
             _detailStripMeasuredHeight = -1f;
             DetailStripInvalidateAutoHeightLock();
@@ -5899,7 +5948,7 @@ namespace VPB
         private void DetailStripThumbScrubBy(int step)
         {
             if (step == 0) return;
-            if (currentFilteredFiles == null || currentFilteredFiles.Count == 0) return;
+            if (DisplayedFiles == null || DisplayedFiles.Count == 0) return;
             DetailStripBeginScrubHeightLock();
             _detailStripScrubPendingSteps += step;
             _detailStripScrubLastInputTime = Time.unscaledTime;
@@ -5940,17 +5989,17 @@ namespace VPB
         private void DetailStripNudgeSelectionFast(int step)
         {
             if (step == 0) return;
-            if (currentFilteredFiles == null || currentFilteredFiles.Count == 0) return;
+            if (DisplayedFiles == null || DisplayedFiles.Count == 0) return;
 
             bool historyBrowse = activeContentType == ContentType.History;
-            int count = currentFilteredFiles.Count;
+            int count = DisplayedFiles.Count;
             int currentIndex = _detailStripScrubIndex;
             string navKey = GetCurrentSelectionAnchorIdentityKey(historyBrowse);
             bool cachedIndexMatchesSelection = currentIndex >= 0
                 && currentIndex < count
                 && !string.IsNullOrEmpty(navKey)
                 && string.Equals(
-                    GetSelectionIdentityKey(currentFilteredFiles[currentIndex], historyBrowse),
+                    GetSelectionIdentityKey(DisplayedFiles[currentIndex], historyBrowse),
                     navKey,
                     StringComparison.OrdinalIgnoreCase);
             if (!cachedIndexMatchesSelection)
@@ -5958,7 +6007,7 @@ namespace VPB
                 if (string.IsNullOrEmpty(navKey) && selectedFiles != null && selectedFiles.Count > 0)
                     navKey = GetSelectionIdentityKey(selectedFiles[0], historyBrowse);
                 if (!string.IsNullOrEmpty(navKey))
-                    currentIndex = FindIndexBySelectionIdentity(currentFilteredFiles, navKey, historyBrowse);
+                    currentIndex = FindIndexBySelectionIdentity(DisplayedFiles, navKey, historyBrowse);
                 if (currentIndex < 0) currentIndex = 0;
             }
 
@@ -5971,7 +6020,7 @@ namespace VPB
                 return;
             }
 
-            FileEntry newFile = currentFilteredFiles[newIndex];
+            FileEntry newFile = DisplayedFiles[newIndex];
             if (newFile == null) return;
 
             selectedFiles.Clear();
@@ -9962,23 +10011,9 @@ namespace VPB
             {
                 if (!TryGetGalleryRowKeysForUserTags(file, out string pkgUid, out string internalPath))
                     return names;
-
                 string cat = currentCategoryTitle ?? "";
                 if (string.IsNullOrEmpty(cat) && titleText != null) cat = titleText.text ?? "";
-
-                bool allVar = !string.IsNullOrEmpty(cat) && VpbLocalDatabase.IsGalleryAllVarPseudoCategory(cat);
-                if (allVar
-                    && string.Equals(internalPath, "meta.json", StringComparison.OrdinalIgnoreCase)
-                    && !string.IsNullOrEmpty(pkgUid))
-                {
-                    if (!VpbLocalDatabase.TryGetGalleryUserTagsForRow(cat, pkgUid, internalPath, names)
-                        || names.Count == 0)
-                        VpbLocalDatabase.TryGetGalleryUserTagsForPackageAnyPath(pkgUid, names);
-                }
-                else if (!string.IsNullOrEmpty(cat))
-                    VpbLocalDatabase.TryGetGalleryUserTagsForRow(cat, pkgUid, internalPath, names);
-                else
-                    VpbLocalDatabase.TryGetGalleryUserTagsForPackageAnyPath(pkgUid, names);
+                DetailStripTagFingerprintCache.TryCollect(cat, pkgUid, internalPath, names);
             }
             catch { }
             return names;
@@ -9986,11 +10021,76 @@ namespace VPB
 
         private string DetailStripUserTagsFingerprint(FileEntry file)
         {
-            HashSet<string> tags = DetailStripCollectUserTags(file);
-            if (tags == null || tags.Count == 0) return "-";
-            var list = new List<string>(tags);
-            list.Sort(StringComparer.OrdinalIgnoreCase);
-            return string.Join(",", list.ToArray());
+            if (file == null) return "-";
+            try
+            {
+                if (!TryGetGalleryRowKeysForUserTags(file, out string pkgUid, out string internalPath)) return "-";
+                string cat = currentCategoryTitle ?? "";
+                if (string.IsNullOrEmpty(cat) && titleText != null) cat = titleText.text ?? "";
+                if (_detailStripTagFingerprintCache == null)
+                    _detailStripTagFingerprintCache = new DetailStripTagFingerprintCache();
+                return _detailStripTagFingerprintCache.Get(cat, pkgUid, internalPath);
+            }
+            catch { return "-"; }
+        }
+
+        internal sealed class DetailStripTagFingerprintCache
+        {
+            private readonly HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            private readonly List<string> sorted = new List<string>();
+            private string databaseDirectory;
+            private string categoryKey;
+            private string packageKey;
+            private string pathKey;
+            private long revision;
+            private bool cached;
+            private string fingerprint;
+
+            internal string Get(string category, string pkgUid, string internalPath)
+            {
+                string directory = GlobalInfo.PluginInfoDirectory;
+                long currentRevision = VpbLocalDatabase.GalleryUserTagRevision;
+                if (cached && revision == currentRevision
+                    && string.Equals(databaseDirectory, directory, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(categoryKey, category, StringComparison.Ordinal)
+                    && string.Equals(packageKey, pkgUid, StringComparison.Ordinal)
+                    && string.Equals(pathKey, internalPath, StringComparison.Ordinal))
+                    return fingerprint;
+
+                cached = false;
+                names.Clear();
+                bool complete = TryCollect(category, pkgUid, internalPath, names);
+                sorted.Clear();
+                sorted.AddRange(names);
+                sorted.Sort(StringComparer.OrdinalIgnoreCase);
+                fingerprint = sorted.Count == 0 ? "-" : string.Join(",", sorted.ToArray());
+                if (complete && currentRevision == VpbLocalDatabase.GalleryUserTagRevision)
+                {
+                    databaseDirectory = directory;
+                    categoryKey = category;
+                    packageKey = pkgUid;
+                    pathKey = internalPath;
+                    revision = currentRevision;
+                    cached = true;
+                }
+                return fingerprint;
+            }
+
+            internal static bool TryCollect(string category, string pkgUid, string internalPath, HashSet<string> names)
+            {
+                if (VpbLocalDatabase.IsGalleryAllVarPseudoCategory(category)
+                    && string.Equals(internalPath, "meta.json", StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrEmpty(pkgUid))
+                {
+                    bool rowRead = VpbLocalDatabase.TryGetGalleryUserTagsForRow(category, pkgUid, internalPath, names);
+                    if (rowRead && names.Count > 0) return true;
+                    bool packageRead = VpbLocalDatabase.TryGetGalleryUserTagsForPackageAnyPath(pkgUid, names);
+                    return rowRead && packageRead;
+                }
+                if (!string.IsNullOrEmpty(category))
+                    return VpbLocalDatabase.TryGetGalleryUserTagsForRow(category, pkgUid, internalPath, names);
+                return VpbLocalDatabase.TryGetGalleryUserTagsForPackageAnyPath(pkgUid, names);
+            }
         }
 
         private static string DetailStripFormatTagNames(HashSet<string> names)

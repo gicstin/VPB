@@ -82,6 +82,7 @@ namespace VPB
                     }
                 }
                 conn.ExecUtf8("COMMIT;");
+                if (repaired > 0) VpbLocalDatabase.InvalidateGalleryUserTags();
                 return repaired;
             }
             catch

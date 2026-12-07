@@ -720,7 +720,7 @@ namespace VPB
                 }
 
                 int idx = FindIndexBySelectionIdentity(
-                    currentFilteredFiles,
+                    DisplayedFiles,
                     GetSelectionIdentityKey(sel, historyBrowse),
                     historyBrowse);
                 if (idx >= 0 && (firstRemovedIdx < 0 || idx < firstRemovedIdx))
@@ -740,7 +740,7 @@ namespace VPB
 
             int pivot = anchorRemovedIdx >= 0 ? anchorRemovedIdx : firstRemovedIdx;
             FileEntry next = FindNearestSurvivorBeforeTboxDelete(
-                currentFilteredFiles, pivot, pkgUids, scenePaths, presetPaths);
+                DisplayedFiles, pivot, pkgUids, scenePaths, presetPaths);
             if (next == null) return;
 
             try { DetailStripUnlockAfterExternalSelectionChange(); } catch { }
@@ -1209,7 +1209,7 @@ namespace VPB
 
                     if (recyclingGrid != null && currentFilteredFiles.Count != before)
                     {
-                        recyclingGrid.SetItemCount(currentFilteredFiles.Count);
+                        recyclingGrid.SetItemCount(DisplayedFiles.Count);
                         recyclingGrid.Refresh();
                     }
                     try { UpdatePaginationText(); }

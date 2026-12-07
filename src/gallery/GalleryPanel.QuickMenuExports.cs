@@ -94,8 +94,8 @@ namespace VPB
             FileEntry sceneFile = preselected;
             if (sceneFile == null)
             {
-                var pool = (currentFilteredFiles != null && currentFilteredFiles.Count > 0)
-                    ? currentFilteredFiles : lastFilteredFiles;
+                var pool = (DisplayedFiles != null && DisplayedFiles.Count > 0)
+                    ? DisplayedFiles : lastFilteredFiles;
 
                 if (pool == null || pool.Count == 0)
                 {

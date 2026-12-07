@@ -553,6 +553,7 @@ namespace VPB
                 "CREATE TABLE IF NOT EXISTS cat_filter_state (panel_id TEXT NOT NULL, cat_key TEXT NOT NULL, state_json TEXT NOT NULL, PRIMARY KEY(panel_id, cat_key));" +
                 "CREATE INDEX IF NOT EXISTS idx_cm_cat ON cat_mem(category);" +
                 "CREATE INDEX IF NOT EXISTS idx_cm_pkg ON cat_mem(pkg_uid);" +
+                "CREATE INDEX IF NOT EXISTS idx_pkg_uid_nocase ON pkg(uid COLLATE NOCASE);" +
                 "CREATE INDEX IF NOT EXISTS idx_pd_src ON pkg_dep(src_uid);" +
                 "CREATE INDEX IF NOT EXISTS idx_pd_dep ON pkg_dep(dep_uid);" +
                 "CREATE INDEX IF NOT EXISTS idx_pd_dep_nocase ON pkg_dep(dep_uid COLLATE NOCASE);" +
@@ -8888,7 +8889,7 @@ namespace VPB
                 int bestVersion = -1;
                 string bestUid = null;
                 using (var conn = new VpbSqlite3.Connection(DbPath))
-                using (var st = conn.Prepare("SELECT uid FROM pkg WHERE uid LIKE ? ESCAPE '\\'"))
+                using (var st = conn.Prepare("SELECT uid FROM pkg WHERE uid LIKE ? ESCAPE '\\' ORDER BY uid COLLATE BINARY"))
                 {
                     st.BindText(1, EscapeLike(packageGroup) + ".%");
                     for (;;)

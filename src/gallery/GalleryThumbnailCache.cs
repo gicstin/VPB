@@ -62,16 +62,19 @@ namespace VPB
             public uint DataCRC32;
         }
 
-        public GalleryThumbnailCache()
+        public GalleryThumbnailCache() : this(Path.Combine(Path.Combine(Directory.GetCurrentDirectory(), "Cache"), "VPB"))
         {
-            string cacheDir = Path.Combine(Path.Combine(Directory.GetCurrentDirectory(), "Cache"), "VPB");
+            CleanCache();
+        }
+
+        internal GalleryThumbnailCache(string cacheDir)
+        {
             if (!Directory.Exists(cacheDir))
             {
                 Directory.CreateDirectory(cacheDir);
             }
             cacheFilePath = Path.Combine(cacheDir, "gallery_thumbnails.bin");
             Initialize();
-            CleanCache();
         }
 
         private uint CalculateCRC32(byte[] data, int offset, int length)
@@ -653,17 +656,22 @@ namespace VPB
 
         public void SaveThumbnail(string path, byte[] data, int dataLength, int width, int height, TextureFormat format, long lastWriteTime, int turboJpegScaleDenom = 1)
         {
+            TrySaveThumbnail(path, data, dataLength, width, height, format, lastWriteTime, turboJpegScaleDenom);
+        }
+
+        internal bool TrySaveThumbnail(string path, byte[] data, int dataLength, int width, int height, TextureFormat format, long lastWriteTime, int turboJpegScaleDenom = 1)
+        {
             // Checked before locking so background threads pay nothing while gallery is busy.
-            if (SavingPaused) return;
+            if (SavingPaused) return false;
 
             if (IsPackagePath(path)) lastWriteTime = 0;
-            if (width <= 0 || height <= 0) return;
+            if (width <= 0 || height <= 0 || width != height || data == null || dataLength <= 0 || dataLength > data.Length) return false;
 
             int expected = GetExpectedRawDataSize(width, height, (int)format);
             if (expected > 0 && dataLength < expected)
             {
                 Debug.LogWarning($"GalleryThumbnailCache: Refusing to save thumbnail with insufficient data. {path} {width}x{height} {format} Expected {expected}, got {dataLength}");
-                return;
+                return false;
             }
 
             string key = GetThumbnailCacheKey(path, turboJpegScaleDenom);
@@ -677,8 +685,7 @@ namespace VPB
                 long dataOffset = 0;
                 try
                 {
-                    if (fileStream == null) return;
-                    if (savingDisabled) return;
+                    if (fileStream == null || savingDisabled || SavingPaused) return false;
                     lock (fileIoLock)
                     {
                         if (cacheFormatVersion == 0)
@@ -723,6 +730,7 @@ namespace VPB
                     };
 
                     index[key] = entry;
+                    return true;
                 }
                 catch (Exception ex)
                 {
@@ -747,6 +755,7 @@ namespace VPB
             {
                 cacheLock.ExitWriteLock();
             }
+            return false;
         }
 
         private const int ThumbOutputSize = 256;
@@ -810,6 +819,7 @@ namespace VPB
             if (bytes != null)
             {
                 int td = turboJpegScaleDenom <= 1 ? 1 : TurboJpegNative.NormalizeScaleDenom(turboJpegScaleDenom);
+                while (SavingPaused) yield return null;
                 SaveThumbnail(path, bytes, bytes.Length, size, size, format, lastWriteTime, td);
             }
         }
