@@ -1,10 +1,18 @@
 {
   "IndexVersion": 1,
-  "UpdatedUtc": "2026-12-06T10:12:06Z",
+  "UpdatedUtc": "2026-12-07T23:47:42Z",
   "MinRollbackVersion": "0.32.406",
   "ExcludedBelowMin": 0,
   "Keep": 60,
   "Releases": [
+    {
+      "Version": "0.32.908",
+      "Tag": "build-0.32.908-2b77aa2",
+      "Commit": "2b77aa2f113fbf43e74c4aa75ce62cecfa18fd44",
+      "DateUtc": "2026-12-07T23:47:12Z",
+      "Notes": "feat(vpb): improve gallery browsing, plugin handling and load performance",
+      "Schema": 14
+    },
     {
       "Version": "0.32.905",
       "Tag": "build-0.32.905-470fb73",
