@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using MeshVR;
 using UnityEngine;
+using VPB.src.util;
 
 namespace VPB
 {
@@ -71,6 +72,10 @@ namespace VPB
         static readonly Dictionary<string, Coroutine> s_HairApplyByAtomUid =
             new Dictionary<string, Coroutine>(StringComparer.Ordinal);
         static bool s_Initialized;
+        static long s_VerifiedWrites;
+        static long s_ChangedValues;
+        static long s_ApplyFailures;
+        static string s_WriteTarget;
         static bool s_GiveMeFpsWarned;
         static bool s_RecaptureSnapshotBeforeApply;
         /// <summary>Block applies while scene loads (native values must load first).</summary>
@@ -670,24 +675,32 @@ namespace VPB
         {
             if (!Enabled || s_SuppressApply) return;
             AppliedValues v = GetValuesForStep(StepIndex);
+            long writes = s_VerifiedWrites, changed = s_ChangedValues, failures = s_ApplyFailures;
             try
             {
                 ApplyGlobalForStep(StepIndex);
                 var cfg = VPBConfig.Instance;
                 bool applyHair = cfg == null || cfg.PerfApplyHair;
                 bool applyMirrors = cfg == null || cfg.PerfApplyMirrors;
+                s_WriteTarget = "scene atoms";
                 foreach (Atom atom in SuperController.singleton.GetAtoms())
                 {
                     if (atom == null) continue;
                     if (atom.type == "Person" && applyHair)
-                        ApplyPersonHair(atom, v);
+                        ApplyPersonHair(atom, v, false);
                     if (applyMirrors)
-                        SetMirrorTextureSize(atom, v.MirrorTexSize);
+                        SetMirrorTextureSize(atom, v.MirrorTexSize, false);
                 }
             }
             catch (Exception ex)
             {
-                LogUtil.LogWarning("[VPB.Perf] apply: " + ex.Message);
+                s_ApplyFailures++;
+                VPBLogger.Perf.LogError("[VPB.Perf] Quality apply failed; target=" + s_WriteTarget + " | " + ex, showInGame: true);
+            }
+            finally
+            {
+                LogQualityOutcome("apply step=" + StepIndex + " requestedHair=" + v.CurveDensity + "x" + v.HairMultiplier
+                    + " requestedMirror=" + v.MirrorTexSize, writes, changed, failures, true);
             }
         }
 
@@ -721,34 +734,99 @@ namespace VPB
             var cfg = VPBConfig.Instance;
             if (cfg == null || !AnyGlobalApplyTarget(cfg)) return;
             UserPreferences up = UserPreferences.singleton;
-            if (up == null) return;
+            if (up == null)
+            {
+                s_ApplyFailures++;
+                VPBLogger.Perf.LogWarning("[VPB.Perf] Requested global quality targets were not applied: UserPreferences is unavailable.", showInGame: true);
+                return;
+            }
 
             int i = VPBConfig.ClampPerfStepIndex(stepIndex);
             VaMQualityStep q = GetVaMQualityForStep(i);
-            if (cfg.PerfApplyRenderScale) up.renderScale = q.RenderScale;
-            if (cfg.PerfApplyMsaa) up.msaaLevel = q.MsaaLevel;
-            if (cfg.PerfApplyPixelLightCount) up.pixelLightCount = q.PixelLightCount;
-            if (cfg.PerfApplySmoothPasses) up.smoothPasses = q.SmoothPasses;
-            if (cfg.PerfApplyMirrorReflections) up.mirrorReflections = q.MirrorReflections;
-            if (cfg.PerfApplyRealtimeReflectionProbes) up.realtimeReflectionProbes = q.RealtimeReflectionProbes;
-            if (cfg.PerfApplySoftPhysics) up.softPhysics = q.SoftPhysics;
-            if (cfg.PerfApplyGlowEffects) up.glowEffects = q.GlowEffects;
+            if (cfg.PerfApplyRenderScale)
+            {
+                s_WriteTarget = "global.renderScale";
+                var previous = up.renderScale;
+                up.renderScale = q.RenderScale;
+                RecordQualityWrite(s_WriteTarget, previous, q.RenderScale, up.renderScale);
+            }
+            if (cfg.PerfApplyMsaa)
+            {
+                s_WriteTarget = "global.msaaLevel";
+                var previous = up.msaaLevel;
+                up.msaaLevel = q.MsaaLevel;
+                RecordQualityWrite(s_WriteTarget, previous, q.MsaaLevel, up.msaaLevel);
+            }
+            if (cfg.PerfApplyPixelLightCount)
+            {
+                s_WriteTarget = "global.pixelLightCount";
+                var previous = up.pixelLightCount;
+                up.pixelLightCount = q.PixelLightCount;
+                RecordQualityWrite(s_WriteTarget, previous, q.PixelLightCount, up.pixelLightCount);
+            }
+            if (cfg.PerfApplySmoothPasses)
+            {
+                s_WriteTarget = "global.smoothPasses";
+                var previous = up.smoothPasses;
+                up.smoothPasses = q.SmoothPasses;
+                RecordQualityWrite(s_WriteTarget, previous, q.SmoothPasses, up.smoothPasses);
+            }
+            if (cfg.PerfApplyMirrorReflections)
+            {
+                s_WriteTarget = "global.mirrorReflections";
+                var previous = up.mirrorReflections;
+                up.mirrorReflections = q.MirrorReflections;
+                RecordQualityWrite(s_WriteTarget, previous, q.MirrorReflections, up.mirrorReflections);
+            }
+            if (cfg.PerfApplyRealtimeReflectionProbes)
+            {
+                s_WriteTarget = "global.realtimeReflectionProbes";
+                var previous = up.realtimeReflectionProbes;
+                up.realtimeReflectionProbes = q.RealtimeReflectionProbes;
+                RecordQualityWrite(s_WriteTarget, previous, q.RealtimeReflectionProbes, up.realtimeReflectionProbes);
+            }
+            if (cfg.PerfApplySoftPhysics)
+            {
+                s_WriteTarget = "global.softPhysics";
+                var previous = up.softPhysics;
+                up.softPhysics = q.SoftPhysics;
+                RecordQualityWrite(s_WriteTarget, previous, q.SoftPhysics, up.softPhysics);
+            }
+            if (cfg.PerfApplyGlowEffects)
+            {
+                s_WriteTarget = "global.glowEffects";
+                var previous = up.glowEffects;
+                up.glowEffects = q.GlowEffects;
+                RecordQualityWrite(s_WriteTarget, previous, q.GlowEffects, up.glowEffects);
+            }
         }
 
-        static void ApplyPersonHair(Atom atom, AppliedValues v)
+        static void ApplyPersonHair(Atom atom, AppliedValues v, bool reportOutcome = true)
         {
             if (!Enabled || s_SuppressApply || s_AutoEnableAfterSceneLoad || atom == null || atom.type != "Person") return;
+            long writes = s_VerifiedWrites, changed = s_ChangedValues, failures = s_ApplyFailures;
             try
             {
                 foreach (DAZHairGroup hairGroup in atom.GetComponentsInChildren<DAZHairGroup>(true))
                 {
                     HairSimControl hairControl = hairGroup != null ? hairGroup.GetComponentInChildren<HairSimControl>(true) : null;
                     if (hairControl == null) continue;
-                    WriteFloatParam(hairControl, "curveDensity", v.CurveDensity);
-                    WriteFloatParam(hairControl, "hairMultiplier", v.HairMultiplier);
+                    string context = "atom=" + atom.uid + " hair=" + hairGroup.uid;
+                    WriteFloatParam(hairControl, "curveDensity", v.CurveDensity, context);
+                    WriteFloatParam(hairControl, "hairMultiplier", v.HairMultiplier, context);
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                s_ApplyFailures++;
+                VPBLogger.Perf.LogError("[VPB.Perf] Hair quality apply failed; atom=" + atom.uid + " | " + ex, showInGame: true);
+            }
+            finally
+            {
+                if (reportOutcome && (s_ChangedValues != changed || s_ApplyFailures != failures))
+                    LogQualityOutcome("hair apply atom=" + atom.uid + " requested=" + v.CurveDensity + "x" + v.HairMultiplier,
+                        writes, changed, failures, false);
+            }
         }
 
         static void ApplyMirrorTexture(Atom atom, string textureSize)
@@ -757,17 +835,37 @@ namespace VPB
             SetMirrorTextureSize(atom, textureSize);
         }
 
-        static void SetMirrorTextureSize(Atom atom, string textureSize)
+        static void SetMirrorTextureSize(Atom atom, string textureSize, bool reportOutcome = true)
         {
             if (atom == null || string.IsNullOrEmpty(textureSize)) return;
+            long writes = s_VerifiedWrites, changed = s_ChangedValues, failures = s_ApplyFailures;
             try
             {
                 JSONStorable mirror = atom.GetStorableByID("MirrorRender");
                 if (mirror == null) return;
                 var ts = mirror.GetStringChooserJSONParam("textureSize");
-                if (ts != null) ts.val = textureSize;
+                if (ts == null)
+                {
+                    s_ApplyFailures++;
+                    VPBLogger.Perf.LogWarning("[VPB.Perf] Mirror quality target missing; atom=" + atom.uid + " param=textureSize", showInGame: true);
+                    return;
+                }
+                string previous = ts.val;
+                ts.val = textureSize;
+                RecordQualityWrite("atom=" + atom.uid + " mirror.textureSize", previous, textureSize, ts.val);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                s_ApplyFailures++;
+                VPBLogger.Perf.LogError("[VPB.Perf] Mirror quality write failed; atom=" + atom.uid + " requested=" + textureSize
+                    + " | " + ex, showInGame: true);
+            }
+            finally
+            {
+                if (reportOutcome && (s_ChangedValues != changed || s_ApplyFailures != failures))
+                    LogQualityOutcome("mirror apply atom=" + atom.uid + " requested=" + textureSize,
+                        writes, changed, failures, false);
+            }
         }
 
         static void ResetSnapshot()
@@ -908,21 +1006,22 @@ namespace VPB
         static void RestoreSnapshot()
         {
             if (!s_Snapshot.Captured) return;
-            int restoredHair = 0;
+            long writes = s_VerifiedWrites, changed = s_ChangedValues, failures = s_ApplyFailures;
             try
             {
                 if (s_Snapshot.Global.Captured)
                     RestoreGlobalSnapshot();
                 foreach (VpbPersonPerfSnapshot ps in s_Snapshot.Persons)
-                    restoredHair += RestorePerson(ps);
-                LogUtil.Log("[VPB.Perf] restore hairWrites=" + restoredHair);
+                    RestorePerson(ps);
             }
             catch (Exception ex)
             {
-                LogUtil.LogWarning("[VPB.Perf] RestoreSnapshot: " + ex.Message);
+                s_ApplyFailures++;
+                VPBLogger.Perf.LogError("[VPB.Perf] Quality restore failed; target=" + s_WriteTarget + " | " + ex, showInGame: true);
             }
             finally
             {
+                LogQualityOutcome("restore", writes, changed, failures, true);
                 s_Snapshot.Captured = false;
                 s_Snapshot.Persons.Clear();
                 s_Snapshot.Global.Captured = false;
@@ -934,28 +1033,64 @@ namespace VPB
         {
             UserPreferences up = UserPreferences.singleton;
             var g = s_Snapshot.Global;
-            if (up == null || !g.Captured) return;
+            if (!g.Captured) return;
+            if (up == null)
+            {
+                s_ApplyFailures++;
+                VPBLogger.Perf.LogWarning("[VPB.Perf] Global quality baseline was not restored: UserPreferences is unavailable.", showInGame: true);
+                return;
+            }
             try
             {
+                s_WriteTarget = "global.renderScale";
+                var previousRenderScale = up.renderScale;
                 up.renderScale = g.RenderScale;
+                RecordQualityWrite(s_WriteTarget, previousRenderScale, g.RenderScale, up.renderScale);
+                s_WriteTarget = "global.msaaLevel";
+                var previousMsaaLevel = up.msaaLevel;
                 up.msaaLevel = g.MsaaLevel;
+                RecordQualityWrite(s_WriteTarget, previousMsaaLevel, g.MsaaLevel, up.msaaLevel);
+                s_WriteTarget = "global.pixelLightCount";
+                var previousPixelLightCount = up.pixelLightCount;
                 up.pixelLightCount = g.PixelLightCount;
+                RecordQualityWrite(s_WriteTarget, previousPixelLightCount, g.PixelLightCount, up.pixelLightCount);
+                s_WriteTarget = "global.shaderLOD";
+                var previousShaderLod = up.shaderLOD;
                 up.shaderLOD = (UserPreferences.ShaderLOD)g.ShaderLod;
+                RecordQualityWrite(s_WriteTarget, previousShaderLod, (UserPreferences.ShaderLOD)g.ShaderLod, up.shaderLOD);
+                s_WriteTarget = "global.smoothPasses";
+                var previousSmoothPasses = up.smoothPasses;
                 up.smoothPasses = g.SmoothPasses;
+                RecordQualityWrite(s_WriteTarget, previousSmoothPasses, g.SmoothPasses, up.smoothPasses);
+                s_WriteTarget = "global.mirrorReflections";
+                var previousMirrorReflections = up.mirrorReflections;
                 up.mirrorReflections = g.MirrorReflections;
+                RecordQualityWrite(s_WriteTarget, previousMirrorReflections, g.MirrorReflections, up.mirrorReflections);
+                s_WriteTarget = "global.realtimeReflectionProbes";
+                var previousRealtimeReflectionProbes = up.realtimeReflectionProbes;
                 up.realtimeReflectionProbes = g.RealtimeReflectionProbes;
+                RecordQualityWrite(s_WriteTarget, previousRealtimeReflectionProbes, g.RealtimeReflectionProbes, up.realtimeReflectionProbes);
+                s_WriteTarget = "global.softPhysics";
+                var previousSoftPhysics = up.softPhysics;
                 up.softPhysics = g.SoftPhysics;
+                RecordQualityWrite(s_WriteTarget, previousSoftPhysics, g.SoftPhysics, up.softPhysics);
+                s_WriteTarget = "global.glowEffects";
+                var previousGlowEffects = up.glowEffects;
                 up.glowEffects = (UserPreferences.GlowEffectsLevel)g.GlowEffects;
+                RecordQualityWrite(s_WriteTarget, previousGlowEffects, (UserPreferences.GlowEffectsLevel)g.GlowEffects, up.glowEffects);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                s_ApplyFailures++;
+                VPBLogger.Perf.LogError("[VPB.Perf] Global quality restore failed; target=" + s_WriteTarget + " | " + ex, showInGame: true);
+            }
         }
 
-        static int RestorePerson(VpbPersonPerfSnapshot ps)
+        static void RestorePerson(VpbPersonPerfSnapshot ps)
         {
-            int writes = 0;
-            if (ps == null || string.IsNullOrEmpty(ps.AtomUid)) return writes;
+            if (ps == null || string.IsNullOrEmpty(ps.AtomUid)) return;
             Atom atom = SuperController.singleton.GetAtomByUid(ps.AtomUid);
-            if (atom == null) return writes;
+            if (atom == null) return;
 
             try
             {
@@ -963,16 +1098,19 @@ namespace VPB
                 {
                     HairSimControl hc = FindHairControl(atom, h);
                     if (hc == null) continue;
-                    WriteFloatParam(hc, "curveDensity", h.CurveDensity);
-                    WriteFloatParam(hc, "hairMultiplier", h.HairMultiplier);
-                    writes++;
+                    string context = "restore atom=" + atom.uid + " hair=" + h.HairItemUid;
+                    WriteFloatParam(hc, "curveDensity", h.CurveDensity, context);
+                    WriteFloatParam(hc, "hairMultiplier", h.HairMultiplier, context);
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                s_ApplyFailures++;
+                VPBLogger.Perf.LogError("[VPB.Perf] Person quality restore failed; atom=" + ps.AtomUid + " | " + ex, showInGame: true);
+            }
 
             if (ps.HasMirrorRender && !string.IsNullOrEmpty(ps.MirrorTextureSize))
-                SetMirrorTextureSize(atom, ps.MirrorTextureSize);
-            return writes;
+                SetMirrorTextureSize(atom, ps.MirrorTextureSize, false);
         }
 
         static HairSimControl FindHairControl(Atom atom, VpbHairPerfSnapshot h)
@@ -996,16 +1134,85 @@ namespace VPB
             return null;
         }
 
-        static void WriteFloatParam(JSONStorable storable, string param, float value)
+        static void WriteFloatParam(JSONStorable storable, string param, float value, string context)
         {
             if (storable == null) return;
+            JSONStorableFloat field = null;
+            float previous = 0f;
+            Exception writeError = null;
             try
             {
-                var f = storable.GetFloatJSONParam(param);
-                if (f != null) f.val = value;
+                field = storable.GetFloatJSONParam(param);
+                if (field != null)
+                {
+                    previous = field.val;
+                    field.val = value;
+                }
             }
-            catch { }
-            try { storable.SetFloatParamValue(param, value); } catch { }
+            catch (Exception ex) { writeError = ex; }
+            try { storable.SetFloatParamValue(param, value); }
+            catch (Exception ex)
+            {
+                s_ApplyFailures++;
+                VPBLogger.Perf.LogError("[VPB.Perf] Quality write failed; " + context + " param=" + param
+                    + " requested=" + value + " | " + ex, showInGame: true);
+            }
+            if (writeError != null)
+            {
+                s_ApplyFailures++;
+                VPBLogger.Perf.LogError("[VPB.Perf] Initial quality write failed; fallback attempted; " + context
+                    + " param=" + param + " requested=" + value + " | " + writeError, showInGame: true);
+            }
+            if (field == null)
+            {
+                s_ApplyFailures++;
+                VPBLogger.Perf.LogWarning("[VPB.Perf] Quality write could not be verified; " + context
+                    + " param=" + param + " requested=" + value + " target unavailable.", showInGame: true);
+                return;
+            }
+            RecordQualityWrite(context + " param=" + param, previous, value, field.val);
+        }
+
+        static void RecordQualityWrite(string target, object previous, object requested, object actual)
+        {
+            if (!Equals(requested, actual))
+            {
+                s_ApplyFailures++;
+                VPBLogger.Perf.LogWarning("[VPB.Perf] Quality readback differs; " + target
+                    + " requested=" + requested + " actual=" + actual, showInGame: true);
+                return;
+            }
+            s_VerifiedWrites++;
+            if (!Equals(previous, actual)) s_ChangedValues++;
+        }
+
+        static void LogQualityOutcome(string operation, long writes, long changed, long failures, bool includeGlobal)
+        {
+            try
+            {
+                string global = "";
+                if (includeGlobal)
+                {
+                    var cfg = VPBConfig.Instance;
+                    UserPreferences up = UserPreferences.singleton;
+                    global = " configuredTargets[hair/mirror/render/msaa/lights/smooth/reflections/probes/soft/glow]="
+                        + (cfg == null ? "<unavailable>" : cfg.PerfApplyHair + "/" + cfg.PerfApplyMirrors + "/"
+                            + cfg.PerfApplyRenderScale + "/" + cfg.PerfApplyMsaa + "/" + cfg.PerfApplyPixelLightCount + "/"
+                            + cfg.PerfApplySmoothPasses + "/" + cfg.PerfApplyMirrorReflections + "/"
+                            + cfg.PerfApplyRealtimeReflectionProbes + "/" + cfg.PerfApplySoftPhysics + "/" + cfg.PerfApplyGlowEffects);
+                    if (up != null)
+                        global += " observedGlobal[render/msaa/lights/shader/smooth/reflections/probes/soft/glow]="
+                            + up.renderScale + "/" + up.msaaLevel + "/" + up.pixelLightCount + "/" + up.shaderLOD + "/" + up.smoothPasses + "/"
+                            + up.mirrorReflections + "/" + up.realtimeReflectionProbes + "/" + up.softPhysics + "/" + up.glowEffects;
+                }
+                VPBLogger.Perf.LogMessage("[VPB.Perf] Quality " + operation
+                    + " verifiedWrites=" + (s_VerifiedWrites - writes) + " changed=" + (s_ChangedValues - changed)
+                    + " failures=" + (s_ApplyFailures - failures) + global, showInGame: true);
+            }
+            catch (Exception ex)
+            {
+                VPBLogger.Perf.LogError("[VPB.Perf] Quality result reporting failed; operation=" + operation + " | " + ex, showInGame: true);
+            }
         }
 
         static void PersistSettings()
