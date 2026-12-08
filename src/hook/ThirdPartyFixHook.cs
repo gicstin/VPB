@@ -141,6 +141,7 @@ namespace VPB
         {
             MethodInfo errorPrefix = AccessTools.Method(typeof(ThirdPartyFixHook), nameof(SuperController_ErrorOrLogError_Prefix));
             MethodInfo messagePrefix = AccessTools.Method(typeof(ThirdPartyFixHook), nameof(SuperController_MessageOrLogMessage_Prefix));
+            MethodInfo messageInstancePrefix = AccessTools.Method(typeof(ThirdPartyFixHook), nameof(SuperController_Message_Prefix));
             int patched = 0;
 
             foreach (MethodInfo method in typeof(SuperController).GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
@@ -158,14 +159,22 @@ namespace VPB
                 }
                 else if (method.Name == "Message" || method.Name == "LogMessage")
                 {
-                    try { harmony.Patch(method, prefix: new HarmonyMethod(messagePrefix)); patched++; } catch { }
+                    try
+                    {
+                        harmony.Patch(method, prefix: new HarmonyMethod(method.IsStatic ? messagePrefix : messageInstancePrefix));
+                        patched++;
+                    }
+                    catch (Exception ex)
+                    {
+                        LogUtil.LogWarning("[VPB] In-game message hook failed: " + method.Name + " | " + ex);
+                    }
                 }
             }
 
             if (patched > 0)
             {
                 _superControllerInGameLogPatched = true;
-                LogUtil.Log("[VPB] Patched SuperController.Error/LogError/Message/LogMessage x" + patched + " for in-game log suppression");
+                LogUtil.Log("[VPB] Patched SuperController.Error/LogError/Message/LogMessage x" + patched + " for in-game log filtering and recent-message retention");
             }
         }
 
@@ -179,26 +188,31 @@ namespace VPB
             int patched = 0;
             foreach (string methodName in new[] {
                 "Start",
-                "SyncAllMessagesInputFields",
-                "SyncAllErrorsInputFields",
                 "OpenMessageLogPanel",
                 "OpenErrorLogPanel"
             })
             {
                 MethodInfo method = AccessTools.Method(typeof(SuperController), methodName);
-                if (method == null) continue;
+                if (method == null)
+                {
+                    LogUtil.LogWarning("[VPB] Message log font sync target missing: SuperController." + methodName);
+                    continue;
+                }
                 try
                 {
                     harmony.Patch(method, postfix: new HarmonyMethod(postfix));
                     patched++;
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    LogUtil.LogWarning("[VPB] Message log font sync patch failed: SuperController." + methodName + " | " + ex);
+                }
             }
 
             if (patched > 0)
             {
                 _superControllerLogUiFontPatched = true;
-                LogUtil.Log("[VPB] Patched SuperController message log font sync x" + patched);
+                LogUtil.Log("[VPB] Patched SuperController message log font sync at startup/panel open x" + patched);
             }
         }
 
@@ -455,6 +469,14 @@ namespace VPB
             catch
             {
             }
+            return true;
+        }
+
+        private static bool SuperController_Message_Prefix(ref string ___msgLog, int ___maxLength)
+        {
+            if (!SuperController_MessageOrLogMessage_Prefix()) return false;
+            if (___msgLog != null && ___maxLength > 0 && ___msgLog.Length > ___maxLength)
+                ___msgLog = "\n<Truncated>\n" + ___msgLog.Substring(___msgLog.Length - ___maxLength / 2);
             return true;
         }
 
