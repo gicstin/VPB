@@ -12,6 +12,40 @@ namespace VPB.Tests.Runtime
     {
         private const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic;
 
+        [VpbRuntimeTest]
+        public static void ExplicitImportTargetSurvivesAnEmptyCandidateRefresh()
+        {
+            GalleryPanel panel = FindAppearancePanel();
+            var targetField = typeof(GalleryPanel).GetField("importSidebarTargetAtom", Fields);
+            var explicitField = typeof(GalleryPanel).GetField("importSidebarTargetExplicit", Fields);
+            var candidates = (List<Atom>)typeof(GalleryPanel).GetField("importSidebarTargetCandidates", Fields).GetValue(panel);
+            Atom target = (Atom)targetField.GetValue(panel);
+            if (target == null) RuntimeAssert.Inconclusive("Select a target Person in the import sidebar first.");
+            bool wasExplicit = (bool)explicitField.GetValue(panel);
+            var previousCandidates = new List<Atom>(candidates);
+            try
+            {
+                explicitField.SetValue(panel, true);
+                candidates.Clear();
+                typeof(GalleryPanel).GetMethod("TryAutoSelectTargetIfUnset", Fields).Invoke(panel, null);
+                RuntimeAssert.True(ReferenceEquals(target, targetField.GetValue(panel)),
+                    "Refreshing an empty target list replaced the user's selected Person.");
+                RuntimeAssert.True((bool)explicitField.GetValue(panel), "Refreshing the target list forgot the user's explicit choice.");
+                targetField.SetValue(panel, null);
+                candidates.Add(target);
+                typeof(GalleryPanel).GetMethod("TryAutoSelectTargetIfUnset", Fields).Invoke(panel, null);
+                RuntimeAssert.True(targetField.GetValue(panel) == null,
+                    "Losing the selected Person silently redirected imports to another atom.");
+            }
+            finally
+            {
+                candidates.Clear();
+                candidates.AddRange(previousCandidates);
+                targetField.SetValue(panel, target);
+                explicitField.SetValue(panel, wasExplicit);
+            }
+        }
+
         [VpbRuntimeTest(TimeoutSeconds = 120)]
         public static IEnumerator SkinOnlyPreservesTheTargetsMorphsClothingAndHair()
         {
@@ -261,6 +295,8 @@ namespace VPB.Tests.Runtime
                         ? manager.filteredJSON != null && manager.filteredJSON["storables"].Count > 0
                         : VpbImportSource.Count(manager.filteredJSON, type) > 0,
                         "Native filtering discarded the selected " + type + " data.");
+                    if (type == VpbResourceType.Appearance || type == VpbResourceType.BreastPhysics || type == VpbResourceType.Glute)
+                        AssertSavedPhysics(target, slices[i]);
                     if (type == VpbResourceType.Skin)
                         foreach (JSONNode node in source["storables"].AsArray)
                         {
@@ -301,6 +337,27 @@ namespace VPB.Tests.Runtime
             return id ?? type + "Presets";
         }
 
+        private static void AssertSavedPhysics(Atom target, JSONClass source)
+        {
+            foreach (JSONNode saved in source["storables"].AsArray)
+            {
+                string id = saved["id"].Value;
+                if (!VpbImportSource.Matches(id, VpbResourceType.BreastPhysics)
+                    && !VpbImportSource.Matches(id, VpbResourceType.Glute)) continue;
+                JSONStorable storable = target.GetStorableByID(id);
+                RuntimeAssert.NotNull(storable, "Imported physics storable is missing: " + id);
+                foreach (KeyValuePair<string, JSONNode> pair in saved.AsObject)
+                {
+                    JSONStorableFloat parameter = storable.GetFloatJSONParam(pair.Key);
+                    if (parameter == null) continue;
+                    float requested = pair.Value.AsFloat;
+                    float actual = parameter.val;
+                    RuntimeAssert.True(Math.Abs(requested - actual) <= Math.Max(0.0001f, Math.Abs(requested) * 0.0001f),
+                        id + "." + pair.Key + " must match the saved appearance: source=" + requested + ", applied=" + actual);
+                }
+            }
+        }
+
         private static string StableState(Atom target, VpbResourceType[] excluded)
         {
             var skip = new HashSet<VpbResourceType>(excluded);
@@ -312,6 +369,8 @@ namespace VPB.Tests.Runtime
                 skip.Add(VpbResourceType.Skin);
                 skip.Add(VpbResourceType.Clothing);
                 skip.Add(VpbResourceType.Hair);
+                skip.Add(VpbResourceType.BreastPhysics);
+                skip.Add(VpbResourceType.Glute);
             }
             JSONClass state = new JSONClass();
             JSONStorable geometry = target.GetStorableByID("geometry");
@@ -326,7 +385,10 @@ namespace VPB.Tests.Runtime
             foreach (string id in target.GetStorableIDs())
             {
                 if (id == "rescaleObject" && skip.Contains(VpbResourceType.General)) continue;
-                if ((skip.Contains(VpbResourceType.Skin) || !VpbImportSource.Matches(id, VpbResourceType.Skin)) && id != "rescaleObject") continue;
+                bool include = id == "rescaleObject";
+                foreach (VpbResourceType component in new[] { VpbResourceType.Skin, VpbResourceType.BreastPhysics, VpbResourceType.Glute })
+                    include |= !skip.Contains(component) && VpbImportSource.Matches(id, component);
+                if (!include) continue;
                 JSONStorable storable = target.GetStorableByID(id);
                 if (storable != null) state[id] = storable.GetJSON(true, true, true);
             }

@@ -3629,6 +3629,8 @@ namespace VPB
                 if (string.Equals(sid, "PluginPresets", StringComparison.OrdinalIgnoreCase)) return false;
                 if (string.Equals(sid, "PluginManager", StringComparison.OrdinalIgnoreCase)) return false;
                 if (string.Equals(sid, "control", StringComparison.OrdinalIgnoreCase)) return false;
+                if (VpbImportSource.Matches(sid, VpbResourceType.BreastPhysics)
+                    || VpbImportSource.Matches(sid, VpbResourceType.Glute) || sid == "BreastInOut") return true;
                 if (sid.IndexOf("Physics", StringComparison.OrdinalIgnoreCase) >= 0) return false;
                 if (sid.IndexOf("AutoCollider", StringComparison.OrdinalIgnoreCase) >= 0) return false;
                 if (string.Equals(sid, "geometry", StringComparison.OrdinalIgnoreCase)) return true;

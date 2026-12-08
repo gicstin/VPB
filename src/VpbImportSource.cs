@@ -19,6 +19,22 @@ namespace VPB
             VpbResourceType.Glute, VpbResourceType.General, VpbResourceType.Plugins, VpbResourceType.Pose
         };
 
+        internal static ClothingApplyMode SidebarClothingMode(bool suppress, string configured)
+        {
+            if (suppress) return ClothingApplyMode.Keep;
+            if (string.Equals(configured, "mergeoutfit", StringComparison.OrdinalIgnoreCase)) return ClothingApplyMode.MergeOutfit;
+            if (string.Equals(configured, "merge", StringComparison.OrdinalIgnoreCase)) return ClothingApplyMode.Merge;
+            return ClothingApplyMode.Replace;
+        }
+
+        internal static bool PreferTarget(LooseVapGenderProbe.Gender source, LooseVapGenderProbe.Gender candidate,
+            float distance, LooseVapGenderProbe.Gender current, float currentDistance)
+        {
+            bool match = source != LooseVapGenderProbe.Gender.Unknown && candidate == source;
+            bool currentMatch = source != LooseVapGenderProbe.Gender.Unknown && current == source;
+            return match != currentMatch ? match : distance < currentDistance;
+        }
+
         internal static JSONClass Preset(JSONClass root, VpbImportSourceKind kind, string atomId)
         {
             if (root == null) return null;
@@ -73,6 +89,7 @@ namespace VPB
                         foreach (JSONNode item in items)
                             if (item != null && !string.Equals(item["enabled"].Value, "false", StringComparison.OrdinalIgnoreCase)) count++;
                     if (type == VpbResourceType.Appearance && s.Count > 1) count++;
+                    if (type == VpbResourceType.BreastPhysics && s.HasKey("useAuxBreastColliders")) count++;
                     if (type == VpbResourceType.Skin && s["character"] != null) count++;
                 }
                 if (type == VpbResourceType.Plugins && id == "PluginManager")
@@ -96,11 +113,9 @@ namespace VPB
                     return !item && (id.StartsWith("skin", StringComparison.OrdinalIgnoreCase)
                         || id.StartsWith("texture", StringComparison.OrdinalIgnoreCase));
                 case VpbResourceType.BreastPhysics:
-                    return !item && id.IndexOf("Breast", StringComparison.OrdinalIgnoreCase) >= 0
-                        && id.IndexOf("Physics", StringComparison.OrdinalIgnoreCase) >= 0;
+                    return id == "BreastControl" || id == "BreastPhysicsMesh";
                 case VpbResourceType.Glute:
-                    return !item && id.IndexOf("Glute", StringComparison.OrdinalIgnoreCase) >= 0
-                        && id.IndexOf("Physics", StringComparison.OrdinalIgnoreCase) >= 0;
+                    return id == "GluteControl" || id == "LowerPhysicsMesh";
                 case VpbResourceType.Pose:
                     return id == "control" || id.EndsWith("Control", StringComparison.Ordinal);
                 case VpbResourceType.Appearance:
@@ -129,6 +144,14 @@ namespace VPB
                 string id = s["id"].Value;
                 if (id == "geometry")
                 {
+                    if (type == VpbResourceType.BreastPhysics && s.HasKey("useAuxBreastColliders"))
+                    {
+                        JSONClass colliderGeometry = new JSONClass();
+                        colliderGeometry["id"] = "geometry";
+                        colliderGeometry["useAuxBreastColliders"] = s["useAuxBreastColliders"];
+                        result.Add(colliderGeometry);
+                        continue;
+                    }
                     if (type == VpbResourceType.Skin && s["character"] != null)
                     {
                         JSONClass skinGeometry = new JSONClass();

@@ -1480,38 +1480,48 @@ namespace VPB
         // Filter a wrapped appearance slice to the source's non-real (Cosmetic) clothing only, for the only-suppress-real reinject.
         internal static JSONClass BuildNonRealClothingSlice(JSONClass preset)
         {
-            if (preset == null || preset["storables"] == null) return null;
-            JSONClass clone = CloneJsonClassStatic(preset);
-            JSONArray storables = (clone != null && clone["storables"] != null) ? clone["storables"].AsArray : null;
-            if (storables == null) return null;
-
-            bool anyNonReal = false;
-            foreach (JSONNode node in storables)
+            JSONArray storables = preset != null ? preset["storables"] as JSONArray : null;
+            JSONClass geometry = storables != null ? FindGeometryStorable(storables) : null;
+            JSONArray clothing = geometry != null ? geometry["clothing"] as JSONArray : null;
+            if (clothing == null) return null;
+            var selected = new HashSet<string>(StringComparer.Ordinal);
+            foreach (JSONNode item in clothing)
             {
-                JSONClass s = node as JSONClass;
-                if (s == null) continue;
-                if (!string.Equals(s["id"] != null ? s["id"].Value : "", "geometry", StringComparison.OrdinalIgnoreCase)) continue;
-
-                JSONArray clothing = s["clothing"] != null ? s["clothing"].AsArray : null;
-                if (clothing == null) break;
-
-                JSONArray filtered = new JSONArray();
-                foreach (JSONNode cn in clothing)
-                {
-                    JSONClass item = cn as JSONClass;
-                    if (item == null) continue;
-                    string uid = item["id"] != null ? item["id"].Value : null;
-                    if (string.IsNullOrEmpty(uid)) continue;
-                    if (ClothingLoadingUtils.ClassifyClothingWearClass(uid) == ClothingLoadingUtils.ClothingWearClass.Cosmetic)
-                    {
-                        filtered.Add(item);
-                        anyNonReal = true;
-                    }
-                }
-                s["clothing"] = filtered;
-                break;
+                string uid = item["id"].Value;
+                if (!string.IsNullOrEmpty(uid)
+                    && ClothingLoadingUtils.ClassifyClothingWearClass(uid) == ClothingLoadingUtils.ClothingWearClass.Cosmetic)
+                    selected.Add(uid);
             }
-            return anyNonReal ? clone : null;
+            return BuildOutfitComponentSlice(preset, VpbResourceType.Clothing, selected);
+        }
+
+        internal static void RemoveAppearanceClothing(JSONClass preset)
+        {
+            JSONArray storables = preset != null ? preset["storables"] as JSONArray : null;
+            JSONClass geometry = storables != null ? FindGeometryStorable(storables) : null;
+            if (geometry == null) return;
+            var prefixes = new List<string>();
+            JSONArray clothing = geometry["clothing"] as JSONArray;
+            if (clothing != null)
+                foreach (JSONNode item in clothing)
+                {
+                    string id = item["internalId"].Value;
+                    if (string.IsNullOrEmpty(id)) id = ClothingInternalIdFromUid(item["id"].Value);
+                    if (!string.IsNullOrEmpty(id)) prefixes.Add(NormalizeStorablePrefix(id));
+                }
+            for (int i = storables.Count - 1; i >= 0; i--)
+            {
+                string id = storables[i]["id"].Value;
+                bool remove = IsClothingRelatedStorableId(id);
+                foreach (string prefix in prefixes)
+                    if (StorableBelongsToItem(id, prefix, prefixes)) { remove = true; break; }
+                if (remove) storables.Remove(i);
+            }
+            geometry.Remove("clothing");
+            var keys = new List<string>();
+            foreach (KeyValuePair<string, JSONNode> pair in geometry)
+                if (pair.Key.StartsWith("clothing:", StringComparison.OrdinalIgnoreCase)) keys.Add(pair.Key);
+            foreach (string key in keys) geometry.Remove(key);
         }
 
         // PluginPresets subset: keep only selected plugin#N entries and their param storables.

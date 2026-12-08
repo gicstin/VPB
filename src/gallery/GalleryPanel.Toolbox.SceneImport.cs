@@ -86,7 +86,7 @@ namespace VPB
             }
             importSidebarForceOnLeft = PreferLeftSidePanelFromRail(fromLeftRailButton, rightClick);
             if (selectedFiles != null && selectedFiles.Count == 1)
-                OpenImportSidebarWith(selectedFiles[0], SelectedTargetAtom);
+                OpenImportSidebarWith(selectedFiles[0], null);
             else
                 ToggleImportSidebar();
         }

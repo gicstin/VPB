@@ -13,6 +13,7 @@ namespace VPB
     public partial class GalleryPanel
     {
         private VpbImportSourceKind importSidebarSourceKind;
+        private bool importSidebarTargetExplicit;
         private readonly VpbImportReadQueue importSidebarReadQueue = new VpbImportReadQueue();
         private VpbImportReadRequest importSidebarReadRequest;
         private FileEntry importSidebarResolvedSource;
@@ -364,17 +365,35 @@ namespace VPB
 
         private void TryAutoSelectTargetIfUnset()
         {
-            if (importSidebarTargetAtom != null) return;
-            if (!string.IsNullOrEmpty(importSidebarSourceAtomId))
+            if (importSidebarTargetExplicit) return;
+            if (importSidebarTargetAtom != null && !importSidebarTargetCandidates.Contains(importSidebarTargetAtom))
+                importSidebarTargetAtom = null;
+            var sourceGender = LooseVapGenderProbe.ClassifyStorables(GetImportSidebarPresetView());
+            if (importSidebarTargetAtom != null
+                && (sourceGender == LooseVapGenderProbe.Gender.Unknown
+                    || AtomGenderUtils.ClassifyForBadge(importSidebarTargetAtom) == sourceGender)) return;
+            Atom best = null;
+            var bestGender = LooseVapGenderProbe.Gender.Unknown;
+            float bestDistance = float.PositiveInfinity;
+            var sc = SuperController.singleton;
+            Vector3 origin = sc != null && sc.centerCameraTarget != null ? sc.centerCameraTarget.transform.position : Vector3.zero;
+            foreach (Atom candidate in importSidebarTargetCandidates)
             {
-                foreach (Atom a in importSidebarTargetCandidates)
-                {
-                    if (a != null && string.Equals(a.uid, importSidebarSourceAtomId, StringComparison.Ordinal))
-                    { importSidebarTargetAtom = a; return; }
-                }
+                if (candidate == null || !candidate.on) continue;
+                var gender = AtomGenderUtils.ClassifyForBadge(candidate);
+                Vector3 position = candidate.mainController != null ? candidate.mainController.transform.position : candidate.transform.position;
+                float distance = (position - origin).sqrMagnitude;
+                if (best != null && !VpbImportSource.PreferTarget(sourceGender, gender, distance, bestGender, bestDistance)) continue;
+                best = candidate;
+                bestGender = gender;
+                bestDistance = distance;
             }
-            if (importSidebarTargetCandidates.Count == 1)
-                importSidebarTargetAtom = importSidebarTargetCandidates[0];
+            if (best == importSidebarTargetAtom) return;
+            importSidebarTargetAtom = best;
+            importSidebarTargetExplicit = false;
+            if (VPBLogger.Verbose || Settings.Instance?.LogVerboseUi?.Value == true)
+                VPBLogger.Perf.LogMessage("[VPB import] automatic target source_gender=" + sourceGender
+                    + " target=" + (best != null ? best.uid : "<none>") + " target_gender=" + bestGender, showInGame: true);
         }
 
         private void RenderTargetList()
@@ -453,6 +472,7 @@ namespace VPB
                 if (index >= 0 && index < importSidebarTargetCandidates.Count)
                 {
                     importSidebarTargetAtom = importSidebarTargetCandidates[index];
+                    importSidebarTargetExplicit = true;
                     RefreshTargetSelectionVisual();
                 }
                 else if (index == importSidebarTargetCandidates.Count)
@@ -481,7 +501,7 @@ namespace VPB
                     row.SetActive(i == 0 && importSidebarSourceScene != null);
                     if (i != 0) continue;
                     SetImportSidebarRowText(row, importSidebarSourceScene != null ? importSidebarSourceScene.Name : "");
-                    SetImportSidebarRowGender(importSidebarSourceRowGenderSlots, i, LooseVapGenderProbe.Gender.Unknown);
+                    SetImportSidebarRowGender(importSidebarSourceRowGenderSlots, i, LooseVapGenderProbe.ClassifyStorables(GetImportSidebarPresetView()));
                     SetImportSidebarRowSelected(row, true);
                 }
                 RebuildImportSidebarContent();
@@ -535,6 +555,11 @@ namespace VPB
             }
 
             if (importSidebarApplying) return;
+            if (entry != null && importSidebarSourceScene != null
+                && string.Equals(entry.Uid, importSidebarSourceScene.Uid, StringComparison.Ordinal)
+                && importSidebarSourceError == null && importSidebarReadRequest != null
+                && importSidebarReadRequest.IsCurrent() && (importSidebarSceneJsonLoading || importSidebarLoadedSceneJSON != null))
+                return;
             CancelImportSceneJsonLoad();
             importSidebarSourceScene = entry;
             importSidebarResolvedSource = null;
@@ -822,6 +847,7 @@ namespace VPB
                 if (a != null && a.type == "Person" && !existingUids.Contains(a.uid))
                 {
                     importSidebarTargetAtom = a;
+                    importSidebarTargetExplicit = true;
                     RefreshTargetSelectionVisual();
                     RefreshApplyButtonEnabled();
                     break;

@@ -78,6 +78,65 @@ namespace VPB.Tests
             Assert.True(source.HasKey("setUnlistedParamsToDefault"));
         }
 
+        [Fact]
+        public void CosmeticClothingImportDoesNotCarryBodyOrGarmentMaterials()
+        {
+            JSONClass source = Appearance();
+            Storable(source, "geometry")["clothing"].AsArray.Add(JSON.Parse(
+                "{\"id\":\"Author.Eyes.1:/Custom/Clothing/Female/Eyes/eyes.vam\",\"internalId\":\"eyes\",\"enabled\":true}"));
+            source["storables"].AsArray.Add(JSON.Parse("{\"id\":\"eyes:skin\",\"texture\":\"eye.png\"}"));
+            JSONClass slice = VpbImport.BuildNonRealClothingSlice(source);
+            Assert.NotNull(slice);
+            Assert.Null(Storable(slice, "Skin"));
+            Assert.Null(Storable(slice, "dress:skin"));
+            Assert.Null(Storable(slice, "geometry")["morphs"] as JSONArray);
+            Assert.NotNull(Storable(slice, "eyes:skin"));
+            Assert.NotNull(Storable(source, "Skin"));
+        }
+
+        [Theory]
+        [InlineData(false, "keep", (int)ClothingApplyMode.Replace)]
+        [InlineData(false, "replace", (int)ClothingApplyMode.Replace)]
+        [InlineData(false, "merge", (int)ClothingApplyMode.Merge)]
+        [InlineData(false, "mergeoutfit", (int)ClothingApplyMode.MergeOutfit)]
+        [InlineData(true, "replace", (int)ClothingApplyMode.Keep)]
+        [InlineData(true, "mergeoutfit", (int)ClothingApplyMode.Keep)]
+        public void SidebarClothingCheckboxOverridesLegacyKeep(bool suppress, string config, int expected)
+        {
+            Assert.Equal((ClothingApplyMode)expected, VpbImportSource.SidebarClothingMode(suppress, config));
+        }
+
+        [Fact]
+        public void SuppressedClothingRemovesItsTexturesButKeepsBodyHairAndMorphs()
+        {
+            JSONClass source = Appearance();
+            JSONClass copy = VpbImportSource.Clone(source);
+            Storable(copy, "geometry")["clothing:Author.Dress.1:/Custom/Clothing/Female/Dress/dress.vam"] = "true";
+            VpbImport.RemoveAppearanceClothing(copy);
+            Assert.Null(Storable(copy, "geometry")["clothing"] as JSONArray);
+            Assert.False(Storable(copy, "geometry").HasKey("clothing:Author.Dress.1:/Custom/Clothing/Female/Dress/dress.vam"));
+            Assert.Null(Storable(copy, "dress:skin"));
+            Assert.Null(Storable(copy, "dress:sim"));
+            Assert.NotNull(Storable(copy, "Skin"));
+            Assert.NotNull(Storable(copy, "hairTool:hair"));
+            Assert.NotNull(Storable(copy, "geometry")["morphs"] as JSONArray);
+            Assert.NotNull(Storable(copy, "geometry")["hair"] as JSONArray);
+            Assert.NotNull(Storable(source, "dress:skin"));
+        }
+
+        [Fact]
+        public void AutomaticTargetPrefersSourceGenderThenNearestDistance()
+        {
+            var female = VPB.src.util.LooseVapGenderProbe.Gender.Female;
+            var male = VPB.src.util.LooseVapGenderProbe.Gender.Male;
+            var unknown = VPB.src.util.LooseVapGenderProbe.Gender.Unknown;
+            Assert.True(VpbImportSource.PreferTarget(female, female, 100, male, 1));
+            Assert.False(VpbImportSource.PreferTarget(female, male, 1, female, 100));
+            Assert.True(VpbImportSource.PreferTarget(female, female, 1, female, 100));
+            Assert.False(VpbImportSource.PreferTarget(female, female, 100, female, 1));
+            Assert.True(VpbImportSource.PreferTarget(unknown, male, 1, female, 100));
+        }
+
         private static JSONClass Appearance()
         {
             return JSON.Parse(@"{""storables"":[
@@ -110,8 +169,8 @@ namespace VPB.Tests
                 string path = Path.GetFullPath("outside.vap");
                 JSONClass expected = Appearance();
                 JSONArray storables = expected["storables"].AsArray;
-                storables.Add(JSON.Parse("{\"id\":\"FemaleBreastPhysics\",\"spring\":1}"));
-                storables.Add(JSON.Parse("{\"id\":\"FemaleGlutePhysics\",\"spring\":1}"));
+                storables.Add(JSON.Parse("{\"id\":\"BreastControl\",\"spring\":1}"));
+                storables.Add(JSON.Parse("{\"id\":\"GluteControl\",\"spring\":1}"));
                 storables.Add(JSON.Parse("{\"id\":\"PluginManager\",\"plugins\":{\"plugin#0\":\"./plugin.cs\"}}"));
                 storables.Add(JSON.Parse("{\"id\":\"hipControl\",\"position\":{\"x\":1}}"));
                 storables.Add(JSON.Parse("{\"id\":\"Preset\",\"includeAppearance\":true}"));

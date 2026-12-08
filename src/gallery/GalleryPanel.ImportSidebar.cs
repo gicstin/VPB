@@ -258,6 +258,7 @@ namespace VPB
             if (targetAtom != null)
             {
                 importSidebarTargetAtom = targetAtom;
+                importSidebarTargetExplicit = true;
                 RefreshTargetSelectionVisual();
                 RefreshApplyButtonEnabled();
             }

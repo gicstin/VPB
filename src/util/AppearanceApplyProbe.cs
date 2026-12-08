@@ -136,7 +136,7 @@ namespace VPB.src.util
                     && !pathAppearance
                     && (pathBreast || pathSkin || pathGlute || pathMorphs || pathPose || pathHair || pathClothing))
                 {
-                    Warn("Category is Appearance but path is not /Appearance/ — applying as "
+                    Warn("Category is Appearance but path is not /Appearance/ â€” applying as "
                         + chosenAction + ". Prefer remapping to sibling Appearance preset if present.");
                 }
             }

@@ -22,6 +22,7 @@ namespace VPB
             internal ClothingApplyMode Mode;
             internal string StorableOverride;
             internal JSONClass Json;
+            internal JSONClass ClothingSupplement;
         }
         private readonly Dictionary<VpbResourceType, GameObject> importSidebarTypeRadioButtons
             = new Dictionary<VpbResourceType, GameObject>();
@@ -2063,21 +2064,33 @@ namespace VPB
                 {
                     VpbResourceType type = prepared.Type;
                     dependencies.Add(prepared.Json);
+                    if (prepared.ClothingSupplement != null) dependencies.Add(prepared.ClothingSupplement);
                     if (type == VpbResourceType.Pose) pose = prepared;
                     morphs |= (type == VpbResourceType.Appearance && prepared.Mode != ClothingApplyMode.MergeOutfit
                         && prepared.Mode != ClothingApplyMode.ClothingOnly)
                         || (type == VpbResourceType.Morphs && importSidebarSubToggles.IncludeAppearanceMorphs);
                     morphDependencies |= type == VpbResourceType.Morphs || type == VpbResourceType.Pose || type == VpbResourceType.General
                         || (type == VpbResourceType.Appearance && prepared.Mode != ClothingApplyMode.MergeOutfit && prepared.Mode != ClothingApplyMode.ClothingOnly);
-                    clothing |= (type == VpbResourceType.Appearance && (prepared.Mode != ClothingApplyMode.Keep || importSidebarOnlySuppressRealClothing))
+                    clothing |= (type == VpbResourceType.Appearance && (prepared.Mode != ClothingApplyMode.Keep || prepared.ClothingSupplement != null))
                         || type == VpbResourceType.Clothing || type == VpbResourceType.General;
                     hair |= (type == VpbResourceType.Appearance && prepared.Mode != ClothingApplyMode.ClothingOnly)
                         || type == VpbResourceType.Hair || type == VpbResourceType.General;
                 }
             }
-            catch (Exception ex) { ShowTemporaryStatus("Cannot prepare import: " + ex.Message, 5f); return; }
+            catch (Exception ex)
+            {
+                VPBLogger.Perf.LogMessage("[VPB import] preparation failed source="
+                    + (importSidebarSourceScene != null ? importSidebarSourceScene.Uid : "<none>")
+                    + " target=" + (importSidebarTargetAtom != null ? importSidebarTargetAtom.uid : "<none>")
+                    + " | " + ex, showInGame: true);
+                ShowTemporaryStatus("Cannot prepare import: " + ex.Message, 5f);
+                return;
+            }
             importSidebarApplying = true;
             RefreshApplyButtonEnabled();
+            bool timePreparation = VPBLogger.Verbose || VpbPerfDiag.CachedEnabled;
+            var preparationClock = timePreparation ? System.Diagnostics.Stopwatch.StartNew() : null;
+            long setupAndUndoMs = 0, prewarmMs = 0, refreshMs = 0, catalogMs = 0;
             try
             {
                 VpbVacImport.InstallEmbeddedPackages(importSidebarReadRequest.EmbeddedPackages);
@@ -2088,6 +2101,7 @@ namespace VPB
                     PushUndo(undo, DescribeUndoTargetAtom("Import", importSidebarTargetAtom));
                     undoCaptured = true;
                 }
+                if (preparationClock != null) setupAndUndoMs = preparationClock.ElapsedMilliseconds;
                 if (morphs) VamOnDemandLoader.ResetAppearanceMorphValues(importSidebarTargetAtom, "vpb_import_pre_refresh");
                 if (imports.Count > 0)
                 {
@@ -2097,15 +2111,27 @@ namespace VPB
                         VarPresetPathFixups.ResolveOwnerlessMorphPaths(dependencyRoot);
                     string text = JsonSerializationUtil.Serialize(dependencyRoot, 8192);
                     SceneLoadingUtils.PrewarmAndEnsureForPresetSlice(text, sourceHostUid);
+                    if (preparationClock != null) prewarmMs = preparationClock.ElapsedMilliseconds - setupAndUndoMs;
                     VamOnDemandLoader.ForceRunPendingCoalescedVamRefresh("vpb_import_slice_prewarm_flush");
+                    if (preparationClock != null) refreshMs = preparationClock.ElapsedMilliseconds - setupAndUndoMs - prewarmMs;
                     if (clothing || hair) RefreshTargetClothingAndHairCatalog(importSidebarTargetAtom, clothing, hair);
+                    if (preparationClock != null) catalogMs = preparationClock.ElapsedMilliseconds - setupAndUndoMs - prewarmMs - refreshMs;
                 }
                 if (selectedGeneration != importSidebarSceneJsonLoadGen || selectedTarget != importSidebarTargetAtom
                     || (selectedTarget != null && (SuperController.singleton == null
                         || SuperController.singleton.GetAtomByUid(selectedTarget.uid) != selectedTarget)))
                     throw new InvalidOperationException("Source or target changed during import preparation");
                 foreach (PreparedImport prepared in imports)
+                {
                     VarPresetPathFixups.Apply(prepared.Json, UI.NormalizePath(ImportSidebarApplySource.Uid));
+                    if (prepared.ClothingSupplement != null)
+                        VarPresetPathFixups.Apply(prepared.ClothingSupplement, UI.NormalizePath(ImportSidebarApplySource.Uid));
+                }
+                if (preparationClock != null)
+                    VPBLogger.Perf.LogMessage("[VPB import] preparation target=" + (selectedTarget != null ? selectedTarget.uid : "<none>")
+                        + " total_ms=" + preparationClock.ElapsedMilliseconds + " setup_and_undo_ms=" + setupAndUndoMs
+                        + " reset_and_prewarm_ms=" + prewarmMs + " native_refresh_ms=" + refreshMs
+                        + " clothing_hair_catalog_ms=" + catalogMs, showInGame: true);
                 foreach (PreparedImport prepared in imports)
                     if (prepared != pose) ApplyOneTypeImport(prepared, sourceHostUid);
                 bool cua = ImportSidebarHasSceneSource && ((importSidebarMultiSelectedTypes.Contains(VpbResourceType.Appearance)
@@ -2164,14 +2190,7 @@ namespace VPB
 
         private ClothingApplyMode ResolveAppearanceClothingApplyModeFromConfig()
         {
-            string cfg = AppearanceClothingApplyMode;
-            if (string.Equals(cfg, "keep", StringComparison.OrdinalIgnoreCase))
-                return ClothingApplyMode.Keep;
-            if (string.Equals(cfg, "mergeoutfit", StringComparison.OrdinalIgnoreCase))
-                return ClothingApplyMode.MergeOutfit;
-            if (string.Equals(cfg, "merge", StringComparison.OrdinalIgnoreCase))
-                return ClothingApplyMode.Merge;
-            return ClothingApplyMode.Replace;
+            return VpbImportSource.SidebarClothingMode(importSidebarSuppressClothingLoad, AppearanceClothingApplyMode);
         }
 
         // Deletes target-linked CUAs when only the standalone CUA type is selected (Appearance path deletes during its own apply).
@@ -2228,9 +2247,7 @@ namespace VPB
 
             ClothingApplyMode mode;
             if (type == VpbResourceType.Appearance)
-                mode = importSidebarSuppressClothingLoad
-                    ? ClothingApplyMode.Keep
-                    : ResolveAppearanceClothingApplyModeFromConfig();
+                mode = ResolveAppearanceClothingApplyModeFromConfig();
             else if (type == VpbResourceType.Clothing || type == VpbResourceType.Hair)
             {
                 mode = importSidebarMergeClothingOrHair ? ClothingApplyMode.Merge : ClothingApplyMode.Replace;
@@ -2294,8 +2311,20 @@ namespace VPB
 
             if (ResolveImportPresetManager(importSidebarTargetAtom, type) == null)
                 throw new InvalidOperationException("Target cannot import " + type);
+            JSONClass clothingSupplement = null;
+            if (type == VpbResourceType.Appearance && mode == ClothingApplyMode.Keep)
+            {
+                if (importSidebarOnlySuppressRealClothing)
+                    clothingSupplement = VpbImport.BuildNonRealClothingSlice(presetJSON);
+                VpbImport.RemoveAppearanceClothing(presetJSON);
+            }
+            if (type == VpbResourceType.Appearance && (VPBLogger.Verbose || Settings.Instance?.LogVerboseUi?.Value == true))
+                VPBLogger.Perf.LogMessage("[VPB import] appearance prepared target=" + importSidebarTargetAtom.uid
+                    + " suppress_clothing=" + importSidebarSuppressClothingLoad + " mode=" + mode
+                    + " clothing=" + VpbImportSource.Count(presetJSON, VpbResourceType.Clothing)
+                    + " cosmetics=" + VpbImportSource.Count(clothingSupplement, VpbResourceType.Clothing), showInGame: true);
             return new PreparedImport { Type = type, DispatchType = dispatchType, Mode = mode,
-                StorableOverride = storableOverride, Json = presetJSON };
+                StorableOverride = storableOverride, Json = presetJSON, ClothingSupplement = clothingSupplement };
         }
 
         private void ApplyOneTypeImport(PreparedImport prepared, string sourceHostUid)
@@ -2305,14 +2334,12 @@ namespace VPB
             ClothingApplyMode mode = prepared.Mode;
             string storableOverride = prepared.StorableOverride;
             JSONClass presetJSON = prepared.Json;
-            if (dispatchType == VpbResourceType.Appearance
-                && importSidebarSuppressClothingLoad
-                && importSidebarOnlySuppressRealClothing)
+            if (prepared.ClothingSupplement != null)
             {
                 try { ClothingLoadingUtils.RemoveClothingByWearClass(importSidebarTargetAtom, ClothingLoadingUtils.ClothingWearClass.Cosmetic); }
                 catch (System.Exception ex) { LogUtil.LogWarning("[VPB import] disable target non-real clothing failed: " + ex.Message); }
 
-                JSONClass nonRealSlice = VpbImport.BuildNonRealClothingSlice(presetJSON);
+                JSONClass nonRealSlice = prepared.ClothingSupplement;
                 if (nonRealSlice != null)
                 {
                     VpbImport.LoadPreset(
