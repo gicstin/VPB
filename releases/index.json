@@ -1,10 +1,18 @@
 {
   "IndexVersion": 1,
-  "UpdatedUtc": "2026-12-07T23:47:42Z",
+  "UpdatedUtc": "2026-12-08T20:00:58Z",
   "MinRollbackVersion": "0.32.406",
   "ExcludedBelowMin": 0,
   "Keep": 60,
   "Releases": [
+    {
+      "Version": "0.32.917",
+      "Tag": "build-0.32.917-71b87c0",
+      "Commit": "71b87c001e053355ebbded31d869dda9eb9fd087",
+      "DateUtc": "2026-12-08T20:00:47Z",
+      "Notes": "chore(release): ship VPB 0.32.917",
+      "Schema": 15
+    },
     {
       "Version": "0.32.908",
       "Tag": "build-0.32.908-2b77aa2",
