@@ -301,7 +301,7 @@ namespace VPB
             if (trimmed.Length > 0)
             {
                 GallerySearchQuery parsed = GallerySearchQuery.Parse(trimmed);
-                GalleryTitleSearchChipUtil.AppendFromQuery(parsed, _titleSearchChips, forceExclude);
+                GalleryTitleSearchChipUtil.AppendFromQuery(parsed, _titleSearchChips, forceExclude, VPBConfig.Instance.GalleryLooksLikeSingleSelection);
             }
 
             ApplyTitleSearchChipsAndClearDraft(sourceField);
@@ -482,6 +482,15 @@ namespace VPB
                 catch { }
                 return;
             }
+            ApplyTitleSearchChipPolarityChange(index);
+        }
+
+        private void ApplyTitleSearchChipPolarityChange(int index)
+        {
+            TitleSearchChip chip = _titleSearchChips[index];
+            if (chip.Kind == TitleSearchChipKind.PackSubject && chip.Polarity == TitleSearchChipPolarity.Include
+                && VPBConfig.Instance.GalleryLooksLikeSingleSelection)
+                GalleryTitleSearchChipUtil.RemoveOtherIncludedSubjects(_titleSearchChips, index);
             ApplySerializedTitleSearchChips();
         }
 
@@ -526,35 +535,11 @@ namespace VPB
             if (!HasTitleSearchChips())
                 HydrateTitleSearchChipsFromCurrentFilter();
 
-            int found = -1;
-            for (int i = 0; i < _titleSearchChips.Count; i++)
-            {
-                TitleSearchChip c = _titleSearchChips[i];
-                if (c.Kind != kind) continue;
-                if (c.Polarity != polarity) continue;
-                if (!string.Equals(c.Value, token, StringComparison.OrdinalIgnoreCase)) continue;
-                found = i;
-                break;
-            }
-
-            if (found >= 0)
-            {
-                _titleSearchChips.RemoveAt(found);
-                try { SetTitleSearchDraftText("", null); } catch { }
-                ApplySerializedTitleSearchChips();
-                return false;
-            }
-
-            GalleryTitleSearchChipUtil.TryAdd(
-                _titleSearchChips,
-                kind,
-                polarity,
-                token,
-                0,
-                exact);
+            bool selected = GalleryTitleSearchChipUtil.TogglePackChip(_titleSearchChips, kind, polarity, token, exact,
+                VPBConfig.Instance.GalleryLooksLikeSingleSelection);
             try { SetTitleSearchDraftText("", null); } catch { }
             ApplySerializedTitleSearchChips();
-            return true;
+            return selected;
         }
 
         private bool HasTitleSearchPackChip(TitleSearchChipKind kind, string token)
@@ -607,7 +592,7 @@ namespace VPB
                 catch { }
                 return;
             }
-            ApplySerializedTitleSearchChips();
+            ApplyTitleSearchChipPolarityChange(index);
         }
 
         internal void TitleSearchOnExternalTagDragBegan()

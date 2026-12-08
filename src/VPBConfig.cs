@@ -925,6 +925,7 @@ namespace VPB
         public string GalleryDefaultUserTagAvailMode = "FilterByTags";
         public bool GalleryHideUnusedUserTagsInFilterMode = true;
         public bool GalleryGroupUserTagsByCategory;
+        public bool GalleryLooksLikeSingleSelection;
         public string GalleryUserTagFilterCombineMode = "Compound";
         public float GalleryScrollButtonStepViewportFraction = 0.65f;
         public bool GalleryScrollButtonsEnabled = true;
@@ -1042,6 +1043,14 @@ namespace VPB
             value = NormalizeGalleryUserTagFilterCombineMode(value);
             if (save && !TrySaveTagPreference(nameof(GalleryUserTagFilterCombineMode), value)) return false;
             GalleryUserTagFilterCombineMode = value;
+            TriggerChange();
+            return true;
+        }
+
+        internal bool SetGalleryLooksLikeSingleSelection(bool enabled)
+        {
+            if (!TrySaveTagPreference(nameof(GalleryLooksLikeSingleSelection), enabled)) return false;
+            GalleryLooksLikeSingleSelection = enabled;
             TriggerChange();
             return true;
         }

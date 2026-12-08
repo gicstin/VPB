@@ -1,4 +1,4 @@
-﻿using BepInEx.Configuration;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using System;
 using System.Collections.Generic;
@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 
 namespace VPB.src.util
 {
@@ -129,10 +130,12 @@ namespace VPB.src.util
 
         internal static void Poll()
         {
+            _inGameLogger.Drain();
             double now = Clock.Elapsed.TotalSeconds;
             if (now < _nextPoll) return;
             _nextPoll = now + 1;
             RefreshOptions();
+            VpbRuntimeHealth.Poll();
             if (now >= _nextStatistics)
             {
                 _nextStatistics = now + 30;
@@ -155,6 +158,7 @@ namespace VPB.src.util
         {
             foreach (var entry in Repeats.Flush(Clock.Elapsed.TotalSeconds, true))
                 EmitRepeatSummary(entry.Key, entry.Count - VpbLogRepeatGovernor.Copies);
+            _inGameLogger.Drain(true);
             var session = _session;
             if (session != null) session.Flush();
         }
@@ -169,16 +173,19 @@ namespace VPB.src.util
         public static void Init()
         {
             if (_IsInit) return;
+            _inGameLogger.SetMainThread();
             _IsInit = true;
             _session = new VpbSessionLog(SessionDirectory, SessionName);
             foreach (var logger in _instances.Values)
                 if (!Logger.Sources.Contains(logger)) Logger.Sources.Add(logger);
             Main.LogInfo("Setting up VPB loggers");
             Logger.Listeners.Add(_inGameLogger);
+            VpbRuntimeHealth.Start();
         }
 
         public static void Destroy()
         {
+            VpbRuntimeHealth.Stop();
             _IsInit = false;
             Main.LogInfo("Cleaning up VPB loggers");
             LogUtil.LogPerfSummary("teardown");
@@ -271,23 +278,94 @@ namespace VPB.src.util
     public class VPBInGameLogListener : ILogListener, IDisposable
     {
         public static LogLevel LogToErrorLog = LogLevel.Fatal | LogLevel.Error;
+        internal const int PendingCapacity = 256;
+        private readonly object gate = new object();
+        private readonly Queue<VPBLogEventArgs> pending = new Queue<VPBLogEventArgs>();
+        private readonly Func<bool> ready;
+        private readonly Action<VPBLogEventArgs, bool> display;
+        private readonly Action<long> reportOverflow;
+        private volatile int mainThreadId = -1;
+        private long omitted;
+        private bool draining;
+
+        public VPBInGameLogListener() : this(IsGameReady, Display, null) { }
+
+        internal VPBInGameLogListener(Func<bool> ready, Action<VPBLogEventArgs, bool> display, Action<long> reportOverflow)
+        {
+            this.ready = ready;
+            this.display = display;
+            this.reportOverflow = reportOverflow ?? ReportOverflow;
+        }
+
+        internal void SetMainThread()
+        {
+            mainThreadId = Thread.CurrentThread.ManagedThreadId;
+        }
+
         public void LogEvent(object sender, LogEventArgs eventArgs)
         {
-            if (eventArgs is VPBLogEventArgs vpbEventArgs && vpbEventArgs.ShowInGame && SuperController.singleton != null)
+            var entry = eventArgs as VPBLogEventArgs;
+            if (entry == null || !entry.ShowInGame) return;
+            lock (gate)
             {
-                if ((vpbEventArgs.Level & LogToErrorLog) != LogLevel.None)
-                {
-                    SuperController.singleton.Error(vpbEventArgs.ToString(), logToFile: false, splash: true);
-                }
-                else
-                {
-                    SuperController.singleton.Message(vpbEventArgs.ToString(), logToFile: false, splash: true);
-                }
+                if (pending.Count < PendingCapacity) pending.Enqueue(entry);
+                else omitted++;
             }
+            Drain();
+        }
+
+        internal void Drain(bool all = false)
+        {
+            if (Thread.CurrentThread.ManagedThreadId != mainThreadId || draining || !ready()) return;
+            draining = true;
+            try
+            {
+                int count;
+                lock (gate) count = all ? pending.Count : Math.Min(32, pending.Count);
+                for (int i = 0; i < count && ready(); i++)
+                {
+                    VPBLogEventArgs entry;
+                    lock (gate) entry = pending.Dequeue();
+                    bool splash = entry.Source.SourceName != "VPB.Perf"
+                        || (entry.Level & (LogLevel.Warning | LogLevel.Error | LogLevel.Fatal)) != LogLevel.None;
+                    display(entry, splash);
+                }
+                if (!ready()) return;
+                long countOmitted;
+                lock (gate)
+                {
+                    countOmitted = omitted;
+                    omitted = 0;
+                }
+                if (countOmitted != 0) reportOverflow(countOmitted);
+            }
+            finally { draining = false; }
+        }
+
+        private static bool IsGameReady()
+        {
+            return SuperController.singleton != null;
+        }
+
+        private static void Display(VPBLogEventArgs entry, bool splash)
+        {
+            if ((entry.Level & LogToErrorLog) != LogLevel.None)
+                SuperController.singleton.Error(entry.ToString(), logToFile: false, splash: splash);
+            else
+                SuperController.singleton.Message(entry.ToString(), logToFile: false, splash: splash);
+        }
+
+        private void ReportOverflow(long count)
+        {
+            string message = "In-game log backlog omitted " + count + " entries; full messages were also sent to the VPB session log.";
+            var notice = new VPBLogEventArgs(message, LogLevel.Warning, VPBLogger.Main, false);
+            VPBLogger.Main.Emit(notice);
+            display(notice, false);
         }
 
         public void Dispose()
         {
+            Drain(true);
         }
     }
 

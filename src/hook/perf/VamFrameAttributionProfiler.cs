@@ -3,10 +3,10 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Reflection;
-using System.Reflection.Emit;
 using System.Text;
 using HarmonyLib;
 using UnityEngine;
+using VPB.src.util;
 
 namespace VPB
 {
@@ -31,6 +31,14 @@ namespace VPB
         static readonly List<string> s_SlotNames = new List<string>(1024);
         static long[] s_SlotTicks = new long[1024];
         static long[] s_SlotCalls = new long[1024];
+        static long[] s_SlotFailures = new long[1024];
+        static int s_Epoch;
+        static bool s_Session;
+        static long s_NextSession, s_SessionStarted, s_NextAssemblyScan;
+        static double s_SessionBudget;
+        static readonly HashSet<Assembly> s_SeenAssemblies = new HashSet<Assembly>();
+        static readonly List<CallbackCostWindow> s_SessionCosts = new List<CallbackCostWindow>();
+
         static long[] s_FrameBaseline = new long[1024];
         static readonly Dictionary<MethodBase, int> s_SlotOf = new Dictionary<MethodBase, int>();
 
@@ -47,7 +55,6 @@ namespace VPB
         static int s_PumpFrames;
         static long s_PumpStartedAt;
         static Harmony s_Harmony;
-        static HarmonyMethod s_Transpiler;
 
         internal sealed class PatchCandidateInfo
         {
@@ -67,9 +74,6 @@ namespace VPB
             public int Count;
         }
 
-        static MethodInfo s_EnterMethod;
-        static MethodInfo s_ExitMethod;
-
         static bool s_Armed;
         static long s_FrameStart;
         static readonly StringBuilder s_Sb = new StringBuilder(256);
@@ -84,46 +88,58 @@ namespace VPB
                 foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
                 {
                     if (!IsCandidateAssembly(asm)) continue;
+                    s_SeenAssemblies.Add(asm);
                     CollectAssembly(asm);
-                    if (s_Pending.Count >= MaxPatchedMethods) break;
+                    if (PatchedCount + PendingCount >= MaxPatchedMethods) break;
                 }
             }
             catch (Exception ex)
             {
-                LogUtil.LogWarning("[VPB.Perf] frame attribution scan aborted: " + ex.Message);
+                VPBLogger.Perf.LogWarning("Frame attribution scan aborted: " + ex, showInGame: true);
             }
             s_Pending.Sort(ComparePatchOrder);
             sw.Stop();
-            LogUtil.LogWarning("[VPB.Perf] frame attribution queued: candidates=" + s_Pending.Count
+            VPBLogger.Perf.LogMessage("[VPB.Perf] frame attribution queued: candidates=" + s_Pending.Count
                 + " skipped_native_calls=" + NativeCallSkips + " skipped_iterators=" + IteratorSkips
                 + " skipped_empty=" + EmptyBodySkips + " skipped_large=" + LargeBodySkips
                 + " in " + sw.ElapsedMilliseconds + "ms | patching runs " + PatchBudgetMsPerFrame
-                + "ms per frame after startup, paused during scene loads" + LargeSkipList());
+                + "ms per frame after startup, paused during scene loads" + LargeSkipList(), showInGame: true);
         }
 
         internal static int PendingCount { get { return s_Pending.Count - s_PendingNext; } }
+        internal static bool Initialized { get { return s_Harmony != null; } }
+        internal static bool Recording { get { return Enabled && s_Armed; } }
 
         public static void PumpPendingPatches()
         {
-            if (s_Harmony == null || s_PendingNext >= s_Pending.Count) return;
+            if (!Enabled || s_Harmony == null) return;
             if (!LogUtil.IsStartupReadyLogged() || LogUtil.IsSceneLoading()) return;
+
+            long now = Stopwatch.GetTimestamp();
+            if (!s_Armed && now >= s_NextAssemblyScan && PatchedCount < MaxPatchedMethods)
+            {
+                s_NextAssemblyScan = now + Stopwatch.Frequency * 30;
+                foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+                    if (IsCandidateAssembly(assembly) && s_SeenAssemblies.Add(assembly)) CollectAssembly(assembly);
+            }
+            if (s_PendingNext >= s_Pending.Count) return;
+            s_NextSession = now + Stopwatch.Frequency * 5;
 
             if (s_PumpStartedAt == 0L) s_PumpStartedAt = Stopwatch.GetTimestamp();
             s_PumpFrames++;
             long frameStarted = Stopwatch.GetTimestamp();
             long budgetTicks = PatchBudgetMsPerFrame * Stopwatch.Frequency / 1000L;
-            var transpiler = Transpiler();
             do
             {
-                PatchCandidate(s_Harmony, s_Pending[s_PendingNext++], transpiler);
+                PatchCandidate(s_Harmony, s_Pending[s_PendingNext++]);
             }
             while (s_PendingNext < s_Pending.Count && Stopwatch.GetTimestamp() - frameStarted < budgetTicks);
 
             if (s_PendingNext < s_Pending.Count) return;
             long wallTicks = Stopwatch.GetTimestamp() - s_PumpStartedAt;
-            LogUtil.LogWarning("[VPB.Perf] frame attribution armed: patched=" + PatchedCount
+            VPBLogger.Perf.LogMessage("[VPB.Perf] frame attribution patching complete: patched=" + PatchedCount
                 + " failed=" + PatchFailures + " frames=" + s_PumpFrames
-                + " wall=" + TicksToMs(wallTicks) + "ms | " + PhaseBreakdown());
+                + " wall=" + TicksToMs(wallTicks) + "ms | " + PhaseBreakdown(), showInGame: true);
             s_Pending.Clear();
             s_PendingNext = 0;
         }
@@ -153,11 +169,6 @@ namespace VPB
                 sb.Append(s_LargeSkips[i]);
             }
             return sb.ToString();
-        }
-
-        static HarmonyMethod Transpiler()
-        {
-            return s_Transpiler ?? (s_Transpiler = new HarmonyMethod(typeof(VamFrameAttributionProfiler), nameof(Instrument)));
         }
 
         static string PhaseBreakdown()
@@ -241,14 +252,18 @@ namespace VPB
             Type[] types;
             long typesStarted = Stopwatch.GetTimestamp();
             try { types = asm.GetTypes(); }
-            catch { return; }
+            catch (Exception ex)
+            {
+                VPBLogger.Perf.LogWarning("Frame attribution type scan failed for " + AssemblyName(asm) + ": " + ex, showInGame: true);
+                return;
+            }
             finally { s_GetTypesTicks += Stopwatch.GetTimestamp() - typesStarted; }
 
             string assemblyName = AssemblyName(asm);
             int rank = AssemblyRank(assemblyName);
             for (int i = 0; i < types.Length; i++)
             {
-                if (s_Pending.Count >= MaxPatchedMethods) return;
+                if (PatchedCount + PendingCount >= MaxPatchedMethods) return;
                 Type t = types[i];
                 if (t == null || t.IsInterface || t.IsGenericTypeDefinition) continue;
                 if (t == typeof(VamFrameAttributionProfiler)) continue;
@@ -328,20 +343,21 @@ namespace VPB
                     AssemblyName = AssemblyName(t.Assembly)
                 };
             }
-            catch
+            catch (Exception ex)
             {
                 PatchFailures++;
+                VPBLogger.Perf.LogWarning("Frame attribution inspection failed for " + t.FullName + "." + name + ": " + ex, showInGame: true);
                 return null;
             }
         }
 
-        internal static void TryPatch(Harmony harmony, Type t, string name, HarmonyMethod transpiler)
+        internal static void TryPatch(Harmony harmony, Type t, string name)
         {
             PatchCandidateInfo candidate = TryCreateCandidate(t, name);
-            if (candidate != null) PatchCandidate(harmony, candidate, transpiler);
+            if (candidate != null) PatchCandidate(harmony, candidate);
         }
 
-        static void PatchCandidate(Harmony harmony, PatchCandidateInfo candidate, HarmonyMethod transpiler)
+        static void PatchCandidate(Harmony harmony, PatchCandidateInfo candidate)
         {
             if (s_SlotOf.ContainsKey(candidate.Method)) return;
             int slot = NewSlot(candidate.Label);
@@ -349,12 +365,15 @@ namespace VPB
             long patchStarted = Stopwatch.GetTimestamp();
             try
             {
-                harmony.Patch(candidate.Method, transpiler: transpiler);
+                harmony.Patch(candidate.Method,
+                    prefix: new HarmonyMethod(typeof(VamFrameAttributionProfiler), nameof(BeforeCall)),
+                    finalizer: new HarmonyMethod(typeof(VamFrameAttributionProfiler), nameof(AfterCall)));
                 PatchedCount++;
             }
-            catch
+            catch (Exception ex)
             {
                 PatchFailures++;
+                VPBLogger.Perf.LogWarning("Frame attribution patch failed for " + candidate.Label + ": " + ex, showInGame: true);
             }
             finally
             {
@@ -424,20 +443,22 @@ namespace VPB
             {
                 int close = typeName.IndexOf('>');
                 string inner = close > 1 ? typeName.Substring(1, close - 1) : typeName;
-                return t.DeclaringType.Name + "." + inner + "()";
+                return t.DeclaringType.FullName + "." + inner + "() [" + AssemblyName(t.Assembly) + "]";
             }
-            return typeName + "." + method;
+            return (t.FullName ?? typeName) + "." + method + " [" + AssemblyName(t.Assembly) + "]";
         }
 
         static int NewSlot(string label)
         {
             int slot = s_SlotNames.Count;
             s_SlotNames.Add(label);
+            s_SessionCosts.Add(new CallbackCostWindow());
             if (slot >= s_SlotTicks.Length)
             {
                 int cap = s_SlotTicks.Length * 2;
                 Array.Resize(ref s_SlotTicks, cap);
                 Array.Resize(ref s_SlotCalls, cap);
+                Array.Resize(ref s_SlotFailures, cap);
                 Array.Resize(ref s_FrameBaseline, cap);
             }
             return slot;
@@ -451,70 +472,134 @@ namespace VPB
 
         public static long Enter()
         {
-            return s_Armed ? Stopwatch.GetTimestamp() : 0L;
+            return Enabled && s_Armed ? Stopwatch.GetTimestamp() : 0L;
         }
 
-        public static void Exit(long started, int slot)
+        internal struct CallState
         {
-            if (started == 0L) return;
-            s_SlotTicks[slot] += Stopwatch.GetTimestamp() - started;
-            s_SlotCalls[slot]++;
+            internal long Started;
+            internal int Slot, Epoch;
         }
 
-        internal static IEnumerable<CodeInstruction> Instrument(IEnumerable<CodeInstruction> instructions, ILGenerator generator, MethodBase original)
+        internal static void BeforeCall(MethodBase __originalMethod, out CallState __state)
         {
-            var body = new List<CodeInstruction>(instructions);
+            __state = new CallState();
+            if (!Recording) return;
             int slot;
-            if (original == null || generator == null || !s_SlotOf.TryGetValue(original, out slot) || !CanInstrument(body))
-                return body;
-
-            MethodInfo enter = s_EnterMethod ?? (s_EnterMethod = AccessTools.Method(typeof(VamFrameAttributionProfiler), nameof(Enter)));
-            MethodInfo exit = s_ExitMethod ?? (s_ExitMethod = AccessTools.Method(typeof(VamFrameAttributionProfiler), nameof(Exit)));
-            LocalBuilder started = generator.DeclareLocal(typeof(long));
-
-            var result = new List<CodeInstruction>(body.Count + 8);
-            result.Add(new CodeInstruction(OpCodes.Call, enter));
-            result.Add(new CodeInstruction(OpCodes.Stloc, started));
-            for (int i = 0; i < body.Count; i++)
-            {
-                CodeInstruction instruction = body[i];
-                if (instruction.opcode == OpCodes.Ret)
-                {
-                    var load = new CodeInstruction(OpCodes.Ldloc, started);
-                    load.labels.AddRange(instruction.labels);
-                    instruction.labels.Clear();
-                    load.blocks.AddRange(instruction.blocks);
-                    instruction.blocks.Clear();
-                    result.Add(load);
-                    result.Add(new CodeInstruction(OpCodes.Ldc_I4, slot));
-                    result.Add(new CodeInstruction(OpCodes.Call, exit));
-                }
-                result.Add(instruction);
-            }
-            return result;
+            if (!s_SlotOf.TryGetValue(__originalMethod, out slot)) return;
+            __state.Slot = slot;
+            __state.Epoch = s_Epoch;
+            __state.Started = Stopwatch.GetTimestamp();
         }
 
-        internal static bool CanInstrument(List<CodeInstruction> body)
+        internal static Exception AfterCall(Exception __exception, CallState __state)
         {
-            if (body == null || body.Count == 0) return false;
-            for (int i = 0; i < body.Count; i++)
+            if (__state.Started != 0 && __state.Epoch == s_Epoch)
             {
-                OpCode op = body[i].opcode;
-                if (op == OpCodes.Tailcall || op == OpCodes.Jmp) return false;
+                s_SlotTicks[__state.Slot] += Stopwatch.GetTimestamp() - __state.Started;
+                s_SlotCalls[__state.Slot]++;
+                if (__exception != null) s_SlotFailures[__state.Slot]++;
             }
-            return true;
+            return __exception;
+        }
+
+        internal static long FailuresRecordedFor(MethodBase method)
+        {
+            int slot;
+            return method != null && s_SlotOf.TryGetValue(method, out slot) ? s_SlotFailures[slot] : -1L;
         }
 
         public static void BeginLoad()
         {
             if (!Enabled) return;
-            for (int i = 0; i < s_SlotTicks.Length; i++) { s_SlotTicks[i] = 0; s_SlotCalls[i] = 0; s_FrameBaseline[i] = 0; }
+            s_Session = false;
+            s_Epoch++;
+            for (int i = 0; i < s_SlotTicks.Length; i++) { s_SlotTicks[i] = 0; s_SlotCalls[i] = 0; s_SlotFailures[i] = 0; s_FrameBaseline[i] = 0; }
             s_FrameStart = Stopwatch.GetTimestamp();
             s_Armed = true;
         }
 
+        public static void TickSession()
+        {
+            if (!Enabled || !Initialized)
+            {
+                if (s_Session) CancelLoad();
+                return;
+            }
+            var sc = SuperController.singleton;
+            bool eligible = LogUtil.IsStartupReadyLogged()
+                && sc != null && !sc.isLoading && !sc.freezeAnimation && Application.isFocused
+                && PendingCount == 0;
+            long now = Stopwatch.GetTimestamp();
+            if (!eligible)
+            {
+                if (s_Session) CancelLoad();
+                s_NextSession = now + Stopwatch.Frequency * 5;
+                return;
+            }
+            if (!s_Session)
+            {
+                if (s_Armed || now < s_NextSession) return;
+                BeginLoad();
+                s_Session = true;
+                s_SessionStarted = now;
+                s_SessionBudget = SessionBudget();
+                foreach (var cost in s_SessionCosts) cost.Reset();
+                return;
+            }
+            for (int i = 0; i < s_SlotNames.Count; i++)
+            {
+                s_SessionCosts[i].Add((s_SlotTicks[i] - s_FrameBaseline[i]) * 1000d / Stopwatch.Frequency,
+                    s_SessionBudget);
+                s_FrameBaseline[i] = s_SlotTicks[i];
+            }
+            if (now - s_SessionStarted < Stopwatch.Frequency * 5) return;
+            s_Armed = s_Session = false;
+            s_NextSession = now + Stopwatch.Frequency * 30;
+            for (int rank = 0; rank < TopPerFrame; rank++)
+            {
+                int i = -1;
+                for (int slot = 0; slot < s_SessionCosts.Count; slot++)
+                {
+                    var candidate = s_SessionCosts[slot];
+                    if (!candidate.Sustained || (i >= 0 && candidate.TotalMs <= s_SessionCosts[i].TotalMs)) continue;
+                    bool taken = false;
+                    for (int previous = 0; previous < rank; previous++)
+                        if (s_PickBuf[previous] == slot) { taken = true; break; }
+                    if (!taken) i = slot;
+                }
+                if (i < 0) break;
+                s_PickBuf[rank] = i;
+                var cost = s_SessionCosts[i];
+                VPBLogger.Perf.LogMessage("[VPB.Health] SUSTAINED_CALLBACK_COST " + s_SlotNames[i]
+                    + " mean_ms_per_frame=" + (cost.TotalMs / cost.Frames).ToString("0.00")
+                    + " slow_frames=" + cost.SlowFrames + "/" + cost.Frames
+                    + " calls=" + s_SlotCalls[i] + " failures=" + s_SlotFailures[i]
+                    + " | inclusive across instances; nested methods overlap; CPU cost is not GPU time",
+                    showInGame: true);
+            }
+        }
+
+        static double SessionBudget()
+        {
+            try
+            {
+                if (XrUtils.IsVrActive() && UnityEngine.XR.XRDevice.refreshRate > 0)
+                    return 1000d / UnityEngine.XR.XRDevice.refreshRate;
+                int target = Application.targetFrameRate;
+                if (QualitySettings.vSyncCount > 0 && Screen.currentResolution.refreshRate > 0)
+                {
+                    int syncTarget = Screen.currentResolution.refreshRate / QualitySettings.vSyncCount;
+                    target = target > 0 ? Math.Min(target, syncTarget) : syncTarget;
+                }
+                return target > 0 ? 1000d / target : 1000d / 60;
+            }
+            catch { return 1000d / 60; }
+        }
+
         public static void Tick()
         {
+            if (!Enabled) { CancelLoad(); return; }
             if (!s_Armed) return;
             long now = Stopwatch.GetTimestamp();
             double frameMs = (now - s_FrameStart) * 1000.0 / Stopwatch.Frequency;
@@ -535,20 +620,26 @@ namespace VPB
                 s_Sb.Append(frameMs.ToString("0"));
                 s_Sb.Append("ms | ");
 
-                double attributedMs = 0.0;
+                double inclusiveMs = 0.0;
                 int n = s_SlotNames.Count;
                 for (int i = 0; i < n; i++)
-                    attributedMs += (s_SlotTicks[i] - s_FrameBaseline[i]) * 1000.0 / Stopwatch.Frequency;
+                    inclusiveMs += (s_SlotTicks[i] - s_FrameBaseline[i]) * 1000.0 / Stopwatch.Frequency;
 
-                s_Sb.Append("attributed=");
-                s_Sb.Append(attributedMs.ToString("0"));
-                s_Sb.Append("ms unattributed=");
-                s_Sb.Append(Math.Max(0.0, frameMs - attributedMs).ToString("0"));
-                s_Sb.Append("ms | top=");
+                s_Sb.Append("inclusive_method_sum=");
+                s_Sb.Append(inclusiveMs.ToString("0"));
+                s_Sb.Append("ms (nested calls overlap; not a wall-time breakdown) | top_inclusive=");
                 AppendTop(s_Sb, TopPerFrame, true);
-                LogUtil.LogWarning(s_Sb.ToString());
+                VPBLogger.Perf.LogMessage(s_Sb.ToString(), showInGame: true);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                VPBLogger.Perf.LogWarning("Slow-frame profile output failed: " + ex, showInGame: true);
+            }
+        }
+
+        internal static void CancelLoad()
+        {
+            s_Armed = s_Session = false;
         }
 
         public static void EndLoad()
@@ -565,12 +656,15 @@ namespace VPB
                     s_Sb.Append(" not_yet_patched=");
                     s_Sb.Append(PendingCount);
                 }
-                s_Sb.Append(" | top=");
+                s_Sb.Append(" | top_inclusive (nested calls overlap)=");
                 for (int i = 0; i < s_SlotNames.Count; i++) s_FrameBaseline[i] = 0;
                 AppendTop(s_Sb, TopPerLoad, false);
-                LogUtil.LogWarning(s_Sb.ToString());
+                VPBLogger.Perf.LogMessage(s_Sb.ToString(), showInGame: true);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                VPBLogger.Perf.LogWarning("Load attribution output failed: " + ex, showInGame: true);
+            }
         }
 
         static void AppendTop(StringBuilder sb, int count, bool frameDelta)
@@ -600,6 +694,7 @@ namespace VPB
                 sb.Append('=');
                 sb.Append(ms.ToString("0"));
                 sb.Append("ms");
+                if (s_SlotFailures[best] > 0) sb.Append(" failures_since_load_start=").Append(s_SlotFailures[best]);
                 if (!frameDelta)
                 {
                     sb.Append('/');

@@ -76,6 +76,41 @@ namespace VPB
             RestorePreservedUserTagAvailScroll();
         }
 
+        private void ToggleLooksLikeSelectionMode()
+        {
+            bool single = !VPBConfig.Instance.GalleryLooksLikeSingleSelection;
+            if (!VPBConfig.Instance.SetGalleryLooksLikeSingleSelection(single))
+            {
+                ShowTagPreferenceSaveFailed();
+                return;
+            }
+            RefreshLooksLikeSelectionMode(single);
+            if (Gallery.singleton == null) return;
+            foreach (GalleryPanel panel in Gallery.singleton.Panels)
+                if (panel != null && panel != this)
+                    panel.RefreshLooksLikeSelectionMode(single);
+        }
+
+        private void RefreshLooksLikeSelectionMode(bool single)
+        {
+            if (single)
+            {
+                List<TitleSearchChip> chips = _titleSearchChips;
+                if (!HasTitleSearchChips())
+                {
+                    chips = new List<TitleSearchChip>();
+                    GalleryTitleSearchChipUtil.HydrateFromQuery(nameFilterQuery, chips);
+                }
+                if (GalleryTitleSearchChipUtil.KeepLastIncludedSubject(chips))
+                {
+                    if (chips != _titleSearchChips) _titleSearchChips.AddRange(chips);
+                    ApplySerializedTitleSearchChips();
+                }
+            }
+            RebindLookFacetVirtHighlightsIfOpen();
+            RefreshUserTagHubHighlightsIfOpen();
+        }
+
         private void SetUserTagFilterCombineMode(string value, bool save)
         {
             if (!VPBConfig.Instance.SetGalleryUserTagFilterCombineMode(value, save))

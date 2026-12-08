@@ -38,6 +38,7 @@ namespace VPB
                 case "cat_general": return VPBTranslation.T("settings.section.cat_general", "Categories");
                 case "tags": return VPBTranslation.T("settings.section.tags", "Tags");
                 case "search": return VPBTranslation.T("settings.section.search", "Search");
+                case "plugin_datapacks": return VPBTranslation.T("settings.section.datapacks", "Data pack filters");
                 case "options": return VPBTranslation.T("settings.section.options", "Options");
                 case "visibility": return VPBTranslation.T("settings.section.visibility", "Visibility");
                 case "keys_rules": return VPBTranslation.T("settings.section.keys_rules", "When shortcuts are active");

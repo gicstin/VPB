@@ -518,8 +518,6 @@ namespace VPB
                     prt.anchorMin = new Vector2(0f, 1f);
                     prt.anchorMax = new Vector2(1f, 1f);
                     prt.pivot = new Vector2(0.5f, 1f);
-                    prt.offsetMin = new Vector2(defMin.x, -(h + pinnedH));
-                    prt.offsetMax = new Vector2(defMax.x, -h);
                 }
                 else
                     pinnedStrip.SetActive(false);
@@ -537,54 +535,36 @@ namespace VPB
                 }
                 catch { }
             }
-            float topChrome = h + pinnedH;
-            float minVp = Mathf.Max(72f, SideTabVirtRowStridePx() * 3f);
-            if (availH > 1f)
+            string category = currentCategoryTitle ?? (titleText != null ? titleText.text : "") ?? "";
+            bool showFooter = footer != null && VpbLocalDatabase.IsGalleryAllVarPseudoCategory(category);
+            float footerH = showFooter ? UserTagsAvailFooterHeightPx() : 0f;
+            float chromeH = h + pinnedH + footerH;
+            // Shrink fixed controls in short panes so the first visible tag stays clickable.
+            float rowReserve = Mathf.Min(SideTabVirtRowStridePx(), availH * 0.5f);
+            float fit = availH > 1f && chromeH > 0f ? Mathf.Min(1f, (availH - rowReserve) / chromeH) : 1f;
+            Vector3 scale = new Vector3(fit, fit, 1f);
+            srt.localScale = scale;
+            if (pinnedStrip != null && pinnedStrip.activeSelf)
             {
-                float maxChrome = Mathf.Max(0f, availH - minVp);
-                if (topChrome > maxChrome)
-                    topChrome = maxChrome;
+                RectTransform prt = pinnedStrip.GetComponent<RectTransform>();
+                prt.localScale = scale;
+                prt.offsetMin = new Vector2(defMin.x, -(h * fit + pinnedH));
+                prt.offsetMax = new Vector2(defMax.x, -h * fit);
             }
+            vp.offsetMin = new Vector2(defMin.x, defMin.y + footerH * fit);
+            vp.offsetMax = new Vector2(defMax.x, defMax.y - (h + pinnedH) * fit);
 
-            vp.offsetMin = defMin;
-            vp.offsetMax = new Vector2(defMax.x, defMax.y - topChrome);
-
-            // Footer: Inherit Tags toggle only for ALL VAR, pinned to bottom of Available half.
-            if (footer != null)
+            if (footer != null) footer.SetActive(showFooter);
+            if (showFooter)
             {
-                bool showFooter = false;
-                try
-                {
-                    string cat = currentCategoryTitle ?? (titleText != null ? titleText.text : "") ?? "";
-                    showFooter = VpbLocalDatabase.IsGalleryAllVarPseudoCategory(cat);
-                }
-                catch { showFooter = false; }
-
-                if (!showFooter)
-                {
-                    footer.SetActive(false);
-                }
-                else
-                {
-                    float fh = UserTagsAvailFooterHeightPx();
-                    footer.SetActive(true);
-                    RectTransform frt = footer.GetComponent<RectTransform>();
-                    frt.anchorMin = new Vector2(0f, 0f);
-                    frt.anchorMax = new Vector2(1f, 0f);
-                    frt.pivot = new Vector2(0.5f, 0f);
-                    frt.offsetMin = new Vector2(defMin.x, 0f);
-                    frt.offsetMax = new Vector2(defMax.x, fh);
-                    float bottomInset = fh;
-                    // Keep min viewport after footer inset too.
-                    if (availH > 1f)
-                    {
-                        float maxBottom = Mathf.Max(0f, availH - topChrome - minVp);
-                        if (bottomInset > maxBottom) bottomInset = maxBottom;
-                    }
-                    vp.offsetMin = new Vector2(defMin.x, defMin.y + bottomInset);
-
-                    EnsureUserTagInheritVarToChildrenButtonInFooter(footer.transform);
-                }
+                RectTransform frt = footer.GetComponent<RectTransform>();
+                frt.anchorMin = new Vector2(0f, 0f);
+                frt.anchorMax = new Vector2(1f, 0f);
+                frt.pivot = new Vector2(0.5f, 0f);
+                frt.offsetMin = new Vector2(defMin.x, 0f);
+                frt.offsetMax = new Vector2(defMax.x, footerH);
+                frt.localScale = scale;
+                EnsureUserTagInheritVarToChildrenButtonInFooter(footer.transform);
             }
 
             try
@@ -1211,10 +1191,23 @@ namespace VPB
             return SideTabRowHeightPx(ChromeScale);
         }
 
+        private bool LookapediaFilterActionsAvailable()
+        {
+            return _userTagAvailMode == UserTagAvailMode.FilterByTags
+                && VPBConfig.Instance != null && VPBConfig.Instance.DataPackLookapediaEnabled;
+        }
+
+        private bool HasPinnedLookapediaControls(UserTagSideTabEntry row)
+        {
+            return row.Count == UserTagLooksBucketHeaderSentinel && LookapediaFilterActionsAvailable()
+                && PackBucketExpanded(PackAvailBucketKind.LooksLike);
+        }
+
         private float UserTagsAvailPinnedStickyHeightPx()
         {
             int n = _userTagStickyRows != null ? _userTagStickyRows.Count : 0;
             if (n <= 0) return 0f;
+            if (_userTagStickyRows.Exists(HasPinnedLookapediaControls)) n += 2;
             float s = ChromeScale;
             float rowH = UserTagPinnedRowHeightPx();
             float gap = GalleryUiDesignTokens.SideTabRowSpacingRef * s;
@@ -1297,7 +1290,16 @@ namespace VPB
             var stickyBtns = new GameObject[count];
             for (int ri = 0; ri < count; ri++)
             {
-                GameObject btnGO = UI.CreateUIButton(strip, 170, 35, "", 18, 0, 0, AnchorPresets.middleLeft, null);
+                bool looksControls = HasPinnedLookapediaControls(_userTagStickyRows[ri]);
+                GameObject parent = strip;
+                if (looksControls)
+                {
+                    parent = new GameObject("LooksLikeHeader", typeof(RectTransform));
+                    parent.transform.SetParent(strip.transform, false);
+                    UI.AddHLG(parent, GalleryUiDesignTokens.SideTabRowSpacingRef * ChromeScale, childForceExpandWidth: false);
+                    UI.AddLE(parent, minHeight: rowH, preferredHeight: rowH, flexibleWidth: 1f);
+                }
+                GameObject btnGO = UI.CreateUIButton(parent, 170, 35, "", 18, 0, 0, AnchorPresets.middleLeft, null);
                 AddHoverDelegate(btnGO);
                 LayoutElement le = btnGO.GetComponent<LayoutElement>();
                 if (le == null) le = btnGO.AddComponent<LayoutElement>();
@@ -1305,6 +1307,21 @@ namespace VPB
                 le.preferredHeight = rowH;
                 le.flexibleWidth = 1f;
                 stickyBtns[ri] = btnGO;
+                if (looksControls)
+                {
+                    bool single = VPBConfig.Instance.GalleryLooksLikeSingleSelection;
+                    GameObject mode = CreateTabButton(parent.transform, single ? "S" : "M", ColorLooksLike, single,
+                        ToggleLooksLikeSelectionMode, null, tooltip: VPBTranslation.T("gallery.usertags.looks_selection_tip",
+                            "S selects one Looks like name. M lets you select multiple names. Click to switch."));
+                    mode.name = "LooksLikeSelectionMode";
+                    LayoutElement modeSize = mode.GetComponent<LayoutElement>();
+                    modeSize.minWidth = modeSize.preferredWidth = rowH;
+                    modeSize.flexibleWidth = 0f;
+                    CreateTabButton(strip.transform, LookapediaActionLabel(false), ColorLooksLike, false,
+                        () => ConfirmLookapediaAction(false, backgroundBoxGO), null).name = "LookapediaUpdateAction";
+                    CreateTabButton(strip.transform, LookapediaActionLabel(true), ColorLooksLike, false,
+                        () => ConfirmLookapediaAction(true, backgroundBoxGO), null).name = "LookapediaClearAction";
+                }
             }
 
             try { LayoutRebuilder.ForceRebuildLayoutImmediate(strip.GetComponent<RectTransform>()); } catch { }

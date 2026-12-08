@@ -107,7 +107,11 @@ namespace VPB
             CaptureSettingsFloatGeometryToMemory();
             PersistSettingsFloatGeometry();
             if (_settingsFloatRoot != null)
+            {
+                if (_confirmOverlayGO != null && _confirmOverlayGO.transform.IsChildOf(_settingsFloatRoot.transform))
+                    ConfirmOverlayCancel();
                 _settingsFloatRoot.SetActive(false);
+            }
             MarkSessionArrangementDirty();
             try { InvalidateTaskChrome(); RefreshTaskChrome(force: true); } catch { }
             try

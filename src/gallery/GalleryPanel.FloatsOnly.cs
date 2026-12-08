@@ -158,6 +158,7 @@ namespace VPB
 
         private void FloatsOnlyUpdateTick()
         {
+            try { DataPackStatusRowTick(); } catch { }
             try { PumpInsightsContentSearch(); } catch { }
             try { ApplyVamMenuGateVisibility(); } catch { }
             try { GalleryVrThumbstickScroll.TickOncePerFrame(); } catch { }

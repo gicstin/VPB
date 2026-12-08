@@ -25,7 +25,6 @@ namespace VPB
                     "CREATE TABLE IF NOT EXISTS gallery_user_tag_category_order (category_id INTEGER PRIMARY KEY REFERENCES gallery_user_tag_category(id) ON DELETE CASCADE, position INTEGER NOT NULL);");
                 MetaSet(conn, "schema_migration:user_tag_display_order_v1", "1");
             }
-            BumpMetaSchemaVersionAfterUserTagTables(conn);
         }
 
         private static void TryEnsureGalleryItemUserTagSchemaV11(VpbSqlite3.Connection conn)
@@ -193,23 +192,6 @@ namespace VPB
             }
             distinctBadCharsHuman = sb.ToString();
             return true;
-        }
-
-        private static void BumpMetaSchemaVersionAfterUserTagTables(VpbSqlite3.Connection conn)
-        {
-            try
-            {
-                string v = MetaGet(conn, "schema_version");
-                int mv;
-                if (int.TryParse(v, out mv) && mv >= SchemaVersion) return;
-                using (var st = conn.Prepare("INSERT OR REPLACE INTO meta(k,v) VALUES(?,?)"))
-                {
-                    st.BindText(1, "schema_version");
-                    st.BindText(2, SchemaVersion.ToString());
-                    st.Step();
-                }
-            }
-            catch { }
         }
 
         private static void AppendSqlActiveUserTagExistsAll(StringBuilder sb, List<string> bindNamesOut, HashSet<string> activeUserTags, string mAlias, string categoryLiteral = null)

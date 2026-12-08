@@ -418,6 +418,7 @@ namespace VPB
             VamStartupProfilerPatches.ApplySafe(m_Harmony);
             VamStartupOptimizationPatches.Apply(m_Harmony);
             VamLoadPerfHooks.Apply(m_Harmony);
+            CustomUnityAssetOptimization.Apply(m_Harmony);
             m_Harmony.PatchAll(typeof(PatchAssetLoader));
 
             if (VPBConfig.Instance.IsDevMode)
@@ -430,9 +431,14 @@ namespace VPB
             DAZClothingHook.PatchAll(m_Harmony);
             DAZHairSwapHook.PatchAll(m_Harmony);
             VpbPerfHairHook.PatchAll(m_Harmony);
+            MorphEvaluationHook.PatchAll(m_Harmony);
+            HairRenderPreparationHook.PatchAll(m_Harmony);
             VpbCatalogRefreshHook.PatchAll(m_Harmony);
+            IncrementalMorphCatalogHook.PatchAll(m_Harmony);
+            FavoriteMorphCatalogHook.PatchAll(m_Harmony);
             ThirdPartyFixHook.PatchAll(m_Harmony);
             StateMachineDiagnostic.PatchAll(m_Harmony);
+            LogUtil.RegisterPostReadyOnce(() => VamLoadPerfHooks.ReportInstalledHooks(m_Harmony));
 
             InitUpdater();
             try { VpbPerfController.Initialize(); } catch { }
@@ -637,6 +643,7 @@ namespace VPB
             try { VpbPackageInsightScanner.Shutdown(); } catch { }
             try { VpbRandomHistory.Flush(); } catch { }
             try { VpbPerfController.Shutdown(); } catch { }
+            try { HairRenderPreparationHook.Shutdown(); } catch { }
             try { UI.ClearIconSpriteCache(); } catch { }
             try { DAZClothingHook.ResetTransientState(); } catch { }
             try { GalleryLayoutPresetStore.ResetForTeardown(); } catch { }
@@ -915,6 +922,7 @@ namespace VPB
         void Update()
         {
             VPBLogger.Poll();
+            UpdateWindowHeartbeat();
             EnsureAtomAddedSubscription();
             VpbFrameRate.Tick();
             try { VpbPassthrough.Tick(); } catch { }

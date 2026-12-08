@@ -283,6 +283,7 @@
     <Compile Include="src\util\VpbAtomicTextFile.cs" />
     <Compile Include="src\util\JsonUidSetStore.cs" />
     <Compile Include="src\util\VPBLogger.cs" />
+    <Compile Include="src\util\VpbRuntimeHealth.cs" />
     <Compile Include="src\util\VpbLogRepeatGovernor.cs" />
     <Compile Include="src\util\VpbSessionLog.cs" />
     <Compile Include="src\util\VpbDiagnosticLogLevel.cs" />
@@ -309,8 +310,13 @@
     <Compile Include="src\perf\VpbPerfSnapshot.cs" />
     <Compile Include="src\perf\VpbPerfController.cs" />
     <Compile Include="src\hook\VpbPerfHairHook.cs" />
+    <Compile Include="src\hook\MorphEvaluationHook.cs" />
+    <Compile Include="src\hook\CustomUnityAssetOptimization.cs" />
+    <Compile Include="src\hook\HairRenderPreparationHook.cs" />
     <Compile Include="src\hook\VpbCatalogRefreshGuard.cs" />
     <Compile Include="src\hook\VpbCatalogRefreshHook.cs" />
+    <Compile Include="src\hook\FavoriteMorphCatalogHook.cs" />
+    <Compile Include="src\hook\IncrementalMorphCatalogHook.cs" />
     <Compile Include="src\util\VamStartupProfiler.cs" />
     <Compile Include="src\util\VamStartupOptimizations.cs" />
     <Compile Include="src\util\VpbPackageIndexDiagnostics.cs" />
@@ -413,6 +419,7 @@
     <Compile Include="src\unity-object-pool\PoolManager.cs" />
     <Compile Include="src\unity-object-pool\Singleton.cs" />
     <Compile Include="src\VamHookPlugin.cs" />
+    <Compile Include="src\VamHookPlugin.WindowHeartbeat.cs" />
     <Compile Include="src\VpbCompanionServer.cs" />
     <Compile Include="src\VamHookPlugin.I18n.cs" />
     <Compile Include="src\VamHookPlugin.Settings.cs" />
@@ -457,6 +464,9 @@
     <Compile Include="src\gallery\index\VpbLocalDatabase.DataPackPrefs.cs" />
     <Compile Include="src\datapack\VpbDataPackFile.cs" />
     <Compile Include="src\datapack\VpbDataPackService.cs" />
+    <Compile Include="src\datapack\VpbLookapediaUpdate.cs" />
+    <Compile Include="src\datapack\VpbLookapediaCatalog.cs" />
+    <Compile Include="src\datapack\VpbLookPackageNames.cs" />
     <Compile Include="src\gallery\index\VpbLocalDatabase.HideMarkers.cs" />
     <Compile Include="src\gallery\index\VpbLocalDatabase.ClothingFootprint.cs" />
     <Compile Include="src\gallery\index\VpbLocalDatabase.Similar.cs" />
@@ -714,6 +724,7 @@
     <Compile Include="src\hook\FileManagement\FileManager.cs" />
     <Compile Include="src\hook\FileManagement\FileManagerBridge.cs" />
     <Compile Include="src\hook\FileManagement\VamNativePackageListing.cs" />
+    <Compile Include="src\hook\FileManagement\PackagePathProbeCache.cs" />
     <Compile Include="src\hook\FileManagement\VamPathFastPaths.cs" />
     <Compile Include="src\hook\FileManagement\FileStat.cs" />
     <Compile Include="src\hook\FileManagement\SystemFileEntry.cs" />

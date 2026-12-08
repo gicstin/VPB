@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Text;
 using HarmonyLib;
 using UnityEngine;
+using VPB.src.util;
 
 namespace VPB
 {
@@ -11,6 +12,10 @@ namespace VPB
     {
         internal static bool Enabled = true;
         internal static int SlowFrameMs = 250;
+        internal static bool PhaseHookInstalled;
+        internal static int InstalledTimingHooks;
+        internal static int MissingTargets;
+        internal static int PatchFailures;
 
         const int MaxSlowFrames = 12;
         const int MaxPhases = 32;
@@ -61,19 +66,28 @@ namespace VPB
         public static void PatchAll(Harmony harmony)
         {
             if (harmony == null) return;
+            PhaseHookInstalled = false;
+            InstalledTimingHooks = 0;
+            MissingTargets = 0;
+            PatchFailures = 0;
             try
             {
                 var m = AccessTools.Method(typeof(SuperController), "UpdateLoadingStatus", new Type[] { typeof(string) });
                 if (m == null)
                 {
-                    LogUtil.LogWarning("[VPB.Perf] SuperController.UpdateLoadingStatus not found; phase profiling disabled");
-                    return;
+                    MissingTargets++;
+                    VPBLogger.Perf.LogWarning("Scene profile target missing: SuperController.UpdateLoadingStatus(string); phase labels unavailable", showInGame: true);
                 }
-                harmony.Patch(m, prefix: new HarmonyMethod(typeof(VamSceneLoadPhaseProfiler), nameof(PreUpdateLoadingStatus)));
+                else
+                {
+                    harmony.Patch(m, prefix: new HarmonyMethod(typeof(VamSceneLoadPhaseProfiler), nameof(PreUpdateLoadingStatus)));
+                    PhaseHookInstalled = true;
+                }
             }
             catch (Exception ex)
             {
-                LogUtil.LogWarning("[VPB.Perf] phase profiler patch failed: " + ex.Message);
+                PatchFailures++;
+                VPBLogger.Perf.LogWarning("Scene profile target SuperController.UpdateLoadingStatus(string) failed: " + ex, showInGame: true);
             }
 
             Time(harmony, typeof(Resources), "UnloadUnusedAssets", Type.EmptyTypes, nameof(PostUnloadUnusedAssets));
@@ -91,14 +105,21 @@ namespace VPB
             try
             {
                 var m = AccessTools.Method(owner, name, args);
-                if (m == null) return;
+                if (m == null)
+                {
+                    MissingTargets++;
+                    VPBLogger.Perf.LogWarning("Timing target missing: " + owner.FullName + "." + name, showInGame: true);
+                    return;
+                }
                 harmony.Patch(m,
                     prefix: new HarmonyMethod(typeof(VamSceneLoadPhaseProfiler), nameof(PreTimed)),
                     postfix: new HarmonyMethod(typeof(VamSceneLoadPhaseProfiler), postfixName));
+                InstalledTimingHooks++;
             }
             catch (Exception ex)
             {
-                LogUtil.LogWarning("[VPB.Perf] timing patch " + owner.Name + "." + name + " failed: " + ex.Message);
+                PatchFailures++;
+                VPBLogger.Perf.LogWarning("Timing patch " + owner.FullName + "." + name + " failed: " + ex, showInGame: true);
             }
         }
 
@@ -108,14 +129,21 @@ namespace VPB
             {
                 var p = AccessTools.Property(owner, property);
                 var m = p != null ? p.GetGetMethod(true) : null;
-                if (m == null) return;
+                if (m == null)
+                {
+                    MissingTargets++;
+                    VPBLogger.Perf.LogWarning("Timing getter missing: " + owner.FullName + "." + property, showInGame: true);
+                    return;
+                }
                 harmony.Patch(m,
                     prefix: new HarmonyMethod(typeof(VamSceneLoadPhaseProfiler), nameof(PreTimed)),
                     postfix: new HarmonyMethod(typeof(VamSceneLoadPhaseProfiler), postfixName));
+                InstalledTimingHooks++;
             }
             catch (Exception ex)
             {
-                LogUtil.LogWarning("[VPB.Perf] timing patch " + owner.Name + "." + property + " failed: " + ex.Message);
+                PatchFailures++;
+                VPBLogger.Perf.LogWarning("Timing getter patch " + owner.FullName + "." + property + " failed: " + ex, showInGame: true);
             }
         }
 
@@ -209,7 +237,11 @@ namespace VPB
 
         public static void Tick()
         {
-            if (!Enabled) return;
+            if (!Enabled)
+            {
+                if (s_Active || s_WasLoading) CancelLoad();
+                return;
+            }
             var sc = SuperController.singleton;
             bool loading = sc != null && sc.isLoading;
 
@@ -228,6 +260,14 @@ namespace VPB
 
             if (!loading && s_WasLoading) Emit();
             s_WasLoading = loading;
+        }
+
+        internal static void CancelLoad()
+        {
+            s_Active = false;
+            s_WasLoading = false;
+            s_Clock.Stop();
+            VamFrameAttributionProfiler.CancelLoad();
         }
 
         static void Emit()
@@ -292,14 +332,14 @@ namespace VPB
                     }
                 }
 
-                LogUtil.LogWarning(sb.ToString());
-                LogUtil.LogWarning(VamAssetBundleQueue.Status());
+                VPBLogger.Perf.LogMessage(sb.ToString(), showInGame: true);
+                VPBLogger.Perf.LogMessage(VamAssetBundleQueue.Status(), showInGame: true);
                 VamFrameAttributionProfiler.EndLoad();
             }
             catch (Exception ex)
             {
                 s_Active = false;
-                LogUtil.LogWarning("[VPB.Perf] phase profile emit failed: " + ex.Message);
+                VPBLogger.Perf.LogWarning("Scene phase profile emit failed: " + ex, showInGame: true);
             }
         }
 

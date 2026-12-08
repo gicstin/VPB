@@ -23,6 +23,30 @@ namespace VPB
         static FieldInfo _nativeTextureTrackedCacheField;
         static FieldInfo _nativeTextureUseCountField;
 
+        [Flags]
+        internal enum IncompleteGroups
+        {
+            None = 0,
+            VpbImages = 1,
+            IconSprites = 2,
+            GalleryPanels = 4,
+            ThumbnailJobs = 8,
+            ScrollListeners = 16,
+            ButtonPools = 32,
+            PackageUids = 64,
+            BufferPaths = 128,
+            ImageManager = 256,
+            BytePool = 512,
+            OnDemandZstd = 1024,
+            MonoHeap = 2048,
+            AllocatedHeap = 4096,
+            ManagedHeap = 8192,
+            GcCounts = 16384
+        }
+
+        const IncompleteGroups AllGalleryGroups = IncompleteGroups.GalleryPanels | IncompleteGroups.ThumbnailJobs
+            | IncompleteGroups.ScrollListeners | IncompleteGroups.ButtonPools;
+
         [DllImport("kernel32.dll")]
         static extern IntPtr GetCurrentProcess();
 
@@ -52,6 +76,7 @@ namespace VPB
         struct Snapshot
         {
             public bool valid;
+            public IncompleteGroups incomplete;
             public int textureCache;
             public int immediateTextureCache;
             public int thumbnailCache;
@@ -109,7 +134,12 @@ namespace VPB
         {
             try
             {
-                if (!IsEnabled()) return;
+                if (!IsEnabled())
+                {
+                    _prev = default(Snapshot);
+                    _nextEmitRealtime = 0;
+                    return;
+                }
 
                 float now = Time.realtimeSinceStartup;
                 if (now < _nextEmitRealtime) return;
@@ -121,8 +151,8 @@ namespace VPB
             }
             catch (Exception ex)
             {
-                // Telemetry must never destabilize the host plugin.
-                Debug.LogWarning("[VPB] PerfTelemetry exception: " + ex.Message);
+                try { VPB.src.util.VPBLogger.Perf.LogWarning("[VPB.Perf] telemetry capture failed: " + ex, showInGame: true); }
+                catch { }
             }
         }
 
@@ -169,10 +199,11 @@ namespace VPB
                         out s.dispatchedImages,
                         out s.pendingThumbnailCallbacks);
                 }
+                else s.incomplete |= IncompleteGroups.VpbImages;
             }
-            catch { }
+            catch { s.incomplete |= IncompleteGroups.VpbImages; }
 
-            try { s.iconSpriteCache = UI.IconSpriteCacheCount; } catch { }
+            try { s.iconSpriteCache = UI.IconSpriteCacheCount; } catch { s.incomplete |= IncompleteGroups.IconSprites; }
 
             try
             {
@@ -195,13 +226,14 @@ namespace VPB
                                 s.thumbCacheTotalEnqueuedTotal += enq;
                                 s.thumbCacheSavedTotal += saved;
                             }
-                            catch { }
+                            catch { s.incomplete |= IncompleteGroups.ThumbnailJobs; }
                             try
                             {
                                 int listeners = panel.GetScrollListenerCountForTelemetry();
                                 if (listeners >= 0) s.scrollListenerCountTotal += listeners;
+                                else s.incomplete |= IncompleteGroups.ScrollListeners;
                             }
-                            catch { }
+                            catch { s.incomplete |= IncompleteGroups.ScrollListeners; }
                             try
                             {
                                 int fbPool, navPool, fbImg, activeBtns, tabBtns;
@@ -212,22 +244,25 @@ namespace VPB
                                 s.activeButtonsTotal += activeBtns;
                                 s.tabButtonsTotal += tabBtns;
                             }
-                            catch { }
+                            catch { s.incomplete |= IncompleteGroups.ButtonPools; }
                         }
                     }
+                    else s.incomplete |= AllGalleryGroups;
                 }
+                else s.incomplete |= AllGalleryGroups;
             }
-            catch { }
+            catch { s.incomplete |= AllGalleryGroups; }
 
             try
             {
                 // Racy read on Count; acceptable for telemetry. FileManager owns the write lock; we only sample.
                 var pkgs = FileManager.PackagesByUid;
                 s.packagesByUidCount = pkgs != null ? pkgs.Count : 0;
+                if (pkgs == null) s.incomplete |= IncompleteGroups.PackageUids;
             }
-            catch { }
+            catch { s.incomplete |= IncompleteGroups.PackageUids; }
 
-            try { s.dataToPathCount = GenericTextureHook.DataToPathCount; } catch { }
+            try { s.dataToPathCount = GenericTextureHook.DataToPathCount; } catch { s.incomplete |= IncompleteGroups.BufferPaths; }
 
             CaptureProcessMemory(ref s);
             CaptureNativeImageLoaderCounts(ref s);
@@ -250,10 +285,11 @@ namespace VPB
                         out s.ilmRuntimeWriteQueue,
                         out s.ilmRuntimeWriteActive);
                 }
+                else s.incomplete |= IncompleteGroups.ImageManager;
             }
-            catch { }
+            catch { s.incomplete |= IncompleteGroups.ImageManager; }
 
-            try { s.byteArrayPoolRetainedBytes = ByteArrayPool.RetainedBytes; } catch { }
+            try { s.byteArrayPoolRetainedBytes = ByteArrayPool.RetainedBytes; } catch { s.incomplete |= IncompleteGroups.BytePool; }
             try
             {
                 OnDemandZstdWriteQueue.GetTelemetryCounts(
@@ -264,18 +300,18 @@ namespace VPB
                     out s.onDemandZstdReservations,
                     out s.onDemandZstdExclusive);
             }
-            catch { }
+            catch { s.incomplete |= IncompleteGroups.OnDemandZstd; }
 
-            try { s.monoHeap = Profiler.GetMonoUsedSizeLong(); } catch { }
-            try { s.allocHeap = Profiler.GetTotalAllocatedMemoryLong(); } catch { }
-            try { s.managedHeap = GC.GetTotalMemory(false); } catch { }
+            try { s.monoHeap = Profiler.GetMonoUsedSizeLong(); } catch { s.incomplete |= IncompleteGroups.MonoHeap; }
+            try { s.allocHeap = Profiler.GetTotalAllocatedMemoryLong(); } catch { s.incomplete |= IncompleteGroups.AllocatedHeap; }
+            try { s.managedHeap = GC.GetTotalMemory(false); } catch { s.incomplete |= IncompleteGroups.ManagedHeap; }
             try
             {
                 s.gen0 = GC.CollectionCount(0);
                 s.gen1 = GC.CollectionCount(1);
                 s.gen2 = GC.CollectionCount(2);
             }
-            catch { }
+            catch { s.incomplete |= IncompleteGroups.GcCounts; }
 
             return s;
         }
@@ -415,7 +451,17 @@ namespace VPB
                 FormatCount(s.nativeTextureUseCount), DeltaCount(s.nativeTextureUseCount, p.nativeTextureUseCount, p.valid),
                 FormatBytes(s.onDemandZstdReservedBytes), s.onDemandZstdReservations, s.onDemandZstdExclusive ? 1 : 0);
 
-            LogUtil.LogWarning(msg);
+            VPB.src.util.VPBLogger.Perf.LogMessage(msg + FormatCaptureStatus(s.incomplete, p.incomplete, p.valid), showInGame: true);
+        }
+
+        internal static string FormatCaptureStatus(IncompleteGroups current, IncompleteGroups previous, bool previousValid)
+        {
+            string status = current == IncompleteGroups.None ? ""
+                : " | incomplete_groups=" + current + " (values and deltas in these groups are invalid)";
+            if (!previousValid) return status + " | delta_baseline=n/a (all deltas are invalid)";
+            if (previous != IncompleteGroups.None)
+                status += " | delta_baseline_incomplete_groups=" + previous + " (deltas in these groups are invalid)";
+            return status;
         }
 
         static string Delta(int now, int prev)

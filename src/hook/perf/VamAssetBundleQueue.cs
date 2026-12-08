@@ -5,12 +5,15 @@ using System.Reflection;
 using HarmonyLib;
 using MeshVR;
 using UnityEngine;
+using VPB.src.util;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 namespace VPB
 {
     internal static class VamAssetBundleQueue
     {
         internal static bool Enabled = true;
+        internal static bool IsPatched;
         internal static int MaxConcurrent = 3;
         internal const long BundleMemoryBudgetBytes = 512L * 1024L * 1024L;
         static long s_ReservedBytes;
@@ -23,11 +26,41 @@ namespace VPB
         internal static long Failures;
         internal static long Recovered;
 
+        internal sealed class CompletionBudget
+        {
+            readonly long limitTicks;
+            int frame = -1;
+            long spentTicks;
+
+            internal CompletionBudget(long limitTicks) { this.limitTicks = Math.Max(1, limitTicks); }
+
+            internal bool CanRun(int currentFrame)
+            {
+                if (frame != currentFrame)
+                {
+                    frame = currentFrame;
+                    spentTicks = 0;
+                }
+                return spentTicks < limitTicks;
+            }
+
+            internal void Charge(long ticks) { spentTicks += Math.Max(0, ticks); }
+        }
+
+        static readonly CompletionBudget s_CompletionBudget = new CompletionBudget(Stopwatch.Frequency / 500);
+
         sealed class Delivery
         {
             public AssetLoader.AssetBundleFromFileRequest Request;
+            public AssetLoader Owner;
             public AssetBundle Bundle;
+            public AssetBundleRequest Prefetch;
+            public bool PrefetchStarted;
+            public long PrefetchWaitStarted;
+            public long HeadWaitStarted;
+            public bool HeadWaitWarned;
             public bool Ready;
+            public bool Canceled;
         }
 
         sealed class Entry
@@ -82,12 +115,13 @@ namespace VPB
 
         public static void PatchAll(Harmony harmony)
         {
+            IsPatched = false;
             if (harmony == null) return;
             try
             {
                 if (!EnsureReflection())
                 {
-                    LogUtil.LogWarning("[VPB.Perf] AssetLoader internals not found; parallel bundle queue disabled");
+                    VPBLogger.Perf.LogWarning("[VPB.Perf] AssetLoader internals not found; parallel bundle queue disabled", showInGame: true);
                     Enabled = false;
                     return;
                 }
@@ -95,16 +129,20 @@ namespace VPB
                     new Type[] { typeof(AssetLoader.AssetBundleFromFileRequest) });
                 if (m == null)
                 {
-                    LogUtil.LogWarning("[VPB.Perf] AssetLoader.QueueLoadAssetBundleFromFile not found; parallel bundle queue disabled");
+                    VPBLogger.Perf.LogWarning("[VPB.Perf] AssetLoader.QueueLoadAssetBundleFromFile not found; parallel bundle queue disabled", showInGame: true);
                     Enabled = false;
                     return;
                 }
                 harmony.Patch(m, prefix: new HarmonyMethod(typeof(VamAssetBundleQueue), nameof(PreQueueLoadAssetBundleFromFile)));
+                IsPatched = true;
+                VPBLogger.Perf.LogMessage("[VPB.Perf] AssetLoader queue hook installed: enabled=" + Enabled
+                    + " workers=" + MaxConcurrent + " callback_budget_ms=2", showInGame: true);
             }
             catch (Exception ex)
             {
+                IsPatched = false;
                 Enabled = false;
-                LogUtil.LogWarning("[VPB.Perf] parallel bundle queue patch failed: " + ex.Message);
+                VPBLogger.Perf.LogWarning("[VPB.Perf] parallel bundle queue patch failed: " + ex, showInGame: true);
             }
         }
 
@@ -185,7 +223,7 @@ namespace VPB
                 refAdded = true;
                 Served++;
 
-                created = new Delivery { Request = abffr };
+                created = new Delivery { Request = abffr, Owner = loader };
                 s_Delivery.Add(created);
                 EnsureDriver(loader);
 
@@ -193,8 +231,7 @@ namespace VPB
                 if (PathToBundle(loader).TryGetValue(path, out existing))
                 {
                     AlreadyLoaded++;
-                    created.Bundle = existing;
-                    created.Ready = true;
+                    PrepareDelivery(created, existing);
                     return false;
                 }
 
@@ -222,7 +259,7 @@ namespace VPB
                     created.Request = null;
                     created.Ready = true;
                 }
-                LogUtil.LogWarning("[VPB.Perf] bundle queue fell back to VaM loader: " + ex.Message);
+                VPBLogger.Perf.LogWarning("[VPB.Perf] bundle queue fell back to VaM loader: " + ex, showInGame: true);
                 return true;
             }
         }
@@ -294,7 +331,7 @@ namespace VPB
                 try { Messager.singleton.StartCoroutine(RunGuarded(loader, worker)); }
                 catch (Exception ex)
                 {
-                    LogUtil.LogWarning("[VPB.Perf] bundle worker start failed for " + next + ": " + ex.Message);
+                    VPBLogger.Perf.LogWarning("[VPB.Perf] bundle worker start failed for " + next + ": " + ex, showInGame: true);
                     Finish(loader, worker, null);
                 }
             }
@@ -316,7 +353,7 @@ namespace VPB
                 long bytes = entry != null ? entry.Size : 0;
                 if (bytes > 0) return bytes <= long.MaxValue / 2 ? bytes * 2 : long.MaxValue;
             }
-            catch (Exception ex) { LogUtil.LogWarning("[VPB.Perf] bundle size unavailable for " + path + ": " + ex.Message); }
+            catch (Exception ex) { VPBLogger.Perf.LogWarning("[VPB.Perf] bundle size unavailable for " + path + ": " + ex, showInGame: true); }
             return BundleMemoryBudgetBytes;
         }
 
@@ -380,7 +417,7 @@ namespace VPB
                 catch (Exception ex)
                 {
                     failed = true;
-                    LogUtil.LogWarning("[VPB.Perf] bundle load threw for " + worker.Path + ": " + ex.Message);
+                    VPBLogger.Perf.LogWarning("[VPB.Perf] bundle load threw for " + worker.Path + ": " + ex, showInGame: true);
                 }
 
                 if (failed)
@@ -425,37 +462,37 @@ namespace VPB
 
             MVR.FileManagement.VarFileEntry vfe = null;
             try { vfe = VamOnDemandLoader.TryResolveNativeVarFileEntryForImmediateRead(path); }
-            catch (Exception ex) { LogUtil.LogWarning("[VPB.Perf] GetVarFileEntry failed for " + path + ": " + ex.Message); }
+            catch (Exception ex) { VPBLogger.Perf.LogWarning("[VPB.Perf] GetVarFileEntry failed for " + path + ": " + ex, showInGame: true); }
 
             if (vfe != null && vfe.Simulated && vfe.Package != null)
             {
                 string onDisk = vfe.Package.Path + "\\" + vfe.InternalPath;
                 try { abcr = AssetBundle.LoadFromFileAsync(onDisk); }
-                catch (Exception ex) { LogUtil.LogWarning("[VPB.Perf] LoadFromFileAsync failed for " + onDisk + ": " + ex.Message); }
+                catch (Exception ex) { VPBLogger.Perf.LogWarning("[VPB.Perf] LoadFromFileAsync failed for " + onDisk + ": " + ex, showInGame: true); }
             }
             else if (vfe != null)
             {
                 bytes = new byte[vfe.Size];
                 yield return MVR.FileManagement.FileManager.ReadAllBytesCoroutine(vfe, bytes);
                 try { abcr = AssetBundle.LoadFromMemoryAsync(bytes); }
-                catch (Exception ex) { LogUtil.LogWarning("[VPB.Perf] LoadFromMemoryAsync failed for " + path + ": " + ex.Message); }
+                catch (Exception ex) { VPBLogger.Perf.LogWarning("[VPB.Perf] LoadFromMemoryAsync failed for " + path + ": " + ex, showInGame: true); }
                 bytes = null;
             }
             else if (!VamOnDemandLoader.LooksLikePackageEntryPath(path))
             {
                 try { abcr = AssetBundle.LoadFromFileAsync(path); }
-                catch (Exception ex) { LogUtil.LogWarning("[VPB.Perf] LoadFromFileAsync failed for " + path + ": " + ex.Message); }
+                catch (Exception ex) { VPBLogger.Perf.LogWarning("[VPB.Perf] LoadFromFileAsync failed for " + path + ": " + ex, showInGame: true); }
             }
             else
             {
-                LogUtil.LogWarning("[VPB.Perf] assetbundle path is in a VAR but native FileEntry is missing: " + path);
+                VPBLogger.Perf.LogWarning("[VPB.Perf] assetbundle path is in a VAR but native FileEntry is missing: " + path, showInGame: true);
             }
 
             if (abcr != null)
             {
                 yield return abcr;
                 try { result.Bundle = abcr.assetBundle; }
-                catch (Exception ex) { LogUtil.LogWarning("[VPB.Perf] assetBundle fetch failed for " + path + ": " + ex.Message); }
+                catch (Exception ex) { VPBLogger.Perf.LogWarning("[VPB.Perf] assetBundle fetch failed for " + path + ": " + ex, showInGame: true); }
             }
         }
 
@@ -490,10 +527,30 @@ namespace VPB
             {
                 Delivery d = e.Waiters[i];
                 if (d == null || d.Ready) continue;
-                d.Bundle = bundle;
-                d.Ready = true;
+                PrepareDelivery(d, bundle);
             }
             e.Waiters.Clear();
+        }
+
+        static void PrepareDelivery(Delivery delivery, AssetBundle bundle)
+        {
+            delivery.Bundle = bundle;
+            delivery.Ready = true;
+        }
+
+        internal static bool CancelRequest(AssetLoader.AssetBundleFromFileRequest request)
+        {
+            if (request == null) return false;
+            for (int i = s_DeliveryHead; i < s_Delivery.Count; i++)
+            {
+                Delivery delivery = s_Delivery[i];
+                if (delivery != null && ReferenceEquals(delivery.Request, request))
+                {
+                    delivery.Canceled = true;
+                    return true;
+                }
+            }
+            return false;
         }
 
         static void Finish(AssetLoader loader, Worker worker, AssetBundle bundle)
@@ -523,7 +580,7 @@ namespace VPB
                     if (bundle == null)
                     {
                         Failures++;
-                        SuperController.LogError("Error during attempt to load assetbundle " + worker.Path + ". Not valid");
+                        VPBLogger.Perf.LogError("[VPB.Perf] AssetBundle load completed without a valid bundle: path=" + worker.Path, showInGame: true);
                     }
                     else
                     {
@@ -536,7 +593,7 @@ namespace VPB
             catch (Exception ex)
             {
                 Failures++;
-                LogUtil.LogWarning("[VPB.Perf] bundle finish failed for " + worker.Path + ": " + ex.Message);
+                VPBLogger.Perf.LogWarning("[VPB.Perf] bundle finish failed for " + worker.Path + ": " + ex, showInGame: true);
             }
             finally
             {
@@ -556,9 +613,9 @@ namespace VPB
                         Pump(currentLoader);
                     }
                 }
-                catch (Exception ex) { LogUtil.LogWarning("[VPB.Perf] bundle pump failed: " + ex.Message); }
+                catch (Exception ex) { VPBLogger.Perf.LogWarning("[VPB.Perf] bundle pump failed: " + ex, showInGame: true); }
                 try { Drain(); }
-                catch (Exception ex) { LogUtil.LogWarning("[VPB.Perf] bundle drain failed: " + ex.Message); }
+                catch (Exception ex) { VPBLogger.Perf.LogWarning("[VPB.Perf] bundle drain failed: " + ex, showInGame: true); }
             }
         }
 
@@ -572,21 +629,69 @@ namespace VPB
                 {
                     Delivery d = s_Delivery[s_DeliveryHead];
                     if (d == null) { s_DeliveryHead++; continue; }
-                    if (!d.Ready) break;
+                    if (!d.Ready) { NoteHeadWait(d, "bundle read"); break; }
+                    bool currentOwner = ReferenceEquals(d.Owner, Singleton());
+                    bool canceled = d.Canceled || !currentOwner || CustomUnityAssetOptimization.IsObsolete(d.Request);
+                    if (!canceled && !s_CompletionBudget.CanRun(Time.frameCount))
+                    {
+                        NoteHeadWait(d, "completion budget");
+                        break;
+                    }
+                    if (!canceled && !d.PrefetchStarted)
+                    {
+                        d.PrefetchStarted = true;
+                        d.Prefetch = CustomUnityAssetOptimization.Prefetch(d.Request, d.Bundle);
+                        if (d.Prefetch != null) d.PrefetchWaitStarted = Stopwatch.GetTimestamp();
+                    }
+                    if (d.Prefetch != null && !d.Prefetch.isDone) { NoteHeadWait(d, "prefab prefetch"); break; }
 
                     s_DeliveryHead++;
                     var req = d.Request;
                     AssetBundle ready = d.Bundle;
+                    AssetBundleRequest prefetch = d.Prefetch;
+                    RecordDeliveryWait(d, canceled);
                     d.Request = null;
                     d.Bundle = null;
+                    d.Prefetch = null;
+                    d.Owner = null;
                     if (req == null) continue;
+                    if (canceled)
+                    {
+                        long releaseStarted = VpbPerfDiag.CachedEnabled ? Stopwatch.GetTimestamp() : 0;
+                        bool releaseFailed = false;
+                        try { if (currentOwner) AssetLoader.DoneWithAssetBundleFromFile(req.path); }
+                        catch (Exception ex)
+                        {
+                            releaseFailed = true;
+                            VPBLogger.Perf.LogError("[VPB.Perf] Canceled bundle reference release failed: "
+                                + CustomUnityAssetOptimization.DescribeRequest(req) + " exception=" + ex, showInGame: true);
+                            throw;
+                        }
+                        finally
+                        {
+                            if (releaseStarted != 0)
+                                LogUtil.PerfAdd("vam_bundle_cancellation", (Stopwatch.GetTimestamp() - releaseStarted) * 1000.0 / Stopwatch.Frequency, 0, releaseFailed);
+                        }
+                        continue;
+                    }
 
                     req.assetBundle = ready;
+                    long callbackStart = Stopwatch.GetTimestamp();
+                    bool callbackFailed = false;
                     try { if (req.callback != null) req.callback(req); }
                     catch (Exception ex)
                     {
-                        LogUtil.LogWarning("[VPB.Perf] bundle callback threw for "
-                            + (req.path ?? "?") + ": " + ex.Message);
+                        callbackFailed = true;
+                        VPBLogger.Perf.LogError("[VPB.Perf] Bundle completion callback failed: "
+                            + CustomUnityAssetOptimization.DescribeRequest(req) + " exception=" + ex, showInGame: true);
+                    }
+                    finally
+                    {
+                        long callbackTicks = Stopwatch.GetTimestamp() - callbackStart;
+                        s_CompletionBudget.Charge(callbackTicks);
+                        if (VpbPerfDiag.CachedEnabled)
+                            LogUtil.PerfAdd("vam_bundle_callback", callbackTicks * 1000.0 / Stopwatch.Frequency, 0, callbackFailed);
+                        GC.KeepAlive(prefetch);
                     }
                 }
 
@@ -607,6 +712,24 @@ namespace VPB
             }
         }
 
+        static void RecordDeliveryWait(Delivery delivery, bool canceled)
+        {
+            try
+            {
+                bool prefetchFailed = delivery.Prefetch != null && !canceled && delivery.Prefetch.asset == null;
+                if (prefetchFailed)
+                    VPBLogger.Perf.LogWarning("[VPB.Perf] Prefab prefetch completed without an asset: "
+                        + CustomUnityAssetOptimization.DescribeRequest(delivery.Request), showInGame: true);
+                if (!VpbPerfDiag.CachedEnabled) return;
+                long now = Stopwatch.GetTimestamp();
+                if (delivery.PrefetchWaitStarted != 0)
+                    LogUtil.PerfAdd("vam_cua_prefetch_wait", (now - delivery.PrefetchWaitStarted) * 1000.0 / Stopwatch.Frequency, 0, prefetchFailed);
+                if (delivery.HeadWaitStarted != 0)
+                    LogUtil.PerfAdd("vam_bundle_head_wait", (now - delivery.HeadWaitStarted) * 1000.0 / Stopwatch.Frequency, 0);
+            }
+            catch { }
+        }
+
         static void EnsureDriver(AssetLoader loader)
         {
             if (loader == null) return;
@@ -619,10 +742,21 @@ namespace VPB
             {
                 if (Time.realtimeSinceStartup - s_DriverTickRealtime < DriverStallSeconds) return;
                 Recovered++;
-                LogUtil.LogWarning("[VPB.Perf] bundle driver unresponsive; restarting");
+                VPBLogger.Perf.LogWarning("[VPB.Perf] bundle driver unresponsive; restarting", showInGame: true);
             }
 
             StartDriver(loader);
+        }
+
+        static void NoteHeadWait(Delivery delivery, string phase)
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (delivery.HeadWaitStarted == 0) delivery.HeadWaitStarted = now;
+            if (delivery.HeadWaitWarned || (now - delivery.HeadWaitStarted) / (double)Stopwatch.Frequency < StallSeconds) return;
+            delivery.HeadWaitWarned = true;
+            VPBLogger.Perf.LogWarning("[VPB.Perf] Bundle queue head waiting at least " + StallSeconds
+                + " seconds: phase=" + phase + " canceled=" + delivery.Canceled + " "
+                + CustomUnityAssetOptimization.DescribeRequest(delivery.Request), showInGame: true);
         }
 
         static void AdoptLoader(AssetLoader loader)
@@ -676,7 +810,7 @@ namespace VPB
                 }
                 catch (Exception ex)
                 {
-                    LogUtil.LogWarning("[VPB.Perf] bundle driver tick failed: " + ex.Message);
+                    VPBLogger.Perf.LogWarning("[VPB.Perf] bundle driver tick failed: " + ex, showInGame: true);
                 }
 
                 if (idle) break;
@@ -692,7 +826,7 @@ namespace VPB
             w.Disowned = true;
             Recovered++;
             Failures++;
-            LogUtil.LogWarning("[VPB.Perf] bundle worker abandoned for " + w.Path + " (" + reason + ")");
+            VPBLogger.Perf.LogWarning("[VPB.Perf] bundle worker abandoned for " + w.Path + " (" + reason + ")", showInGame: true);
 
             Entry e = w.Owner;
             Entry cur;
@@ -729,7 +863,7 @@ namespace VPB
                 s_InFlight.Remove(s_OrphanScratch[i]);
                 Recovered++;
                 Failures++;
-                LogUtil.LogWarning("[VPB.Perf] bundle entry orphaned for " + s_OrphanScratch[i] + "; releasing waiters");
+                VPBLogger.Perf.LogWarning("[VPB.Perf] bundle entry orphaned for " + s_OrphanScratch[i] + "; releasing waiters", showInGame: true);
                 ResolveWaiters(e, null);
             }
             s_OrphanScratch.Clear();
@@ -764,8 +898,8 @@ namespace VPB
                 {
                     Recovered++;
                     head.Ready = true;
-                    LogUtil.LogWarning("[VPB.Perf] bundle delivery orphaned for "
-                        + (head.Request != null ? head.Request.path : "?") + "; releasing queue");
+                    VPBLogger.Perf.LogWarning("[VPB.Perf] bundle delivery orphaned for "
+                        + (head.Request != null ? head.Request.path : "?") + "; releasing queue", showInGame: true);
                     Drain();
                 }
             }

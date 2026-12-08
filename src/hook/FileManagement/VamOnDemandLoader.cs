@@ -575,6 +575,7 @@ namespace VPB
             new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         private static readonly object s_FailedLock = new object();
         private const long FailedRetryCooldownMs = 30000;
+        private static readonly PackagePathProbeCache s_PackagePathProbes = new PackagePathProbeCache(32, 2 * TimeSpan.TicksPerSecond);
         private static readonly LatestUidMissCache s_LatestUidMisses =
             new LatestUidMissCache(1024, FailedRetryCooldownMs * TimeSpan.TicksPerMillisecond);
         private static readonly HashSet<string> s_StartupDeferredScriptUidsLogged =
@@ -727,6 +728,7 @@ namespace VPB
         public static void ClearCache()
         {
             s_LatestUidMisses.Clear();
+            s_PackagePathProbes.Clear();
             lock (s_RegisteredLock)
                 s_RegisteredOnDemand.Clear();
             lock (s_ForcedTargetsLock)
@@ -793,6 +795,7 @@ namespace VPB
         public static void NotifyNativeCatalogRefreshed()
         {
             s_LatestUidMisses.Clear();
+            s_PackagePathProbes.Clear();
             LocalDiskEntryCache.Invalidate();
             bool skipMorphs = VpbCatalogRefreshGuard.SkipPackageMorphRefresh;
             lock (s_CatalogStaleLock)
@@ -1474,6 +1477,7 @@ namespace VPB
             Action run = delegate
             {
                 var timingScope = VamCatalogRefreshProfiler.Begin(reason);
+                var morphScope = IncrementalMorphCatalogHook.BeginRefresh(reason);
                 try
                 {
                     PausePhysicsForCatalogRefresh();
@@ -1481,7 +1485,8 @@ namespace VPB
                 }
                 finally
                 {
-                    VamCatalogRefreshProfiler.End(timingScope);
+                    try { IncrementalMorphCatalogHook.EndRefresh(morphScope); }
+                    finally { VamCatalogRefreshProfiler.End(timingScope); }
                 }
             };
 
@@ -2417,26 +2422,17 @@ namespace VPB
                 || (!VamScanFilter.HasVamRefreshedAtLeastOnce && !SafeIsStartupReadyLogged()))
                 return null;
 
-            foreach (string root in new[] { "AddonPackages", "AllPackages" })
+            long stamp = FileManager.lastPackageRefreshTime.Ticks;
+            long now = DateTime.UtcNow.Ticks;
+            string found = s_PackagePathProbes.Find(uid, stamp, now);
+            if (!string.IsNullOrEmpty(found) && found.StartsWith("AddonPackages/", StringComparison.OrdinalIgnoreCase)) return found;
+            if (!string.IsNullOrEmpty(registeredUid) && !string.Equals(registeredUid, uid, StringComparison.OrdinalIgnoreCase))
             {
-                try
-                {
-                    if (!Directory.Exists(root)) continue;
-                    string[] matches = Directory.GetFiles(root, filename, SearchOption.AllDirectories);
-                    if (matches != null && matches.Length > 0)
-                        return NormalizePath(matches[0]);
-                    if (!string.IsNullOrEmpty(registeredUid)
-                        && !string.Equals(registeredUid + ".var", filename, StringComparison.OrdinalIgnoreCase))
-                    {
-                        string[] aliasMatches = Directory.GetFiles(root, registeredUid + ".var", SearchOption.AllDirectories);
-                        if (aliasMatches != null && aliasMatches.Length > 0)
-                            return NormalizePath(aliasMatches[0]);
-                    }
-                }
-                catch { }
+                string alias = s_PackagePathProbes.Find(registeredUid, stamp, now);
+                if (string.IsNullOrEmpty(found) || (!string.IsNullOrEmpty(alias) && alias.StartsWith("AddonPackages/", StringComparison.OrdinalIgnoreCase)))
+                    return alias;
             }
-
-            return null;
+            return found;
         }
 
         private static string NormalizePath(string path)

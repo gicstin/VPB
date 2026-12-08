@@ -217,6 +217,8 @@ namespace VPB
         {
             // Apply saved cap after SQLite path setup; waiting for a new import leaves oversized upgrades untouched.
             VpbLocalDatabase.RequestSceneAtomCacheTrim();
+            var config = VPBConfig.Instance;
+            if (config != null && config.DataPackLookapediaEnabled) VpbLookapediaUpdate.Start(this, false);
             // Do not rebuild the SQLite index here: FileManager.lastPackageRefreshTime is often still DateTime.MinValue.
         }
 

@@ -1594,19 +1594,30 @@ namespace VPB
                 return;
             }
 
+            lock (perf) PerfAddLocked(key, ms, bytes, failed, 1);
+        }
+
+        internal static void PerfAddMorphEvaluation(double ms, int passes, bool pruned, bool failed)
+        {
             lock (perf)
             {
-                PerfMetric m;
-                perf.TryGetValue(key, out m);
-                if (m.count == 0 || ms < m.minMs) m.minMs = ms;
-                if (m.count == 0 || ms > m.maxMs) m.maxMs = ms;
-
-                m.totalMs += ms;
-                m.totalBytes += bytes;
-                m.count += 1;
-                if (failed) m.failures++;
-                perf[key] = m;
+                PerfAddLocked("vam_morph_evaluate", ms, 0, failed, 1);
+                if (passes > 0) PerfAddLocked("vam_morph_pass", 0, 0, false, passes);
+                if (pruned) PerfAddLocked("vam_morph_redundant_repeat_avoided", 0, 0, false, 1);
             }
+        }
+
+        private static void PerfAddLocked(string key, double ms, long bytes, bool failed, int samples)
+        {
+            PerfMetric m;
+            perf.TryGetValue(key, out m);
+            if (m.count == 0 || ms < m.minMs) m.minMs = ms;
+            if (m.count == 0 || ms > m.maxMs) m.maxMs = ms;
+            m.totalMs += ms * samples;
+            m.totalBytes += bytes * samples;
+            m.count += samples;
+            if (failed) m.failures += samples;
+            perf[key] = m;
         }
 
         internal static void LogPerfSummary(string reason = "scene_end")
@@ -1628,6 +1639,13 @@ namespace VPB
                 foreach (var metric in metrics)
                 {
                     var m = metric.Value;
+                    if (metric.Key.StartsWith("vam_", StringComparison.Ordinal))
+                    {
+                        VPBLogger.Perf.LogMessage(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                            "[VPB.VaM] PERF interval={0} {1} samples={2} failures={3} total_ms={4:0.00} avg_ms={5:0.00} min_ms={6:0.00} max_ms={7:0.00}",
+                            reason, metric.Key, m.count, m.failures, m.totalMs, m.totalMs / m.count, m.minMs, m.maxMs), showInGame: true);
+                        continue;
+                    }
                     if (!first) sb.Append(" | ");
                     first = false;
                     sb.Append(metric.Key);
@@ -1644,7 +1662,7 @@ namespace VPB
                     }
                 }
 
-                VPBLogger.Perf.LogMessage(sb.ToString(), false);
+                if (!first) VPBLogger.Perf.LogMessage(sb.ToString(), false);
             }
             finally
             {

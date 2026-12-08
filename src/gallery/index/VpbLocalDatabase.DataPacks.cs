@@ -2,6 +2,8 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
+using System.Threading;
+using VPB.src.util;
 
 namespace VPB
 {
@@ -10,6 +12,7 @@ namespace VPB
         internal struct DataPackStatus
         {
             public bool Installed;
+            public bool Downloaded;
             public string PackVersion;
             public string BuiltDate;
             public string ContentHash;
@@ -871,6 +874,158 @@ namespace VPB
             }
         }
 
+        static string ReadDataPackScalar(VpbSqlite3.Connection conn, string sql)
+        {
+            using (var row = conn.Prepare(sql))
+                return ReadDataPackRow(row) ? row.ColumnText(0) : null;
+        }
+
+        internal static void EnsureLookapediaUpdateSchema(VpbSqlite3.Connection conn)
+        {
+            const string migration = "schema_migration:lookapedia_update_v15";
+            const string markerQuery = "SELECT v FROM meta WHERE k='" + migration + "'";
+            if (ReadDataPackScalar(conn, markerQuery) == "1") return;
+            bool beganTransaction = false;
+            int previous = 0;
+            string stage = "begin migration";
+            try
+            {
+                conn.ExecUtf8("BEGIN IMMEDIATE;");
+                beganTransaction = true;
+                if (ReadDataPackScalar(conn, markerQuery) == "1")
+                {
+                    conn.ExecUtf8("COMMIT;");
+                    return;
+                }
+                stage = "read previous schema version";
+                string previousVersion = ReadDataPackScalar(conn, "SELECT v FROM meta WHERE k='schema_version'");
+                if (previousVersion != null && !int.TryParse(previousVersion, out previous))
+                    throw new InvalidOperationException("Invalid schema version");
+                stage = "migrate fetch history";
+                conn.ExecUtf8(
+                    "CREATE TABLE IF NOT EXISTS datapack_fetch (pack_id TEXT PRIMARY KEY, first_attempt_utc INTEGER NOT NULL);" +
+                    "INSERT OR IGNORE INTO datapack_fetch(pack_id,first_attempt_utc) " +
+                    "SELECT pack_id,sync_utc FROM datapack WHERE pack_id='lookapedia' AND sync_utc>0;" +
+                    "INSERT OR REPLACE INTO meta(k,v) VALUES('" + migration + "','1');" +
+                    "INSERT OR IGNORE INTO meta(k,v) VALUES('schema_version','15');" +
+                    "UPDATE meta SET v='15' WHERE k='schema_version' AND CAST(v AS INTEGER)<15;");
+                stage = "verify migrated records";
+                if (ReadDataPackScalar(conn, "SELECT (SELECT CAST(v AS INTEGER)>=15 FROM meta WHERE k='schema_version') " +
+                    "AND NOT EXISTS (SELECT 1 FROM datapack d WHERE d.pack_id='lookapedia' AND d.sync_utc>0 " +
+                    "AND NOT EXISTS (SELECT 1 FROM datapack_fetch f WHERE f.pack_id=d.pack_id AND f.first_attempt_utc=d.sync_utc));") != "1"
+                    || ReadDataPackScalar(conn, markerQuery) != "1")
+                    throw new InvalidOperationException("Fetch history or migration metadata failed verification");
+                stage = "commit migration";
+                conn.ExecUtf8("COMMIT;");
+            }
+            catch (Exception ex)
+            {
+                string rollback = beganTransaction ? RollbackDataPackTransaction(conn) : "not started";
+                LogUtil.LogWarning("[VPB.DB] schema migration to 15 failed | stage=" + stage +
+                    " | rollback=" + rollback + " | reason=" + ex.Message);
+                throw;
+            }
+            if (previous > 0 && previous < 15)
+                StartSchemaQuickCheck(conn.DatabasePath, previous, 15);
+        }
+
+        static string RollbackDataPackTransaction(VpbSqlite3.Connection conn)
+        {
+            if (!conn.InTransaction) return "no active transaction";
+            try
+            {
+                conn.ExecUtf8("ROLLBACK;");
+                return "succeeded";
+            }
+            catch (Exception ex) { return "failed: " + ex.Message; }
+        }
+
+        static void StartSchemaQuickCheck(string path, int previous, int current)
+        {
+            string label = "[VPB.DB] schema " + previous + " -> " + current + " quick_check";
+            try
+            {
+                var worker = new Thread(delegate()
+                {
+                    var elapsed = Stopwatch.StartNew();
+                    try
+                    {
+                        if (VPBLogger.Verbose)
+                            LogUtil.Log(label + " started | database=" + path + " | bytes=" +
+                                new System.IO.FileInfo(path).Length + " | budget_ms=45000");
+                        RunSchemaQuickCheck(path, 45000);
+                        LogUtil.Log(label + " passed | ms=" + elapsed.ElapsedMilliseconds);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogUtil.LogWarning(label + " | " + ex.Message + " | ms=" + elapsed.ElapsedMilliseconds);
+                    }
+                });
+                worker.IsBackground = true;
+                worker.Priority = ThreadPriority.BelowNormal;
+                worker.Start();
+            }
+            catch (Exception ex) { LogUtil.LogWarning(label + " could not start: " + ex.Message); }
+        }
+
+        internal static void RunSchemaQuickCheck(string path, int budgetMs)
+        {
+            if (VpbSqlite3.IsShutdownInterruptRequested)
+                throw new InvalidOperationException("incomplete: shutting down");
+            using (var conn = new VpbSqlite3.Connection(path, true))
+            using (var statement = conn.Prepare("PRAGMA main.quick_check(1);"))
+            {
+                object gate = new object();
+                bool finished = false;
+                bool timedOut = false;
+                var elapsed = Stopwatch.StartNew();
+                int interval = Math.Min(250, Math.Max(1, budgetMs));
+                using (var timer = new Timer(delegate
+                {
+                    lock (gate)
+                    {
+                        if (finished) return;
+                        timedOut = elapsed.ElapsedMilliseconds >= budgetMs;
+                        if (timedOut || VpbSqlite3.IsShutdownInterruptRequested) conn.Interrupt();
+                    }
+                }, null, interval, interval))
+                {
+                    try
+                    {
+                        int result = statement.Step();
+                        if (result == VpbSqlite3.SqliteRow)
+                        {
+                            string detail = statement.ColumnText(0);
+                            if (detail != "ok")
+                                throw new InvalidOperationException("integrity error: " + detail);
+                            result = statement.Step();
+                            if (result == VpbSqlite3.SqliteDone) return;
+                        }
+                        lock (gate)
+                        {
+                            if (result == 9 && (timedOut || VpbSqlite3.IsShutdownInterruptRequested))
+                                throw new InvalidOperationException("incomplete: " + (timedOut ? "time budget reached" : "shutting down"));
+                        }
+                        throw conn.Failure("quick_check", result);
+                    }
+                    finally { lock (gate) finished = true; }
+                }
+            }
+        }
+
+        internal static bool ClaimLookapediaFetch(bool manual)
+        {
+            using (var conn = new VpbSqlite3.Connection(DbPath))
+            {
+                if (MetaGet(conn, "schema_migration:lookapedia_update_v15") != "1") EnsureSchema(conn);
+                if (ScalarInt64(conn, "SELECT COUNT(*) FROM datapack_fetch WHERE pack_id='lookapedia';") == 1)
+                    return manual;
+                conn.ExecUtf8("INSERT OR IGNORE INTO datapack_fetch(pack_id,first_attempt_utc) " +
+                    "VALUES('lookapedia',strftime('%s','now'));");
+                return manual || ScalarInt64(conn, "SELECT changes();") == 1;
+            }
+        }
+
         internal static void EnsureDataPackSchema(VpbSqlite3.Connection conn)
         {
             if (conn == null) return;
@@ -1103,7 +1258,7 @@ namespace VPB
             }
         }
 
-        static int RefreshPkgUidAliases(VpbSqlite3.Connection conn, bool onlyMissing)
+        static int RefreshPkgUidAliases(VpbSqlite3.Connection conn, bool onlyMissing, bool requireComplete = false)
         {
             if (conn == null) return 0;
 
@@ -1113,7 +1268,7 @@ namespace VPB
                 : "SELECT uid FROM pkg";
             using (var st = conn.Prepare(sel))
             {
-                while (st.Step() == VpbSqlite3.SqliteRow)
+                while (ReadDataPackRow(st))
                 {
                     string uid = st.ColumnText(0);
                     if (!string.IsNullOrEmpty(uid)) uids.Add(uid);
@@ -1130,18 +1285,18 @@ namespace VPB
                         up.BindText(1, ComputePkgUidAlias(uids[i]));
                         up.BindText(2, ComputePkgIdentKey(uids[i]));
                         up.BindText(3, uids[i]);
-                        up.Step();
+                        RequireDataPackWrite(up);
                         up.Reset();
                         written++;
                     }
                 }
             }
 
-            RefreshPkgIdentPrefixKeys(conn);
+            RefreshPkgIdentPrefixKeys(conn, requireComplete);
             return written;
         }
 
-        static void RefreshPkgIdentPrefixKeys(VpbSqlite3.Connection conn)
+        static void RefreshPkgIdentPrefixKeys(VpbSqlite3.Connection conn, bool requireComplete)
         {
             if (conn == null) return;
             long tStart = Stopwatch.GetTimestamp();
@@ -1160,7 +1315,7 @@ namespace VPB
                     "SELECT p.uid FROM pkg p LEFT JOIN pkg_ident pi ON pi.pkg_uid = p.uid " +
                     "WHERE pi.pkg_uid IS NULL"))
                 {
-                    while (st.Step() == VpbSqlite3.SqliteRow)
+                    while (ReadDataPackRow(st))
                     {
                         string uid = st.ColumnText(0);
                         if (!string.IsNullOrEmpty(uid)) todo.Add(uid);
@@ -1182,7 +1337,7 @@ namespace VPB
                                 ins.BindText(1, todo[i]);
                                 ins.BindText(2, keys[k]);
                                 ins.BindInt64(3, lens[k]);
-                                ins.Step();
+                                RequireDataPackWrite(ins);
                                 ins.Reset();
                                 inserted++;
                             }
@@ -1194,6 +1349,7 @@ namespace VPB
             }
             catch (Exception ex)
             {
+                if (requireComplete) throw;
                 try { LogUtil.LogWarning("[VPB.DB] pkg_ident prefix refresh failed: " + ex.Message); }
                 catch { }
             }
@@ -1203,7 +1359,7 @@ namespace VPB
 
         const int PkgIdentRefreshBudgetMs = 4000;
 
-        static int RebuildDataPackLinks(VpbSqlite3.Connection conn, string packId)
+        static int RebuildDataPackLinks(VpbSqlite3.Connection conn, string packId, bool requireComplete = false)
         {
             if (conn == null) return 0;
 
@@ -1213,7 +1369,7 @@ namespace VPB
                 using (var del = conn.Prepare("DELETE FROM datapack_link WHERE pack_id=?"))
                 {
                     del.BindText(1, packId);
-                    del.Step();
+                    RequireDataPackWrite(del);
                 }
             }
             else
@@ -1225,24 +1381,24 @@ namespace VPB
                 "INSERT OR IGNORE INTO datapack_link(pack_id,pkg_uid,entry_id,match_kind) " +
                 "SELECT dv.pack_id, p.uid, dv.entry_id, dv.exact " +
                 "FROM datapack_var dv JOIN pkg p ON p.uid_alias = dv.alias_key " +
-                "WHERE dv.alias_key <> ''";
+                "WHERE dv.alias_key <> '' AND dv.pack_id<>'lookapedia'";
             string insertIdent =
                 "INSERT OR IGNORE INTO datapack_link(pack_id,pkg_uid,entry_id,match_kind) " +
                 "SELECT di.pack_id, p.uid, di.entry_id, " + DataPackMatchKindIdent + " " +
                 "FROM datapack_ident di JOIN pkg p ON p.ident_key = di.ident_key " +
-                "WHERE di.ident_key <> ''";
+                "WHERE di.ident_key <> '' AND di.pack_id<>'lookapedia'";
 
             if (scoped)
             {
                 using (var ins = conn.Prepare(insertVar + " AND dv.pack_id=?"))
                 {
                     ins.BindText(1, packId);
-                    ins.Step();
+                    RequireDataPackWrite(ins);
                 }
                 using (var ins = conn.Prepare(insertIdent + " AND di.pack_id=?"))
                 {
                     ins.BindText(1, packId);
-                    ins.Step();
+                    RequireDataPackWrite(ins);
                 }
             }
             else
@@ -1251,10 +1407,11 @@ namespace VPB
                 conn.ExecUtf8(insertIdent + ";");
             }
 
-            AppendDataPackNamePrefixLinks(conn, packId);
-            AppendDataPackCategoryOnlyLinks(conn, packId);
+            AppendDataPackNamePrefixLinks(conn, packId, requireComplete);
+            AppendDataPackCategoryOnlyLinks(conn, packId, requireComplete);
 
-            BackfillDataPackResourceIds(conn);
+            BackfillDataPackResourceIds(conn, requireComplete);
+            RebuildLookapediaPackageLinks(conn);
             int inherited = InheritDataPackLinksByResourceId(conn);
             if (inherited > 0)
             {
@@ -1265,9 +1422,9 @@ namespace VPB
             return (int)ScalarInt64(conn, "SELECT COUNT(*) FROM datapack_link;");
         }
 
-        static void AppendDataPackNamePrefixLinks(VpbSqlite3.Connection conn, string packId)
+        static void AppendDataPackNamePrefixLinks(VpbSqlite3.Connection conn, string packId, bool requireComplete)
         {
-            if (conn == null) return;
+            if (conn == null || packId == VpbDataPackService.LookapediaPackId) return;
             bool scoped = !string.IsNullOrEmpty(packId);
             long tStart = Stopwatch.GetTimestamp();
             try
@@ -1277,9 +1434,9 @@ namespace VPB
                 string hitSelect =
                     "SELECT di.pack_id, pi.pkg_uid, di.entry_id, pi.klen " +
                     "FROM pkg_ident pi " +
-                    "CROSS JOIN datapack_ident di " + (scoped ? "INDEXED BY idx_dp_ident_key " : "") +
+                    "CROSS JOIN datapack_ident di " + (scoped || requireComplete ? "INDEXED BY idx_dp_ident_key " : "") +
                     "ON di.ident_key = pi.ident_key " +
-                    "WHERE di.ident_key <> '' " +
+                    "WHERE di.ident_key <> '' AND di.pack_id<>'lookapedia' " +
                     "AND NOT EXISTS (SELECT 1 FROM temp.dp_ident_amb a " +
                     "WHERE a.pack_id = di.pack_id AND a.ident_key = di.ident_key)" +
                     (scoped ? " AND di.pack_id=?" : "");
@@ -1299,7 +1456,7 @@ namespace VPB
                     using (var st = conn.Prepare(ambiguitySql))
                     {
                         st.BindText(1, packId);
-                        st.Step();
+                        RequireDataPackWrite(st);
                     }
                 }
                 else
@@ -1307,6 +1464,7 @@ namespace VPB
 
                 if (!DataPackPrefixJoinPlanIsSane(conn, hitSelect))
                 {
+                    if (requireComplete) throw new InvalidOperationException("The package name index is unavailable for matching");
                     LogUtil.LogWarning(
                         "[VPB.DB] name-prefix link tier SKIPPED: planner is not seeking datapack_ident by " +
                         "idx_dp_ident_key, which is the 570 s plan. Links keep the var and whole-name tiers.");
@@ -1323,7 +1481,7 @@ namespace VPB
                     using (var st = conn.Prepare(hitSql))
                     {
                         st.BindText(1, packId);
-                        st.Step();
+                        RequireDataPackWrite(st);
                     }
                 }
                 else
@@ -1350,7 +1508,7 @@ namespace VPB
                     using (var st = conn.Prepare(linkSql + " WHERE h.pack_id=?"))
                     {
                         st.BindText(1, packId);
-                        st.Step();
+                        RequireDataPackWrite(st);
                     }
                 }
                 else
@@ -1358,6 +1516,7 @@ namespace VPB
             }
             catch (Exception ex)
             {
+                if (requireComplete) throw;
                 try { LogUtil.LogWarning("[VPB.DB] data pack name-prefix link pass failed: " + ex.Message); }
                 catch { }
             }
@@ -1384,7 +1543,7 @@ namespace VPB
             public string Category;
         }
 
-        static void AppendDataPackCategoryOnlyLinks(VpbSqlite3.Connection conn, string packId)
+        static void AppendDataPackCategoryOnlyLinks(VpbSqlite3.Connection conn, string packId, bool requireComplete)
         {
             if (conn == null) return;
             long tStart = Stopwatch.GetTimestamp();
@@ -1400,7 +1559,7 @@ namespace VPB
                 {
                     using (var st = conn.Prepare("SELECT pack_id FROM datapack"))
                     {
-                        while (st.Step() == VpbSqlite3.SqliteRow)
+                        while (ReadDataPackRow(st))
                         {
                             string p = st.ColumnText(0);
                             if (!string.IsNullOrEmpty(p) && IsDataPackHubListingPack(p)) packIds.Add(p);
@@ -1415,7 +1574,7 @@ namespace VPB
                     + VpbDataPackService.HubTagsPackId + "' OR pack_id='"
                     + VpbDataPackService.HubLivePackId + "'"))
                 {
-                    while (st.Step() == VpbSqlite3.SqliteRow)
+                    while (ReadDataPackRow(st))
                     {
                         string u = st.ColumnText(0);
                         if (!string.IsNullOrEmpty(u)) alreadyLinked.Add(u);
@@ -1427,7 +1586,7 @@ namespace VPB
                 var pkgUids = new List<string>(4096);
                 using (var st = conn.Prepare("SELECT uid, ifnull(ident_key,'') FROM pkg WHERE ifnull(ident_key,'')<>''"))
                 {
-                    while (st.Step() == VpbSqlite3.SqliteRow)
+                    while (ReadDataPackRow(st))
                     {
                         string uid = st.ColumnText(0);
                         string key = st.ColumnText(1);
@@ -1447,6 +1606,7 @@ namespace VPB
             }
             catch (Exception ex)
             {
+                if (requireComplete) throw;
                 try { LogUtil.LogWarning("[VPB.DB] data pack category-only link pass failed: " + ex.Message); }
                 catch { }
             }
@@ -1470,7 +1630,7 @@ namespace VPB
                 "AND length(trim(ifnull(category,'')))>0"))
             {
                 st.BindText(1, packId);
-                while (st.Step() == VpbSqlite3.SqliteRow)
+                while (ReadDataPackRow(st))
                     categories[st.ColumnInt64(0)] = st.ColumnText(1);
             }
             if (categories.Count == 0) return 0;
@@ -1479,7 +1639,7 @@ namespace VPB
             using (var st = conn.Prepare("SELECT entry_id, ident_key FROM datapack_ident WHERE pack_id=?"))
             {
                 st.BindText(1, packId);
-                while (st.Step() == VpbSqlite3.SqliteRow)
+                while (ReadDataPackRow(st))
                 {
                     long eid = st.ColumnInt64(0);
                     string cat;
@@ -1546,7 +1706,7 @@ namespace VPB
                     ins.BindText(1, packId);
                     ins.BindText(2, pkgUids[i]);
                     ins.BindInt64(3, wonEntry);
-                    ins.Step();
+                    RequireDataPackWrite(ins);
                     ins.Reset();
                     inserted++;
                 }
@@ -1595,7 +1755,7 @@ namespace VPB
             {
                 using (var st = conn.Prepare("EXPLAIN QUERY PLAN " + joinSql))
                 {
-                    while (st.Step() == VpbSqlite3.SqliteRow)
+                    while (ReadDataPackRow(st))
                     {
                         string detail = st.ColumnText(3);
                         if (string.IsNullOrEmpty(detail)) continue;
@@ -1627,7 +1787,7 @@ namespace VPB
             catch { }
         }
 
-        static int BackfillDataPackResourceIds(VpbSqlite3.Connection conn)
+        static int BackfillDataPackResourceIds(VpbSqlite3.Connection conn, bool requireComplete)
         {
             if (conn == null) return 0;
 
@@ -1640,7 +1800,7 @@ namespace VPB
                     "SELECT pack_id, entry_id, ifnull(resource_id,''), ifnull(link,'') FROM datapack_entry " +
                     "WHERE length(trim(ifnull(resource_id,'')))=0"))
                 {
-                    while (st.Step() == VpbSqlite3.SqliteRow)
+                    while (ReadDataPackRow(st))
                     {
                         string packId = st.ColumnText(0) ?? "";
                         long entryId = st.ColumnInt64(1);
@@ -1660,6 +1820,7 @@ namespace VPB
             }
             catch
             {
+                if (requireComplete) throw;
                 return 0;
             }
 
@@ -1673,11 +1834,95 @@ namespace VPB
                     up.BindText(1, rids[i]);
                     up.BindText(2, packIds[i]);
                     up.BindInt64(3, entryIds[i]);
-                    up.Step();
+                    RequireDataPackWrite(up);
                     up.Reset();
                 }
             }
             return packIds.Count;
+        }
+
+        static void RebuildLookapediaPackageLinks(VpbSqlite3.Connection conn)
+        {
+            conn.ExecUtf8(
+                "CREATE TEMP TABLE look_files(entry_id INTEGER,name TEXT,PRIMARY KEY(entry_id,name));" +
+                "INSERT INTO look_files SELECT entry_id,var_key FROM datapack_var WHERE pack_id='lookapedia' AND exact=1;" +
+                "INSERT OR IGNORE INTO look_files SELECT e.entry_id,v.var_key FROM datapack_entry e " +
+                "CROSS JOIN datapack_entry h INDEXED BY idx_dp_entry_resource ON h.resource_id=e.resource_id AND h.pack_id IN ('hubtags','hublive') " +
+                "CROSS JOIN datapack_var v ON v.pack_id=h.pack_id AND v.entry_id=h.entry_id AND v.exact=1 " +
+                "WHERE e.pack_id='lookapedia' AND e.resource_id<>'' AND e.resource_id NOT GLOB '*[^0-9]*' " +
+                "AND NOT EXISTS (SELECT 1 FROM datapack_var d WHERE d.pack_id=e.pack_id AND d.entry_id=e.entry_id AND d.exact=1);" +
+                "CREATE TEMP TABLE look_hits(uid TEXT,entry_id INTEGER,kind INTEGER,subject TEXT,PRIMARY KEY(uid,entry_id));");
+
+            VpbLookPackageNames names = null;
+            using (var rows = conn.Prepare("SELECT e.entry_id,e.subject,e.creator,e.title,f.name FROM datapack_entry e " +
+                "LEFT JOIN look_files f ON f.entry_id=e.entry_id WHERE e.pack_id='lookapedia' AND length(trim(e.subject))>0"))
+            using (var packages = conn.Prepare("SELECT uid,creator FROM pkg WHERE uid_alias=?"))
+            using (var hit = conn.Prepare("INSERT OR IGNORE INTO look_hits(uid,entry_id,kind,subject) VALUES(?,?,?,?)"))
+            {
+                while (ReadDataPackRow(rows))
+                {
+                    long id = rows.ColumnInt64(0);
+                    string subject = rows.ColumnText(1).Trim().ToLowerInvariant();
+                    string creator = rows.ColumnText(2).Trim();
+                    if (creator.Length == 0) continue;
+                    string listed = rows.ColumnText(4);
+                    if (listed.Length > 0)
+                    {
+                        AddLookPackageMatches(packages, hit, creator, listed, id, subject, 1);
+                        continue;
+                    }
+                    string title = rows.ColumnText(3).Trim();
+                    if (title.Length == 0) continue;
+                    bool exactTitle = AddLookPackageMatches(packages, hit, creator, creator + "." + title, id, subject, DataPackMatchKindIdent);
+                    if (title.IndexOf(' ') >= 0)
+                        exactTitle |= AddLookPackageMatches(packages, hit, creator, creator + "." + title.Replace(' ', '_'), id, subject, DataPackMatchKindIdent);
+                    if (exactTitle) continue;
+                    if (names == null)
+                    {
+                        names = new VpbLookPackageNames();
+                        using (var index = conn.Prepare("SELECT uid,creator FROM pkg"))
+                            while (ReadDataPackRow(index)) names.Add(index.ColumnText(0), index.ColumnText(1));
+                    }
+                    int rank;
+                    string name = names.Find(creator, title, out rank);
+                    if (name != null) AddLookPackageMatches(packages, hit, creator, creator + "." + name, id, subject, rank);
+                }
+            }
+
+            conn.ExecUtf8(
+                "DELETE FROM datapack_link WHERE pack_id='lookapedia';" +
+                "WITH best AS (SELECT uid,min(kind) AS kind FROM look_hits GROUP BY uid), " +
+                "resolved AS (SELECT h.uid,h.kind FROM look_hits h JOIN best b ON b.uid=h.uid AND b.kind=h.kind " +
+                "GROUP BY h.uid,h.kind HAVING count(DISTINCT h.subject)=1) " +
+                "INSERT INTO datapack_link(pack_id,pkg_uid,entry_id,match_kind) " +
+                "SELECT 'lookapedia',h.uid,h.entry_id,min(h.kind,3) FROM look_hits h JOIN resolved r ON r.uid=h.uid AND r.kind=h.kind;" +
+                "DROP TABLE look_hits; DROP TABLE look_files;");
+        }
+
+        static bool AddLookPackageMatches(VpbSqlite3.Statement packages, VpbSqlite3.Statement hit,
+            string creator, string family, long entryId, string subject, int kind)
+        {
+            if (!family.StartsWith(creator + ".", StringComparison.OrdinalIgnoreCase)) return false;
+            bool found = false;
+            packages.BindText(1, VpbDataPackReader.AliasForVarKey(family.ToLowerInvariant()));
+            while (ReadDataPackRow(packages))
+            {
+                string uid = packages.ColumnText(0);
+                string packageCreator = packages.ColumnText(1);
+                if (packageCreator.Length == 0) packageCreator = uid.Substring(0, uid.IndexOf('.'));
+                if (!string.Equals(creator, packageCreator, StringComparison.OrdinalIgnoreCase)) continue;
+                int versionAt = uid.LastIndexOf('.');
+                if (versionAt != family.Length || !uid.StartsWith(family, StringComparison.OrdinalIgnoreCase)) continue;
+                hit.BindText(1, uid);
+                hit.BindInt64(2, entryId);
+                hit.BindInt64(3, kind);
+                hit.BindText(4, subject);
+                RequireDataPackWrite(hit);
+                hit.Reset();
+                found = true;
+            }
+            packages.Reset();
+            return found;
         }
 
         static int InheritDataPackLinksByResourceId(VpbSqlite3.Connection conn)
@@ -1692,7 +1937,7 @@ namespace VPB
                 "AND b.resource_id=a.resource_id " +
                 "AND length(a.resource_id)>0 AND a.resource_id NOT GLOB '*[^0-9]*' " +
                 "AND length(b.resource_id)>0 AND b.resource_id NOT GLOB '*[^0-9]*' " +
-                "JOIN datapack_link l ON l.pack_id=b.pack_id AND l.entry_id=b.entry_id;");
+                "JOIN datapack_link l ON l.pack_id=b.pack_id AND l.entry_id=b.entry_id WHERE a.pack_id<>'lookapedia';");
             int after = (int)ScalarInt64(conn, "SELECT COUNT(*) FROM datapack_link;");
             int delta = after - before;
             return delta > 0 ? delta : 0;
@@ -1701,23 +1946,28 @@ namespace VPB
         internal static void RefreshDataPackLinksAfterIndexChange(VpbSqlite3.Connection conn)
         {
             if (conn == null) return;
+            if (!DataPackTablesPresent(conn)) return;
+            if (ScalarInt64(conn, "SELECT COUNT(*) FROM datapack;") <= 0) return;
+
+            int links;
+            conn.ExecUtf8("SAVEPOINT refresh_datapack_links;");
             try
             {
-                if (!DataPackTablesPresent(conn)) return;
-                if (ScalarInt64(conn, "SELECT COUNT(*) FROM datapack;") <= 0) return;
-
-                RefreshPkgUidAliases(conn, false);
-                int links = RebuildDataPackLinks(conn, null);
-                try { LogUtil.Log("[VPB.DB] data pack relink after index change: links=" + links); } catch { }
+                RefreshPkgUidAliases(conn, false, true);
+                links = RebuildDataPackLinks(conn, null, true);
+                conn.ExecUtf8("RELEASE refresh_datapack_links;");
             }
             catch (Exception ex)
             {
+                conn.ExecUtf8("ROLLBACK TO refresh_datapack_links; RELEASE refresh_datapack_links;");
                 try { LogUtil.LogWarning("[VPB.DB] data pack relink skipped: " + ex.Message); } catch { }
+                return;
             }
+            try { LogUtil.Log("[VPB.DB] data pack relink after index change: links=" + links); } catch { }
         }
 
         internal static bool TryApplyDataPackFile(
-            string packId, string path, out int entries, out int links, out string error)
+            string packId, string path, out int entries, out int links, out string error, bool downloaded = false)
         {
             entries = 0;
             links = 0;
@@ -1736,6 +1986,9 @@ namespace VPB
 
             Stopwatch sw = Stopwatch.StartNew();
             var reader = new VpbDataPackReader();
+            string importId = Guid.NewGuid().ToString("N");
+            string stage = "open pack";
+            string rollback = "not started";
             try
             {
                 if (!reader.Open(path, out error)) return false;
@@ -1747,14 +2000,26 @@ namespace VPB
                     return false;
                 }
 
+                stage = "prepare schema";
                 using (var conn = new VpbSqlite3.Connection(DbPath))
                 {
                     EnsureSchema(conn);
                     EnsureDataPackSchema(conn);
+                    if (VPBLogger.Verbose)
+                        LogUtil.Log("[VPB.DB] data pack '" + packId + "' import | id=" + importId + " | database=" + conn.DatabasePath +
+                            " | schema=" + MetaGet(conn, "schema_version") + " | expected_entries=" + reader.Header.EntryCount);
 
                     try
                     {
+                        stage = "begin transaction";
                         conn.ExecUtf8("BEGIN IMMEDIATE;");
+                        if (!downloaded && packId == VpbDataPackService.LookapediaPackId &&
+                            ReadDataPackScalar(conn, "SELECT COUNT(*) FROM datapack WHERE pack_id='lookapedia' AND sync_utc>0;") == "1")
+                        {
+                            conn.ExecUtf8("COMMIT;");
+                            return true;
+                        }
+                        stage = "replace catalog rows";
                         DeleteDataPackRows(conn, packId);
 
                         int tagRows = 0;
@@ -1797,7 +2062,7 @@ namespace VPB
                                 insEntry.BindInt64(20, reader.DepCount);
                                 insEntry.BindInt64(21, reader.SizeKb);
                                 insEntry.BindInt64(22, reader.Flags);
-                                insEntry.Step();
+                                RequireDataPackWrite(insEntry);
                                 insEntry.Reset();
                                 entries++;
 
@@ -1807,7 +2072,7 @@ namespace VPB
                                     insTag.BindInt64(2, reader.EntryId);
                                     insTag.BindText(3, reader.TagNamespaces[i]);
                                     insTag.BindText(4, reader.TagTexts[i]);
-                                    insTag.Step();
+                                    RequireDataPackWrite(insTag);
                                     insTag.Reset();
                                     tagRows++;
                                 }
@@ -1820,7 +2085,7 @@ namespace VPB
                                     insVar.BindText(4, reader.VarAliases[i]);
                                     insVar.BindText(5, reader.VarVersions[i]);
                                     insVar.BindInt64(6, reader.VarExact[i]);
-                                    insVar.Step();
+                                    RequireDataPackWrite(insVar);
                                     insVar.Reset();
                                     varRows++;
                                 }
@@ -1830,7 +2095,7 @@ namespace VPB
                                     insIdent.BindText(1, packId);
                                     insIdent.BindInt64(2, reader.EntryId);
                                     insIdent.BindText(3, reader.IdentKeys[i]);
-                                    insIdent.Step();
+                                    RequireDataPackWrite(insIdent);
                                     insIdent.Reset();
                                     identRows++;
                                 }
@@ -1838,21 +2103,33 @@ namespace VPB
                         }
 
                         if (entries == 0)
-                        {
-                            conn.ExecUtf8("ROLLBACK;");
-                            error = "data pack contained no usable entries";
-                            return false;
-                        }
+                            throw new InvalidOperationException("data pack contained no usable entries");
 
+                        stage = "verify catalog";
                         WriteDataPackRow(conn, packId, reader.Header, entries);
-                        RefreshPkgUidAliases(conn, false);
-                        links = RebuildDataPackLinks(conn, packId);
+                        if (downloaded)
+                        {
+                            if (packId != VpbDataPackService.LookapediaPackId || entries != reader.Header.EntryCount || reader.MalformedLines != 0)
+                                throw new InvalidOperationException("Incomplete Look-A-Pedia snapshot");
+                            conn.ExecUtf8("UPDATE datapack SET sync_utc=strftime('%s','now') WHERE pack_id='lookapedia';");
+                        }
+                        if (VPBLogger.Verbose)
+                            LogUtil.Log("[VPB.DB] catalog rows verified | id=" + importId + " | entries=" + entries +
+                                " | tags=" + tagRows + " | var_keys=" + varRows + " | ident_keys=" + identRows + " | ms=" + sw.ElapsedMilliseconds);
+                        stage = "refresh package aliases";
+                        RefreshPkgUidAliases(conn, false, downloaded);
+                        if (VPBLogger.Verbose)
+                            LogUtil.Log("[VPB.DB] catalog aliases ready | id=" + importId + " | ms=" + sw.ElapsedMilliseconds);
+                        stage = "rebuild package links";
+                        links = RebuildDataPackLinks(conn, downloaded ? null : packId, downloaded);
+                        stage = "commit catalog";
                         conn.ExecUtf8("COMMIT;");
+                        rollback = "already committed";
                         SetDataPackIndexReady(true);
 
                         try
                         {
-                            LogUtil.Log("[VPB.DB] data pack '" + packId + "' applied"
+                            LogUtil.Log("[VPB.DB] data pack '" + packId + "' applied | id=" + importId
                                 + " | version=" + (reader.Header.PackVersion ?? "")
                                 + " | entries=" + entries
                                 + " | tags=" + tagRows
@@ -1867,21 +2144,40 @@ namespace VPB
                     }
                     catch
                     {
-                        try { conn.ExecUtf8("ROLLBACK;"); } catch { }
+                        if (rollback != "already committed") rollback = RollbackDataPackTransaction(conn);
                         throw;
                     }
                 }
             }
             catch (Exception ex)
             {
-                error = ex.Message;
-                try { LogUtil.LogWarning("[VPB.DB] data pack '" + packId + "' apply failed: " + ex.Message); } catch { }
+                error = ex.Message + " | stage=" + stage + " | rollback=" + rollback;
+                try
+                {
+                    LogUtil.LogWarning("[VPB.DB] data pack '" + packId + "' apply failed: " + error + " | id=" + importId +
+                        " | processed_entries=" + entries + " | malformed_lines=" + reader.MalformedLines + " | ms=" + sw.ElapsedMilliseconds);
+                }
+                catch { }
                 return false;
             }
             finally
             {
                 reader.Dispose();
             }
+        }
+
+        static bool ReadDataPackRow(VpbSqlite3.Statement statement)
+        {
+            int result = statement.Step();
+            if (result == VpbSqlite3.SqliteRow) return true;
+            if (result == VpbSqlite3.SqliteDone) return false;
+            throw statement.Owner.Failure("Data pack read", result);
+        }
+
+        static void RequireDataPackWrite(VpbSqlite3.Statement statement)
+        {
+            int result = statement.Step();
+            if (result != VpbSqlite3.SqliteDone) throw statement.Owner.Failure("Data pack write", result);
         }
 
         static void DeleteDataPackRows(VpbSqlite3.Connection conn, string packId)
@@ -1892,7 +2188,7 @@ namespace VPB
                 using (var del = conn.Prepare("DELETE FROM " + tables[i] + " WHERE pack_id=?"))
                 {
                     del.BindText(1, packId);
-                    del.Step();
+                    RequireDataPackWrite(del);
                 }
             }
         }
@@ -1912,7 +2208,7 @@ namespace VPB
                 ins.BindText(6, header.Attribution ?? "");
                 ins.BindInt64(7, entries);
                 ins.BindInt64(8, DateTime.UtcNow.ToBinary());
-                ins.Step();
+                RequireDataPackWrite(ins);
             }
         }
 
@@ -1930,6 +2226,7 @@ namespace VPB
                     {
                         conn.ExecUtf8("BEGIN IMMEDIATE;");
                         DeleteDataPackRows(conn, packId);
+                        if (IsDataPackHubListingPack(packId)) RebuildLookapediaPackageLinks(conn);
                         conn.ExecUtf8("COMMIT;");
                     }
                     catch
@@ -1949,7 +2246,7 @@ namespace VPB
             }
         }
 
-        internal static bool TryRelinkDataPack(string packId, out int links)
+        internal static bool TryRelinkDataPack(string packId, out int links, bool requireComplete = false)
         {
             links = 0;
             if (!VpbSqlite3.IsAvailable) return false;
@@ -1962,8 +2259,8 @@ namespace VPB
                     try
                     {
                         conn.ExecUtf8("BEGIN IMMEDIATE;");
-                        RefreshPkgUidAliases(conn, false);
-                        links = RebuildDataPackLinks(conn, packId);
+                        RefreshPkgUidAliases(conn, false, requireComplete);
+                        links = RebuildDataPackLinks(conn, packId, requireComplete);
                         conn.ExecUtf8("COMMIT;");
                     }
                     catch
@@ -1994,7 +2291,7 @@ namespace VPB
                     if (!DataPackTablesPresent(conn)) return true;
 
                     using (var st = conn.Prepare(
-                        "SELECT pack_version, built_date, content_hash, attribution, entry_count " +
+                        "SELECT pack_version, built_date, content_hash, attribution, entry_count, sync_utc " +
                         "FROM datapack WHERE pack_id=?"))
                     {
                         st.BindText(1, packId);
@@ -2005,6 +2302,7 @@ namespace VPB
                         status.ContentHash = st.ColumnText(2) ?? "";
                         status.Attribution = st.ColumnText(3) ?? "";
                         status.EntryCount = (int)st.ColumnInt64(4);
+                        status.Downloaded = st.ColumnInt64(5) > 0;
                     }
 
                     using (var st = conn.Prepare(

@@ -516,7 +516,8 @@ namespace VPB
                 + "|hub:" + (LookFacetHubModeAvailable() ? 1 : 0)
                 + "|" + (VpbLocalDatabase.DataPackIndexReady ? 1 : 0)
                 + "|" + (LookFacetHubModeAvailable() ? ComputeLookFacetCollectSignature(true) : "")
-                + "|look:" + (LookFacetSubjectModeAvailable() ? ComputeLookFacetCollectSignature(false) : "");
+                + "|look:" + LookapediaFilterActionsAvailable()
+                + "|" + (LookFacetSubjectModeAvailable() ? ComputeLookFacetCollectSignature(false) : "");
         }
 
         private int _userTagCategoryHeaderCount;
@@ -970,21 +971,17 @@ namespace VPB
 
         private void AppendPackFacetToUserTagVirtView(bool hub, string filterUt, SortState sortUt)
         {
-            if (hub)
-            {
-                if (!LookFacetHubModeAvailable()) return;
-            }
-            else if (!LookFacetSubjectModeAvailable())
-                return;
-            if (!VpbLocalDatabase.DataPackIndexReady) return;
-            if (!EnsureLookFacetRowsForMode(hub)) return;
-            List<CreatorCacheEntry> src = hub ? _lookFacetHubRows : _lookFacetSubjectRows;
-            if (src == null || src.Count == 0) return;
+            bool showActions = !hub && LookapediaFilterActionsAvailable();
+            bool hasSource = hub ? LookFacetHubModeAvailable() : LookFacetSubjectModeAvailable();
+            List<CreatorCacheEntry> src = null;
+            if (hasSource && VpbLocalDatabase.DataPackIndexReady && EnsureLookFacetRowsForMode(hub))
+                src = LookFacetRowsForMode(hub);
 
             bool filterOn = !string.IsNullOrEmpty(filterUt);
-            int matchCount = 0;
-            if (filterOn)
+            int matchCount = src != null ? src.Count : 0;
+            if (filterOn && matchCount > 0)
             {
+                matchCount = 0;
                 for (int i = 0; i < src.Count; i++)
                 {
                     string n = src[i].Name;
@@ -992,10 +989,8 @@ namespace VPB
                     if (n.IndexOf(filterUt, StringComparison.OrdinalIgnoreCase) < 0) continue;
                     matchCount++;
                 }
-                if (matchCount == 0) return;
             }
-            else
-                matchCount = src.Count;
+            if (matchCount == 0 && !showActions) return;
 
             bool expand = PackBucketExpanded(hub ? PackAvailBucketKind.HubTag : PackAvailBucketKind.LooksLike);
             int headerSentinel = hub ? UserTagHubBucketHeaderSentinel : UserTagLooksBucketHeaderSentinel;
@@ -1016,7 +1011,7 @@ namespace VPB
                 IsHubTag = hub,
                 IsLooksLike = !hub
             });
-            if (!expand) return;
+            if (!expand || matchCount == 0) return;
 
             var tmp = new List<UserTagSideTabEntry>(matchCount);
             for (int i = 0; i < src.Count; i++)
@@ -1333,7 +1328,7 @@ namespace VPB
                         {
                             TogglePackBucketExpanded(kindSnap);
                             _userTagVirtViewSig = null;
-                            try { RefreshUserTagsAvailPaneInPlace(sideLeft); } catch { }
+                            RefreshUserTagHubHighlightsIfOpen();
                             return;
                         }
                         string tok = VpbLocalDatabase.DataPackFacetValueToken(nameSnap);
@@ -1390,7 +1385,7 @@ namespace VPB
                 float padUt = 10f * s;
                 float btnW = btnRtUt != null ? btnRtUt.rect.width : 0f;
                 float preferW = GalleryUiDesignTokens.TabButtonPreferredWidthRef * s;
-                if (btnW <= preferW + 1f)
+                if (btnW <= preferW + 1f && !HasPinnedLookapediaControls(ut))
                 {
                     RectTransform parentRt = btnGO.transform.parent as RectTransform;
                     if (parentRt != null && parentRt.rect.width > btnW + 1f)
@@ -1411,6 +1406,7 @@ namespace VPB
             le.minHeight = SideTabRowHeightPx(s);
             le.preferredHeight = SideTabRowHeightPx(s);
             le.flexibleWidth = 1;
+            if (HasPinnedLookapediaControls(ut)) le.minWidth = 0f;
 
             string tip;
             if (isHeader)
@@ -1490,12 +1486,11 @@ namespace VPB
                 return;
             }
 
-            float scrollRange = Mathf.Max(0f, contentH - viewportH);
-            float scrollY = (1f - Mathf.Clamp01(sr.verticalNormalizedPosition)) * scrollRange;
-            int firstIdx = (rowH > 0f) ? Mathf.FloorToInt(scrollY / rowH) : 0;
-            if (firstIdx < 0) firstIdx = 0;
-            if (firstIdx > total - 1) firstIdx = Mathf.Max(0, total - 1);
-
+            // Filter controls above the list share its scroll content, so the visible offset is relative to the holder.
+            RectTransform holder = (RectTransform)holderGo.transform;
+            Vector3 viewportTop = viewport.TransformPoint(new Vector3(0f, viewport.rect.yMax, 0f));
+            float scrollY = holder.rect.yMax - holder.InverseTransformPoint(viewportTop).y;
+            int firstIdx = Mathf.Clamp(Mathf.FloorToInt(scrollY / rowH), 0, total - 1);
             int visible = Mathf.CeilToInt(viewportH / rowH) + 6;
 
             // onValueChanged fires every frame from pointer micro-jitter; rebind only when the visible window shifts. Forced repaints pass fromScroll=false.

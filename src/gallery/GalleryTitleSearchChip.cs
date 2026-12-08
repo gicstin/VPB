@@ -139,7 +139,7 @@ namespace VPB
             AppendFromQuery(query, dest);
         }
 
-        internal static void AppendFromQuery(GallerySearchQuery query, List<TitleSearchChip> dest, bool forceExclude = false)
+        internal static void AppendFromQuery(GallerySearchQuery query, List<TitleSearchChip> dest, bool forceExclude = false, bool singleSubject = false)
         {
             if (dest == null || query == null || query.IsEmpty) return;
             if (query.Branches == null || query.Branches.Count == 0) return;
@@ -188,7 +188,7 @@ namespace VPB
                         TryAdd(dest, TitleSearchChipKind.File, TitleSearchChipPolarity.Include, br.FileTerms[i], bi);
                 }
                 AppendIssueChips(dest, br.IssueMask, bi);
-                AppendPackChips(dest, br, bi, forceExclude);
+                AppendPackChips(dest, br, bi, forceExclude, singleSubject);
                 AppendStatusChips(dest, br.Status, bi);
             }
         }
@@ -283,6 +283,45 @@ namespace VPB
             return true;
         }
 
+        private static bool IsIncludedSubject(TitleSearchChip chip)
+        {
+            return chip.Kind == TitleSearchChipKind.PackSubject && chip.Polarity == TitleSearchChipPolarity.Include;
+        }
+
+        internal static bool KeepLastIncludedSubject(List<TitleSearchChip> chips)
+        {
+            return RemoveOtherIncludedSubjects(chips, chips.FindLastIndex(IsIncludedSubject));
+        }
+
+        internal static bool RemoveOtherIncludedSubjects(List<TitleSearchChip> chips, int keepIndex)
+        {
+            bool changed = false;
+            for (int i = chips.Count - 1; i >= 0; i--)
+            {
+                if (i == keepIndex || !IsIncludedSubject(chips[i])) continue;
+                chips.RemoveAt(i);
+                changed = true;
+            }
+            return changed;
+        }
+
+        internal static bool TogglePackChip(List<TitleSearchChip> chips, TitleSearchChipKind kind,
+            TitleSearchChipPolarity polarity, string token, bool exact, bool singleSubject)
+        {
+            if (string.IsNullOrEmpty(token) || token.Trim().Length == 0) return false;
+            token = token.Trim();
+            int found = chips.FindIndex(chip => chip.Kind == kind && chip.Polarity == polarity
+                && string.Equals(chip.Value, token, StringComparison.OrdinalIgnoreCase));
+            if (found >= 0)
+            {
+                chips.RemoveAt(found);
+                return false;
+            }
+            if (singleSubject && kind == TitleSearchChipKind.PackSubject && polarity == TitleSearchChipPolarity.Include)
+                RemoveOtherIncludedSubjects(chips, -1);
+            return TryAdd(chips, kind, polarity, token, 0, exact);
+        }
+
         internal static bool TogglePolarity(List<TitleSearchChip> chips, int index)
         {
             if (chips == null || index < 0 || index >= chips.Count) return false;
@@ -312,10 +351,10 @@ namespace VPB
         }
 
         private static void AppendPackChips(
-            List<TitleSearchChip> dest, GallerySearchBranch br, int branchIndex, bool forceExclude)
+            List<TitleSearchChip> dest, GallerySearchBranch br, int branchIndex, bool forceExclude, bool singleSubject)
         {
             if (br == null) return;
-            AppendPackList(dest, br.PackSubjectInclude, TitleSearchChipKind.PackSubject, branchIndex, forceExclude);
+            AppendPackList(dest, br.PackSubjectInclude, TitleSearchChipKind.PackSubject, branchIndex, forceExclude, singleSubject && !forceExclude);
             AppendPackList(dest, br.PackSubjectExclude, TitleSearchChipKind.PackSubject, branchIndex, true);
             AppendPackList(dest, br.PackHubTagInclude, TitleSearchChipKind.PackHubTag, branchIndex, forceExclude);
             AppendPackList(dest, br.PackHubTagExclude, TitleSearchChipKind.PackHubTag, branchIndex, true);
@@ -327,7 +366,7 @@ namespace VPB
 
         private static void AppendPackList(
             List<TitleSearchChip> dest, List<string> values, TitleSearchChipKind kind,
-            int branchIndex, bool exclude)
+            int branchIndex, bool exclude, bool replaceIncludedSubject = false)
         {
             if (values == null) return;
             TitleSearchChipPolarity polarity = exclude
@@ -342,6 +381,8 @@ namespace VPB
                     exact = true;
                     v = v.Substring(1);
                 }
+                if (replaceIncludedSubject && !string.IsNullOrEmpty(v))
+                    RemoveOtherIncludedSubjects(dest, -1);
                 TryAdd(dest, kind, polarity, v, branchIndex, exact);
             }
         }

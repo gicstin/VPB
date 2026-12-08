@@ -124,6 +124,99 @@ namespace VPB.Tests
             }
         }
 
+        [Fact]
+        public void PackagePathProbeCacheExpiresAndRecoversMovedFiles()
+        {
+            using (var install = new TempInstall("path-probe-expiry"))
+            {
+                var cache = new PackagePathProbeCache(2, 30);
+                Directory.CreateDirectory("AddonPackages/nested");
+                Directory.CreateDirectory("AllPackages/nested");
+                Assert.Null(cache.Find("Creator.Pack.3", 1, 100));
+                File.WriteAllText("AddonPackages/nested/Creator.Pack.3.var", "");
+                Assert.Null(cache.Find("Creator.Pack.3", 1, 129));
+                Assert.Equal("AddonPackages/nested/Creator.Pack.3.var", cache.Find("Creator.Pack.3", 1, 130));
+                File.Move("AddonPackages/nested/Creator.Pack.3.var", "AllPackages/nested/Creator.Pack.3.var");
+                Assert.Equal("AllPackages/nested/Creator.Pack.3.var", cache.Find("Creator.Pack.3", 1, 131));
+                File.WriteAllText("AddonPackages/nested/Creator.Pack.4.var", "");
+                Assert.Null(cache.Find("Creator.Pack.4", 1, 132));
+                Assert.Equal("AddonPackages/nested/Creator.Pack.4.var", cache.Find("Creator.Pack.4", 2, 132));
+                File.WriteAllText("AddonPackages/nested/Creator.Pack.5.var", "");
+                Assert.Equal("AddonPackages/nested/Creator.Pack.5.var", cache.Find("Creator.Pack.5", 2, 100));
+            }
+        }
+
+        [Fact]
+        public void PackagePathProbeCacheIsBoundedAndPrefersAddonPackages()
+        {
+            using (var install = new TempInstall("path-probe-bound"))
+            {
+                var cache = new PackagePathProbeCache(1, 30);
+                Directory.CreateDirectory("AddonPackages/nested");
+                Directory.CreateDirectory("AllPackages/nested");
+                Assert.Null(cache.Find("Creator.One.1", 1, 100));
+                Assert.Null(cache.Find("Creator.Two.1", 1, 100));
+                File.WriteAllText("AddonPackages/nested/Creator.One.1.var", "");
+                File.WriteAllText("AllPackages/nested/Creator.One.1.var", "");
+                Assert.Equal("AddonPackages/nested/Creator.One.1.var", cache.Find("Creator.One.1", 1, 101));
+                Assert.Null(cache.Find("Creator.One.10", 1, 101));
+                Assert.Null(cache.Find("../Creator.One.1", 1, 101));
+                Assert.Null(cache.Find("Creator.*.1", 1, 101));
+                cache.Clear();
+                File.WriteAllText("AllPackages/nested/Creator.One.10.var", "");
+                Assert.Equal("AllPackages/nested/Creator.One.10.var", cache.Find("Creator.One.10", 1, 101));
+            }
+        }
+
+        static int recursiveProbes;
+
+        [Fact]
+        public void MissingVersionBurstSharesOneRecursiveScanAndRefreshFindsNewFiles()
+        {
+            using (var install = new TempInstall("version-probes"))
+            {
+                var harmony = new Harmony("vpb.tests.version-probes");
+                var list = AccessTools.Method(typeof(Directory), "GetFiles", new[] { typeof(string), typeof(string), typeof(SearchOption) });
+                var resolve = AccessTools.Method(typeof(VamOnDemandLoader), "TryFindVarPathForUid");
+                var ready = AccessTools.Field(typeof(VamScanFilter), "s_HasVamRefreshedAtLeastOnce");
+                var refreshing = AccessTools.Field(typeof(VamScanFilter), "s_VamRefreshInProgressCount");
+                object oldReady = ready.GetValue(null);
+                object oldRefreshing = refreshing.GetValue(null);
+                try
+                {
+                    Directory.CreateDirectory("AddonPackages/nested");
+                    Directory.CreateDirectory("AllPackages/nested");
+                    File.WriteAllText("AddonPackages/nested/Creator.Stocking.3.var", "");
+                    ready.SetValue(null, 1);
+                    refreshing.SetValue(null, 0);
+                    VamOnDemandLoader.ClearCache();
+                    harmony.Patch(list, prefix: new HarmonyMethod(typeof(LatestPackageResolutionTests), nameof(CountRecursiveProbes)));
+                    recursiveProbes = 0;
+                    for (int v = 99; v > 3; v--)
+                        Assert.Null(resolve.Invoke(null, new object[] { "Creator.Stocking." + v }));
+                    Assert.Equal("AddonPackages/nested/Creator.Stocking.3.var", resolve.Invoke(null, new object[] { "Creator.Stocking.3" }));
+                    Assert.Equal(2, recursiveProbes);
+                    File.WriteAllText("AllPackages/nested/Creator.Stocking.4.var", "");
+                    VamOnDemandLoader.NotifyNativeCatalogRefreshed();
+                    Assert.Equal("AllPackages/nested/Creator.Stocking.4.var", resolve.Invoke(null, new object[] { "Creator.Stocking.4" }));
+                    Assert.Equal(4, recursiveProbes);
+                }
+                finally
+                {
+                    harmony.Unpatch(list, HarmonyPatchType.Prefix, harmony.Id);
+                    ready.SetValue(null, oldReady);
+                    refreshing.SetValue(null, oldRefreshing);
+                    VamOnDemandLoader.ClearCache();
+                }
+            }
+        }
+
+        static void CountRecursiveProbes(string path, SearchOption searchOption)
+        {
+            if (searchOption == SearchOption.AllDirectories && (path == "AddonPackages" || path == "AllPackages"))
+                recursiveProbes++;
+        }
+
         static bool SkipIndex(out string resolvedUid, ref bool __result)
         {
             resolvedUid = indexedUid;

@@ -20,6 +20,52 @@ namespace VPB.Tests
             Assert.Empty(q.Branches);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void LooksLikeSelectionRespectsModeAndPreservesOtherFilters(bool single)
+        {
+            var chips = new List<TitleSearchChip>();
+            var subject = TitleSearchChipKind.PackSubject;
+            var include = TitleSearchChipPolarity.Include;
+            var exclude = TitleSearchChipPolarity.Exclude;
+            GalleryTitleSearchChipUtil.TryAdd(chips, TitleSearchChipKind.Tag, include, "favorite", 1);
+            GalleryTitleSearchChipUtil.TryAdd(chips, subject, exclude, "charlie", 0);
+            Assert.True(GalleryTitleSearchChipUtil.TogglePackChip(chips, subject, include, "alpha", true, single));
+            Assert.True(GalleryTitleSearchChipUtil.TogglePackChip(chips, subject, include, "bravo", true, single));
+            Assert.Equal(!single, chips.Exists(chip => chip.Value == "alpha"));
+            Assert.True(chips.Exists(chip => chip.Value == "bravo" && chip.Exact));
+            Assert.False(GalleryTitleSearchChipUtil.TogglePackChip(chips, subject, include, "bravo", true, single));
+            Assert.False(chips.Exists(chip => chip.Value == "bravo"));
+            Assert.True(chips.Exists(chip => chip.Value == "favorite" && chip.BranchIndex == 1));
+            Assert.True(chips.Exists(chip => chip.Value == "charlie" && chip.Polarity == exclude));
+        }
+
+        [Fact]
+        public void SingleModeHonorsTheLastTypedLookEvenWhenItWasExcluded()
+        {
+            var chips = new List<TitleSearchChip>();
+            GalleryTitleSearchChipUtil.AppendFromQuery(GallerySearchQuery.Parse("-looks:bravo looks:alpha tag:favorite"), chips);
+            GalleryTitleSearchChipUtil.AppendFromQuery(GallerySearchQuery.Parse("looks:charlie looks:bravo"), chips, singleSubject: true);
+            var subject = Assert.Single(chips.FindAll(chip => chip.Kind == TitleSearchChipKind.PackSubject));
+            Assert.Equal("bravo", subject.Value);
+            Assert.Equal(TitleSearchChipPolarity.Include, subject.Polarity);
+            Assert.True(chips.Exists(chip => chip.Value == "favorite"));
+        }
+
+        [Fact]
+        public void SwitchingToSingleKeepsTheLastIncludedLook()
+        {
+            var chips = new List<TitleSearchChip>();
+            GalleryTitleSearchChipUtil.TryAdd(chips, TitleSearchChipKind.PackSubject, TitleSearchChipPolarity.Include, "alpha", 0);
+            GalleryTitleSearchChipUtil.TryAdd(chips, TitleSearchChipKind.PackSubject, TitleSearchChipPolarity.Include, "bravo", 0);
+            GalleryTitleSearchChipUtil.TryAdd(chips, TitleSearchChipKind.PackHubTag, TitleSearchChipPolarity.Include, "portrait", 0);
+            Assert.True(GalleryTitleSearchChipUtil.KeepLastIncludedSubject(chips));
+            Assert.Equal("bravo", chips[0].Value);
+            Assert.Equal("portrait", chips[1].Value);
+            Assert.False(GalleryTitleSearchChipUtil.KeepLastIncludedSubject(chips));
+        }
+
         [Fact]
         public void BareTermsBecomeBroadTerms()
         {

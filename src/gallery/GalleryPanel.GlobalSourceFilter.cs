@@ -238,6 +238,13 @@ namespace VPB
                 "All packages, Local (loose files), or .var only.",
                 new string[] { "layers-union", "folder-open", "package" });
 
+            if (VPBConfig.Instance.DataPackLookapediaEnabled)
+            {
+                AddBrowseFilterDivider();
+                AddBrowseLookapediaAction(false);
+                AddBrowseLookapediaAction(true);
+            }
+
             AddBrowseFilterDivider();
             AddBrowseFilterSection(VPBTranslation.T("gallery.filter.section_visibility", "Visibility"), "eye");
 
@@ -514,6 +521,16 @@ namespace VPB
                 lrt.sizeDelta = new Vector2(0f, 1f);
                 lrt.anchoredPosition = Vector2.zero;
             }
+        }
+
+        private void AddBrowseLookapediaAction(bool rebuild)
+        {
+            var row = UI.AddStretchPopupMenuRow(globalSourceFilterMenuPanelGO.transform, LookapediaActionLabel(rebuild), () =>
+            {
+                HideGlobalSourceFilterDropdown();
+                ConfirmLookapediaAction(rebuild, backgroundBoxGO);
+            }, isActive: false, enabled: true, rowHeight: GalleryUiDesignTokens.PopupMenuRowHeightRef);
+            if (row != null) row.name = rebuild ? "LookapediaClearAction" : "LookapediaUpdateAction";
         }
 
         private void AddBrowseFilterResetRow()
@@ -1020,7 +1037,7 @@ namespace VPB
                 return;
             }
 
-            if (name == "BrowseFilterReset")
+            if (name == "BrowseFilterReset" || name == "LookapediaClearAction" || name == "LookapediaUpdateAction")
             {
                 float rowH = GalleryUiDesignTokens.PopupMenuRowHeightRef * s;
                 if (le != null)

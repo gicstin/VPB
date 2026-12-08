@@ -9,6 +9,8 @@
 !/tests/VPB.Tests.Vam/Suites/AppearanceImportTests.cs
 !/tests/VPB.Tests.Vam/Suites/LocalSceneDependencyTests.cs
 !/tests/VPB.Tests.Runtime/Suites/UserTagFilterRowsSuite.cs
+!/tests/VPB.Tests.Runtime/Suites/LookapediaSettingsSuite.cs
+!/tests/VPB.Tests.Vam/Suites/LookapediaDataPackTests.cs
 !/tests/VPB.Tests.Vam/Suites/UserTagFilterTests.cs
 !/tests/VPB.Tests.Vam/Suites/DependencySkipRulesTests.cs
 !/tests/VPB.Tests.Vam/Suites/PluginBlockRulesTests.cs

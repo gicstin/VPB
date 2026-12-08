@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Reflection.Emit;
 using HarmonyLib;
 using System.Runtime.InteropServices;
 using Xunit;
@@ -51,6 +50,36 @@ namespace VPB.Tests
             }
         }
 
+        public sealed class FailingProbe
+        {
+            public readonly Exception Failure = new InvalidOperationException("retry");
+            public void FixedUpdate() { throw Failure; }
+        }
+
+        [Fact]
+        public void ThrowingPhysicsCallsAreTimedAndKeepTheOriginalException()
+        {
+            var harmony = new Harmony("vpb.tests.throwing-frame");
+            var method = typeof(FailingProbe).GetMethod("FixedUpdate");
+            bool enabled = VamFrameAttributionProfiler.Enabled;
+            try
+            {
+                VamFrameAttributionProfiler.TryPatch(harmony, typeof(FailingProbe), "FixedUpdate");
+                VamFrameAttributionProfiler.Enabled = true;
+                VamFrameAttributionProfiler.BeginLoad();
+                var probe = new FailingProbe();
+                Assert.Same(probe.Failure, Assert.Throws<InvalidOperationException>(() => probe.FixedUpdate()));
+                Assert.Equal(1, VamFrameAttributionProfiler.CallsRecordedFor(method));
+                Assert.Equal(1, VamFrameAttributionProfiler.FailuresRecordedFor(method));
+            }
+            finally
+            {
+                VamFrameAttributionProfiler.CancelLoad();
+                VamFrameAttributionProfiler.Enabled = enabled;
+                harmony.UnpatchAll(harmony.Id);
+            }
+        }
+
         [Fact]
         public void AnInstrumentedMethodBehavesExactlyAsBeforeAndIsTimedOnlyWhileArmed()
         {
@@ -59,8 +88,7 @@ namespace VPB.Tests
             bool wasEnabled = VamFrameAttributionProfiler.Enabled;
             try
             {
-                VamFrameAttributionProfiler.TryPatch(harmony, typeof(InstrumentedProbe), "MoveNext",
-                    new HarmonyMethod(typeof(VamFrameAttributionProfiler), "Instrument"));
+                VamFrameAttributionProfiler.TryPatch(harmony, typeof(InstrumentedProbe), "MoveNext");
                 Assert.True(VamFrameAttributionProfiler.CallsRecordedFor(moveNext) >= 0, "Precondition: the probe did not get a profiler slot.");
 
                 var idle = new InstrumentedProbe();
@@ -89,16 +117,55 @@ namespace VPB.Tests
         }
 
         [Fact]
-        public void TailCallsAreLeftUninstrumented()
+        public void DisabledAttributionStopsNewTimingsImmediately()
         {
-            var body = new List<CodeInstruction>
+            bool wasEnabled = VamFrameAttributionProfiler.Enabled;
+            try
             {
-                new CodeInstruction(OpCodes.Tailcall),
-                new CodeInstruction(OpCodes.Call, typeof(Math).GetMethod("Abs", new[] { typeof(int) })),
-                new CodeInstruction(OpCodes.Ret)
-            };
-            Assert.False(VamFrameAttributionProfiler.CanInstrument(body),
-                "A tail. call must be followed directly by ret; inserting the timing call between them makes the method unloadable.");
+                VamFrameAttributionProfiler.Enabled = true;
+                VamFrameAttributionProfiler.BeginLoad();
+                Assert.True(VamFrameAttributionProfiler.Recording);
+                Assert.NotEqual(0L, VamFrameAttributionProfiler.Enter());
+
+                VamFrameAttributionProfiler.Enabled = false;
+                Assert.False(VamFrameAttributionProfiler.Recording);
+                Assert.Equal(0L, VamFrameAttributionProfiler.Enter());
+            }
+            finally
+            {
+                VamFrameAttributionProfiler.CancelLoad();
+                VamFrameAttributionProfiler.Enabled = wasEnabled;
+            }
+        }
+
+        [Fact]
+        public void DisablingSceneProfilesCancelsBothTimingCollectors()
+        {
+            bool sceneEnabled = VamSceneLoadPhaseProfiler.Enabled;
+            bool attributionEnabled = VamFrameAttributionProfiler.Enabled;
+            try
+            {
+                VamFrameAttributionProfiler.Enabled = true;
+                VamSceneLoadPhaseProfiler.Enabled = true;
+                AccessTools.Method(typeof(VamSceneLoadPhaseProfiler), "Start").Invoke(null, null);
+                Assert.True(VamSceneLoadPhaseProfiler.Active);
+                Assert.True(VamFrameAttributionProfiler.Recording);
+
+                VamSceneLoadPhaseProfiler.Enabled = false;
+                VamSceneLoadPhaseProfiler.Tick();
+                long started;
+                VamSceneLoadPhaseProfiler.PreTimed(out started);
+                Assert.False(VamSceneLoadPhaseProfiler.Active);
+                Assert.False(VamFrameAttributionProfiler.Recording);
+                Assert.Equal(0L, started);
+                Assert.Equal(0L, VamFrameAttributionProfiler.Enter());
+            }
+            finally
+            {
+                VamSceneLoadPhaseProfiler.CancelLoad();
+                VamSceneLoadPhaseProfiler.Enabled = sceneEnabled;
+                VamFrameAttributionProfiler.Enabled = attributionEnabled;
+            }
         }
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.InternalCall)]
