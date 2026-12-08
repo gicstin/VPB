@@ -1,8 +1,8 @@
 {
     "ManifestVersion":  2,
-    "Version":  "0.32.908",
-    "BuiltUtc":  "2026-12-07T23:43:11Z",
-    "Schema":  14,
+    "Version":  "0.32.917",
+    "BuiltUtc":  "2026-12-08T19:56:16Z",
+    "Schema":  15,
     "Files":  [
                   {
                       "RelativePath":  "BepInEx/core/HarmonyXInterop.dll",
@@ -175,8 +175,8 @@
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/VPB.dll",
                       "IsDirectory":  false,
-                      "Sha1":  "78a8ca3c04a3c19f2f87a7f1b4a90463f067ec45",
-                      "Size":  6212608
+                      "Sha1":  "137cab0732d970ce5887f54f1d405b11a3abce00",
+                      "Size":  6337536
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets",
@@ -247,26 +247,26 @@
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets/translations/ja.json",
                       "IsDirectory":  false,
-                      "Sha1":  "36fe2d047aa5747d52167447fa84a1fb85531bb3",
-                      "Size":  252356
+                      "Sha1":  "7424b4c0b17fbe6377ccb741db8549b78093ab53",
+                      "Size":  253707
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets/translations/ko.json",
                       "IsDirectory":  false,
-                      "Sha1":  "8f7f81438d60c3c44b5c99ddb5c60bbf9a829aa4",
-                      "Size":  231134
+                      "Sha1":  "96e785b6b3a033238d8fd4ecd83f4895e8914c7b",
+                      "Size":  232468
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets/translations/zh_cn.json",
                       "IsDirectory":  false,
-                      "Sha1":  "3823cb5c7d4a0529a10cbf917ed356af76913fcb",
-                      "Size":  206131
+                      "Sha1":  "2f51f37cc2b325bf5767d5bec660b17c954eabb5",
+                      "Size":  207131
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets/translations/zh_tw.json",
                       "IsDirectory":  false,
-                      "Sha1":  "8b1a9964720265be8be8283dd9b08bffd8a162a1",
-                      "Size":  207464
+                      "Sha1":  "217cf75474fa173fe7f9b67bd176ae02b3a97f7a",
+                      "Size":  208470
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets/icons.pack",
