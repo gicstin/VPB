@@ -643,7 +643,7 @@ namespace VPB
 
         private bool TryHandleConfirmOverlayKeys()
         {
-            if (_confirmOverlayGO == null) return false;
+            if (_confirmOverlayGO == null || !_confirmOverlayGO.activeInHierarchy) return false;
             if (Input.GetKeyDown(KeyCode.Escape))
             {
                 if (_confirmEscIsDismiss)

@@ -5,12 +5,13 @@ namespace VPB
 {
     static class VpbPerfDiag
     {
-        public static bool CachedEnabled;
+        public static volatile bool CachedEnabled;
 
         public static long QmRefresh;
         public static long QmIconCreate;
         public static long QmIconSwap;
         public static long GalUpdateFull;
+        public static long GalVisualSkip;
         public static long SetCanvasVisibleOn;
         public static long SetCanvasVisibleOff;
         public static long MenuGateFlip;
@@ -27,7 +28,7 @@ namespace VPB
         public static long ScriptCtrlCreate;
 
         static long _lastQmRefresh, _lastQmIconCreate, _lastQmIconSwap;
-        static long _lastGalUpdateFull;
+        static long _lastGalUpdateFull, _lastGalVisualSkip;
         static long _lastSetCanvasVisibleOn, _lastSetCanvasVisibleOff, _lastMenuGateFlip;
         static long _lastUserTagBind, _lastUserTagVirtVis, _lastUserTagScrollCb, _lastUserTagPinnedRebuild, _lastTooltipAttach;
         static long _lastFileExistsHook, _lastFileExistsHookHeavy, _lastGetVarEntryHook, _lastGetVarEntryHookHeavy, _lastScriptCtrlCreate;
@@ -69,6 +70,7 @@ namespace VPB
                     _lastQmIconCreate = QmIconCreate;
                     _lastQmIconSwap = QmIconSwap;
                     _lastGalUpdateFull = GalUpdateFull;
+                    _lastGalVisualSkip = GalVisualSkip;
                     _lastSetCanvasVisibleOn = SetCanvasVisibleOn;
                     _lastSetCanvasVisibleOff = SetCanvasVisibleOff;
                     _lastMenuGateFlip = MenuGateFlip;
@@ -104,6 +106,7 @@ namespace VPB
                 long qmIcon = QmIconCreate - _lastQmIconCreate;
                 long qmSwap = QmIconSwap - _lastQmIconSwap;
                 long galFull = GalUpdateFull - _lastGalUpdateFull;
+                long galVisualSkip = GalVisualSkip - _lastGalVisualSkip;
                 long setOn = SetCanvasVisibleOn - _lastSetCanvasVisibleOn;
                 long setOff = SetCanvasVisibleOff - _lastSetCanvasVisibleOff;
                 long gateFlip = MenuGateFlip - _lastMenuGateFlip;
@@ -122,6 +125,7 @@ namespace VPB
                 _lastQmIconCreate = QmIconCreate;
                 _lastQmIconSwap = QmIconSwap;
                 _lastGalUpdateFull = GalUpdateFull;
+                _lastGalVisualSkip = GalVisualSkip;
                 _lastSetCanvasVisibleOn = SetCanvasVisibleOn;
                 _lastSetCanvasVisibleOff = SetCanvasVisibleOff;
                 _lastMenuGateFlip = MenuGateFlip;
@@ -167,7 +171,7 @@ namespace VPB
                 string msg = string.Format(
                     "[VPB.Diag] fps={0:0.0} loopFps={18:0.0} dt={1:0.00}s | panels={2} gallVis={3} gallHid={4} gallSubtreeActive={5}" +
                     " | qmRefresh={6}/s qmIconCreate={7}/s qmIconSwap={8}/s" +
-                    " | galUpd={9}/s setVisOn={10}/s setVisOff={11}/s gateFlip={12}/s" +
+                    " | galUpd={9}/s galVisualSkip={24}/s setVisOn={10}/s setVisOff={11}/s gateFlip={12}/s" +
                     " | utBind={13}/s utVirtVis={14}/s utScrollCb={15}/s utPinnedRebuild={16}/s tooltipAttach={17}/s" +
                     " | fxHook={19} fxHeavy={20} getVar={21} getVarHeavy={23} scriptCtrl={22} (raw/interval)",
                     fps, dt, panels, vis, hid, subtree,
@@ -177,8 +181,8 @@ namespace VPB
                     (long)(utBind / dt), (long)(utVirtVis / dt), (long)(utScrollCb / dt),
                     (long)(utPinnedRebuild / dt), (long)(tooltipAttach / dt),
                     loopFps,
-                    fxHook, fxHeavy, getVar, scriptCtrl, getVarHeavy);
-                LogUtil.LogWarning(msg);
+                    fxHook, fxHeavy, getVar, scriptCtrl, getVarHeavy, (long)(galVisualSkip / dt));
+                VPB.src.util.VPBLogger.Perf.LogMessage(msg, showInGame: true);
             }
             catch { }
         }

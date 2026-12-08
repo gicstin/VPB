@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -150,7 +150,7 @@ namespace VPB
 
                 try
                 {
-                    if (Time.unscaledTime - sideContextLastUpdateTime >= SideContextUpdateInterval)
+                    if ((IsSubtreeActive || _removeModeActive) && Time.unscaledTime - sideContextLastUpdateTime >= SideContextUpdateInterval)
                     {
                         sideContextLastUpdateTime = Time.unscaledTime;
                         UpdateSideContextActions();
@@ -163,7 +163,7 @@ namespace VPB
                     int sel = (selectedFiles != null) ? selectedFiles.Count : 0;
                     int total = (DisplayedFiles != null) ? DisplayedFiles.Count : 0;
                     bool countsChanged = sel != _selectionContextLastSelCount || total != _selectionContextLastTotalCount;
-                    if (countsChanged || (Time.unscaledTime - selectionContextLastUpdateTime) >= SelectionContextUpdateInterval)
+                    if (IsSubtreeActive && (countsChanged || (Time.unscaledTime - selectionContextLastUpdateTime) >= SelectionContextUpdateInterval))
                     {
                         selectionContextLastUpdateTime = Time.unscaledTime;
                         _selectionContextLastSelCount = sel;
@@ -450,8 +450,11 @@ namespace VPB
 
             try
             {
-                AdvanceSideButtonsFadeDelayTimer();
-                ApplyGalleryTransparencyVisuals();
+                if (IsSubtreeActive)
+                {
+                    AdvanceSideButtonsFadeDelayTimer();
+                    ApplyGalleryTransparencyVisuals();
+                }
             }
             catch { }
 
@@ -461,6 +464,15 @@ namespace VPB
                 CancelStickyHoverTooltip();
                 temporaryStatusOwner = null;
                 temporaryStatusMsg = null;
+            }
+
+            if (!IsSubtreeActive)
+            {
+                if (VpbPerfDiag.CachedEnabled) VpbPerfDiag.GalVisualSkip++;
+                try { TickLayoutRevertBar(); } catch { }
+                try { TickLayoutModeWatch(); } catch { }
+                try { ValidateHoverPreviewActive(); } catch { }
+                return;
             }
 
             AdvanceStickyHoverTooltip();
