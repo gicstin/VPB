@@ -1,10 +1,18 @@
 {
   "IndexVersion": 1,
-  "UpdatedUtc": "2026-12-10T12:42:48Z",
+  "UpdatedUtc": "2026-12-10T16:51:15Z",
   "MinRollbackVersion": "0.32.406",
   "ExcludedBelowMin": 0,
   "Keep": 60,
   "Releases": [
+    {
+      "Version": "0.32.920",
+      "Tag": "build-0.32.920-805639b",
+      "Commit": "805639b49eea766e7325c9f74c3eae675822fd72",
+      "DateUtc": "2026-12-10T16:51:03Z",
+      "Notes": "fix(clothing): refresh catalog before applying missing items",
+      "Schema": 15
+    },
     {
       "Version": "0.32.919",
       "Tag": "build-0.32.919-fa12503",
