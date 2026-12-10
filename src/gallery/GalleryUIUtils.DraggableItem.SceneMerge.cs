@@ -1150,60 +1150,21 @@ namespace VPB
             var selector = atom.GetStorableByID("geometry") as DAZCharacterSelector;
             if (selector == null) return false;
 
-            string pkgUid = null;
-            try
-            {
-                if (entry != null && !string.IsNullOrEmpty(entry.Uid))
-                {
-                    string u = entry.Uid.Replace('\\', '/');
-                    int colon = u.IndexOf(":/", StringComparison.Ordinal);
-                    pkgUid = colon > 0 ? u.Substring(0, colon) : null;
-                }
-            }
-            catch { }
-
-            if (string.IsNullOrEmpty(pkgUid) && !string.IsNullOrEmpty(normalizedPath))
-            {
-                string p = normalizedPath.Replace('\\', '/');
-                int colon = p.IndexOf(":/", StringComparison.Ordinal);
-                if (colon > 0) pkgUid = p.Substring(0, colon);
-            }
-
-            if (!string.IsNullOrEmpty(pkgUid))
-            {
-                try
-                {
-                    if (!hair && selector.IsClothingUIDAvailable(pkgUid)) return true;
-                }
-                catch { }
-                try
-                {
-                    var clothing = atom.GetStorableByID("Clothing") as DAZClothingItemControl;
-                    if (!hair && clothing != null && clothing.IsClothingUIDAvailable(pkgUid)) return true;
-                }
-                catch { }
-            }
-
+            string path = entry != null && !string.IsNullOrEmpty(entry.Uid) ? entry.Uid : normalizedPath;
+            if (string.IsNullOrEmpty(path)) return false;
+            path = path.Replace('\\', '/');
+            int colon = path.IndexOf(":/", StringComparison.Ordinal);
+            string relativePath = colon >= 0 ? path.Substring(colon + 2) : path;
             try
             {
                 string prefix = hair ? "hair:" : "clothing:";
-                string needle = pkgUid;
-                if (string.IsNullOrEmpty(needle) && !string.IsNullOrEmpty(normalizedPath))
-                {
-                    string p = normalizedPath.Replace('\\', '/');
-                    int slash = p.LastIndexOf('/');
-                    if (slash > 0 && slash + 1 < p.Length)
-                        needle = p.Substring(slash + 1);
-                    if (!string.IsNullOrEmpty(needle) && needle.EndsWith(".vam", StringComparison.OrdinalIgnoreCase))
-                        needle = needle.Substring(0, needle.Length - 4);
-                }
-                if (string.IsNullOrEmpty(needle)) return false;
-
                 foreach (string name in selector.GetBoolParamNames())
                 {
                     if (string.IsNullOrEmpty(name) || !name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                         continue;
-                    if (name.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0)
+                    if (string.Equals(name.Substring(prefix.Length), path, StringComparison.OrdinalIgnoreCase)
+                        || (colon < 0 && (name.EndsWith(":/" + relativePath, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(name.Substring(prefix.Length), relativePath, StringComparison.OrdinalIgnoreCase))))
                         return true;
                 }
             }
