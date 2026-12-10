@@ -1,10 +1,18 @@
 {
   "IndexVersion": 1,
-  "UpdatedUtc": "2026-12-08T20:00:58Z",
+  "UpdatedUtc": "2026-12-10T12:42:48Z",
   "MinRollbackVersion": "0.32.406",
   "ExcludedBelowMin": 0,
   "Keep": 60,
   "Releases": [
+    {
+      "Version": "0.32.919",
+      "Tag": "build-0.32.919-fa12503",
+      "Commit": "fa12503ea61e48feabc0027e199dd2a6bf262d5c",
+      "DateUtc": "2026-12-10T12:42:36Z",
+      "Notes": "fix(morphs): fix cpu patch compatibility issue",
+      "Schema": 15
+    },
     {
       "Version": "0.32.917",
       "Tag": "build-0.32.917-71b87c0",
