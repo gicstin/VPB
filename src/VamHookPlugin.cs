@@ -431,7 +431,7 @@ namespace VPB
             DAZClothingHook.PatchAll(m_Harmony);
             DAZHairSwapHook.PatchAll(m_Harmony);
             VpbPerfHairHook.PatchAll(m_Harmony);
-            MorphEvaluationHook.PatchAll(m_Harmony);
+            LogUtil.RegisterPostReadyOnce(() => MorphEvaluationHook.PatchAll(m_Harmony));
             HairRenderPreparationHook.PatchAll(m_Harmony);
             VpbCatalogRefreshHook.PatchAll(m_Harmony);
             IncrementalMorphCatalogHook.PatchAll(m_Harmony);

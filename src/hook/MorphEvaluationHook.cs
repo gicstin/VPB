@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
 using UnityEngine;
@@ -26,6 +27,11 @@ namespace VPB
         {
             try
             {
+                if (HasNativeMorphEvaluator(typeof(DAZMorphBank).Assembly.GetType("NativeLibrary.Linked", false)))
+                {
+                    VPBLogger.Perf.LogMessage("[VPB.VaM] morph hook skipped: CPU patch native morph evaluator detected; native evaluation retained", showInGame: true);
+                    return;
+                }
                 var method = AccessTools.Method(typeof(DAZMorphBank), "ApplyMorphsThreadedFast",
                     new[] { typeof(Vector3[]), typeof(Vector3[]), typeof(DAZBones) });
                 if (method == null) throw new MissingMethodException("DAZMorphBank", "ApplyMorphsThreadedFast");
@@ -39,6 +45,16 @@ namespace VPB
             {
                 VPBLogger.Perf.LogWarning("[VPB.VaM] morph patch unavailable; native evaluation retained: " + ex, showInGame: true);
             }
+        }
+
+        internal static bool HasNativeMorphEvaluator(Type nativeType)
+        {
+            if (nativeType == null) return false;
+            foreach (MethodInfo method in nativeType.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static))
+            {
+                if (method.Name.StartsWith("ApplyMorphsNative", StringComparison.Ordinal)) return true;
+            }
+            return false;
         }
 
         internal static void Enter(out ConvergenceState __state)
