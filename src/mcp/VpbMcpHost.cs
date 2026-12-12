@@ -21,8 +21,15 @@ namespace VPB
             host.overrideId = HostId;
             var tools = new VamMcpTools(host, KeybindingNamespace);
             VpbMcpTagTools.Declare(tools);
+            VpbMcpPackages.Declare(tools);
             tools.Register();
             s_Tools = tools;
+        }
+
+        /// <summary>Advances a running Job tool by one step; VPB's Update() calls it every frame.</summary>
+        internal static void Tick()
+        {
+            if (s_Tools != null) s_Tools.Tick();
         }
 
         internal static void Shutdown()

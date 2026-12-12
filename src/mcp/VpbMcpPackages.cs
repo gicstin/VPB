@@ -1,0 +1,348 @@
+using System;
+using System.Collections.Generic;
+using SimpleJSON;
+using VamMcpToolkit;
+
+namespace VPB
+{
+    /// <summary>
+    /// check_packages: where packages are, what VaM sees, what a scene needs, and (through VPB's Hub
+    /// client) what is missing or outdated. The Hub modes are Jobs that page the library, so a big
+    /// library is never one unbounded call.
+    /// </summary>
+    internal static class VpbMcpPackages
+    {
+        internal const string CheckTool = "check_packages";
+        private const int MaxStatus = 50;
+        private const int DefaultLimit = 25;
+        private const int MaxLimit = 100;
+
+        /// <summary>Frames a Hub page may wait for its answer before the call returns what it has.</summary>
+        internal const int HubWaitSteps = 200;
+
+        private static readonly string[] None = VpbMcpModeTool.None;
+        private static readonly string[] Page = { "offset", "limit" };
+        private static readonly string[] CheckArgs = { "packages", "scene", "package", "offset", "limit" };
+
+        private static VpbMcpModeTool.Mode M(string name, string[] required, string[] optional, Func<VamMcpTools.Args, VamMcpTools.Result> run)
+        {
+            return new VpbMcpModeTool.Mode(name, required, optional, run);
+        }
+
+        private static VpbMcpModeTool.Mode J(string name, string[] required, string[] optional, Func<VamMcpTools.Args, VamMcpTools.Job> start)
+        {
+            return new VpbMcpModeTool.Mode(name, required, optional, start);
+        }
+
+        private static readonly VpbMcpModeTool Check = new VpbMcpModeTool(CheckTool, new[]
+        {
+            M("status", new[] { "packages" }, None, StatusOf),
+            M("scene_packages", new[] { "scene" }, Page, ScenePackages),
+            M("dependents", new[] { "package" }, Page, DependentsOf),
+            J("missing", None, Page, a => new HubPageJob(a, false)),
+            J("outdated", None, Page, a => new HubPageJob(a, true)),
+            M("scan_whitelist", None, None, a => ScanWhitelist()),
+        }, CheckArgs, ValueProblem);
+
+        internal static void Declare(VamMcpTools tools) { Declare(tools.Tool); }
+
+        internal static void Declare(Func<string, VamMcpTools.ToolBuilder> tool)
+        {
+            Check.Declare(tool(CheckTool)
+                .Title("Check VaM packages: where they are and what a scene needs")
+                .Description(
+                    "Read where packages are and what VaM makes of them. status: up to 50 packages, each with its "
+                    + "location (addon = AddonPackages, library = AllPackages loaded on demand, missing), scan "
+                    + "whitelist exclusion, whether VaM has it registered now, a recent on-demand failure, locked, "
+                    + "hidden, dependents and missing dependencies. scene_packages: a scene's whole package closure "
+                    + "with each one's status, before a load. dependents: what needs a package. missing / outdated: "
+                    + "the library's missing dependencies, or installed packages with a newer Hub version, checked "
+                    + "against the Hub a page at a time (offset, limit). scan_whitelist: VPB's scan whitelist.")
+                .Read(), ArgType, ArgDescription, OutputSchemaOf(CheckTool));
+        }
+
+        /// <summary>One call stepped to its end (tests; the live path is the toolkit's Tick()).</summary>
+        internal static VamMcpTools.Result RunToEnd(VamMcpTools.Args a) { return Check.RunToEnd(a); }
+
+        private static int ArgType(string arg)
+        {
+            switch (arg)
+            {
+                case "packages": return VamMcpTools.ArgType.Array;
+                case "offset":
+                case "limit": return VamMcpTools.ArgType.Integer;
+                default: return VamMcpTools.ArgType.String;
+            }
+        }
+
+        private static string ArgDescription(string arg)
+        {
+            switch (arg)
+            {
+                case "packages": return "status: 1 to " + MaxStatus + " package ids ('Creator.Package.<version>').";
+                case "scene": return "scene_packages: a scene's address, 'Creator.Package.<version>:/Saves/scene/<file>.json'.";
+                case "package": return "dependents: a package id ('Creator.Package.<version>').";
+                case "offset": return "Where the page starts (default 0); a result with more carries 'nextOffset'.";
+                case "limit": return "Page size, 1 to " + MaxLimit + " (default " + DefaultLimit + ").";
+                default: return "";
+            }
+        }
+
+        private static string ValueProblem(string arg, VamMcpTools.Args a)
+        {
+            switch (arg)
+            {
+                case "packages":
+                    {
+                        JSONArray list = a.Node(arg) as JSONArray;
+                        if (list == null || list.Count < 1 || list.Count > MaxStatus)
+                            return "'packages' must hold 1 to " + MaxStatus + " package ids";
+                        foreach (JSONNode n in list)
+                            if (n == null || n is JSONClass || n is JSONArray || string.IsNullOrEmpty(n.Value))
+                                return "'packages' must hold only non-empty strings";
+                        return null;
+                    }
+                case "scene":
+                case "package":
+                    return string.IsNullOrEmpty(a.Str(arg)) ? "'" + arg + "' must not be empty" : null;
+                case "offset":
+                    {
+                        int o;
+                        return int.TryParse(a.Node(arg).Value, out o) && o >= 0 ? null : "'offset' must be 0 or more";
+                    }
+                case "limit":
+                    {
+                        int l;
+                        return int.TryParse(a.Node(arg).Value, out l) && l >= 1 && l <= MaxLimit
+                            ? null : "'limit' must be 1 to " + MaxLimit;
+                    }
+                default: return null;
+            }
+        }
+
+        private static int Offset(VamMcpTools.Args a) { return a.Has("offset") ? a.Int("offset") : 0; }
+
+        private static int Limit(VamMcpTools.Args a) { return a.Has("limit") ? a.Int("limit") : DefaultLimit; }
+
+        /// <summary>total, offset, limit and (when more remain) nextOffset.</summary>
+        private static void Paging(JSONClass c, int total, int offset, int limit)
+        {
+            c["total"].AsInt = total;
+            c["offset"].AsInt = offset;
+            c["limit"].AsInt = limit;
+            if (offset + limit < total) c["nextOffset"].AsInt = offset + limit;
+        }
+
+        private static List<string> Sorted(IEnumerable<string> items)
+        {
+            var list = new List<string>(items);
+            list.Sort(StringComparer.OrdinalIgnoreCase);
+            return list;
+        }
+
+        private static VamMcpTools.Result StatusOf(VamMcpTools.Args a)
+        {
+            var rows = new JSONArray();
+            foreach (JSONNode n in (JSONArray)a.Node("packages"))
+                rows.Add(VpbMcpPackageStatus.StatusJson(VpbMcpPackageStatus.Status(n.Value)));
+            var c = new JSONClass();
+            c["packages"] = rows;
+            return VamMcpTools.Ok(c);
+        }
+
+        private static VamMcpTools.Result ScenePackages(VamMcpTools.Args a)
+        {
+            string scene = a.Str("scene");
+            List<string> closure = VpbMcpPackageStatus.SceneClosure(scene);
+            if (closure == null)
+                return VamMcpTools.Error("VPB does not know scene '" + scene + "'. find_content search with "
+                    + "category 'Scenes' lists the scenes VPB has.");
+            List<string> all = Sorted(closure);
+            int offset = Offset(a), limit = Limit(a);
+            var rows = new JSONArray();
+            int missing = 0;
+            for (int i = 0; i < all.Count; i++)
+            {
+                // The probe runs once per package on this page; missingCount covers the page too.
+                if (i < offset || i >= offset + limit) continue;
+                PackageStatus s = VpbMcpPackageStatus.Status(all[i]);
+                if (s.Location == "missing") missing++;
+                rows.Add(VpbMcpPackageStatus.StatusJson(s));
+            }
+            var c = new JSONClass();
+            c["scene"] = scene;
+            c["packages"] = rows;
+            c["missingCount"].AsInt = missing;
+            Paging(c, all.Count, offset, limit);
+            return VamMcpTools.Ok(c);
+        }
+
+        private static VamMcpTools.Result DependentsOf(VamMcpTools.Args a)
+        {
+            string pkg = a.Str("package");
+            HashSet<string> found = VpbMcpPackageStatus.Dependents(pkg);
+            List<string> all = found == null ? new List<string>() : Sorted(found);
+            int offset = Offset(a), limit = Limit(a);
+            var list = new JSONArray();
+            for (int i = offset; i < all.Count && i < offset + limit; i++) list.Add(all[i]);
+            var c = new JSONClass();
+            c["package"] = pkg;
+            // known:false is not an error: VPB's dependency index simply has nothing pointing at it.
+            c["known"].AsBool = found != null;
+            c["dependents"] = list;
+            Paging(c, all.Count, offset, limit);
+            return VamMcpTools.Ok(c);
+        }
+
+        private static VamMcpTools.Result ScanWhitelist()
+        {
+            ScanWhitelistManager w = ScanWhitelistManager.Instance;
+            var c = new JSONClass();
+            c["enabled"].AsBool = w.IsEnabled;
+            c["folders"] = Strings(w.GetWhitelistedFolders());
+            c["overrides"] = Strings(w.GetIncludedPackageUids());
+            c["temporaryOverrides"] = Strings(w.GetTemporaryUidOverrides());
+            c["scanAllowed"].AsInt = VamScanFilter.ScanAllowedCount;
+            c["scanBlocked"].AsInt = VamScanFilter.ScanBlockedCount;
+            return VamMcpTools.Ok(c);
+        }
+
+        private static JSONArray Strings(IEnumerable<string> items)
+        {
+            var a = new JSONArray();
+            foreach (string s in Sorted(items)) a.Add(s);
+            return a;
+        }
+
+        /// <summary>
+        /// One page of missing or outdated, checked against the Hub. Step one asks VPB's Hub client for
+        /// the page's names; later steps only look for the answer. If it has not come within
+        /// HubWaitSteps frames the call returns the local page with pending:true (call again).
+        /// </summary>
+        private sealed class HubPageJob : VamMcpTools.Job
+        {
+            private readonly bool m_Outdated;
+            private readonly int m_Offset, m_Limit, m_Total;
+            private readonly List<string> m_Names = new List<string>();
+            private readonly List<int> m_Installed = new List<int>();
+            private bool m_Started, m_Answered;
+            private Dictionary<string, JSONClass> m_Answer;
+            private int m_Steps;
+
+            public override int MaxSteps { get { return HubWaitSteps + 10; } }
+
+            public HubPageJob(VamMcpTools.Args a, bool outdated)
+            {
+                m_Outdated = outdated;
+                m_Offset = Offset(a);
+                m_Limit = Limit(a);
+                if (outdated)
+                {
+                    var groups = VpbMcpPackageStatus.InstalledGroups();
+                    groups.Sort((x, y) => StringComparer.OrdinalIgnoreCase.Compare(x.Key, y.Key));
+                    m_Total = groups.Count;
+                    for (int i = m_Offset; i < groups.Count && i < m_Offset + m_Limit; i++)
+                    {
+                        m_Names.Add(groups[i].Key + ".latest");
+                        m_Installed.Add(groups[i].Value);
+                    }
+                }
+                else
+                {
+                    List<string> missing = Sorted(VpbMcpPackageStatus.MissingNames());
+                    m_Total = missing.Count;
+                    for (int i = m_Offset; i < missing.Count && i < m_Offset + m_Limit; i++) m_Names.Add(missing[i]);
+                }
+            }
+
+            public override VamMcpTools.Result Step()
+            {
+                if (!m_Started)
+                {
+                    m_Started = true;
+                    if (m_Names.Count == 0) return Finish("on");
+                    if (!VpbMcpPackageStatus.HubOn()) return Finish("off");
+                    VpbMcpPackageStatus.HubFind(new List<string>(m_Names), delegate(Dictionary<string, JSONClass> found)
+                    {
+                        m_Answer = found;
+                        m_Answered = true;
+                    });
+                }
+                if (m_Answered) return Finish(m_Answer == null ? "error" : "on");
+                if (++m_Steps >= HubWaitSteps) return Finish("pending");
+                return null;
+            }
+
+            private VamMcpTools.Result Finish(string hub)
+            {
+                var items = new JSONArray();
+                for (int i = 0; i < m_Names.Count; i++)
+                {
+                    string name = m_Names[i];
+                    JSONClass row = null;
+                    if (m_Answer != null) m_Answer.TryGetValue(name, out row);
+                    if (m_Outdated)
+                    {
+                        int hubVersion = VpbMcpPackageStatus.HubVersion(row);
+                        if (hub != "on" || hubVersion <= m_Installed[i]) continue;
+                        var o = new JSONClass();
+                        o["package"] = name.Substring(0, name.Length - ".latest".Length);
+                        o["installed"].AsInt = m_Installed[i];
+                        o["hubVersion"].AsInt = hubVersion;
+                        items.Add(o);
+                    }
+                    else
+                    {
+                        var o = new JSONClass();
+                        o["package"] = name;
+                        if (hub == "on")
+                        {
+                            string file = row == null ? null : row["filename"].Value;
+                            bool onHub = !string.IsNullOrEmpty(file) && file != "null";
+                            o["onHub"].AsBool = onHub;
+                            if (onHub) o["hubFile"] = file;
+                            string rid = row == null ? null : row["resource_id"].Value;
+                            if (onHub && !string.IsNullOrEmpty(rid) && rid != "null") o["resourceId"] = rid;
+                        }
+                        items.Add(o);
+                    }
+                }
+                var c = new JSONClass();
+                c["hub"] = hub;
+                c["items"] = items;
+                if (m_Outdated) c["scanned"].AsInt = m_Names.Count;
+                if (hub == "pending")
+                {
+                    c["pending"].AsBool = true;
+                    c["note"] = "The Hub had not answered for this page yet; call again with the same offset.";
+                }
+                else if (hub == "off")
+                    c["note"] = m_Outdated ? "VPB's Hub is off, so newer versions cannot be checked."
+                        : "VPB's Hub is off: these are the local results only.";
+                else if (hub == "error")
+                    c["note"] = "VPB's Hub lookup failed for this page (see VaM's log); retry later.";
+                Paging(c, m_Total, m_Offset, m_Limit);
+                return VamMcpTools.Ok(c);
+            }
+        }
+
+        internal static string OutputSchemaOf(string tool)
+        {
+            if (tool != CheckTool) return null;
+            const string S = VpbMcpTagTools.SchemaString, I = VpbMcpTagTools.SchemaInteger, B = VpbMcpTagTools.SchemaBoolean;
+            string status = VpbMcpTagTools.Obj("package", S, "location", S, "scanExcluded", B, "registeredInVam", B,
+                "onDemand", B, "recentFailure", B, "locked", B, "hidden", B, "dependents", I,
+                "missingDependencies", VpbMcpTagTools.StringList);
+            return VpbMcpTagTools.Obj(
+                "packages", VpbMcpTagTools.Arr(status),
+                "scene", S, "missingCount", I,
+                "package", S, "known", B, "dependents", VpbMcpTagTools.StringList,
+                "hub", S, "pending", B, "note", S, "scanned", I,
+                "items", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("package", S, "onHub", B, "hubFile", S, "resourceId", S,
+                    "installed", I, "hubVersion", I)),
+                "total", I, "offset", I, "limit", I, "nextOffset", I,
+                "enabled", B, "folders", VpbMcpTagTools.StringList, "overrides", VpbMcpTagTools.StringList,
+                "temporaryOverrides", VpbMcpTagTools.StringList, "scanAllowed", I, "scanBlocked", I);
+        }
+    }
+}

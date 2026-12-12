@@ -283,6 +283,8 @@
     <Compile Include="src\mcp\VpbMcpContentSearch.cs" />
     <Compile Include="src\mcp\VpbMcpContentSources.cs" />
     <Compile Include="src\mcp\VpbMcpContentSignals.cs" />
+    <Compile Include="src\mcp\VpbMcpPackages.cs" />
+    <Compile Include="src\mcp\VpbMcpPackageStatus.cs" />
     <Compile Include="src\mcp\VpbMcpTagTools.cs" />
     <Compile Include="src\mcp\VpbMcpTagStore.cs" />
     <Compile Include="src\mcp\VpbMcpTagSchemas.cs" />

@@ -64,6 +64,12 @@ namespace VPB
             lock (lockObj) { return new HashSet<string>(_includedPackageUids, StringComparer.OrdinalIgnoreCase); }
         }
 
+        /// <summary>The runtime-only overrides (a scene load's temporary allow-list), copied.</summary>
+        internal HashSet<string> GetTemporaryUidOverrides()
+        {
+            lock (lockObj) { return new HashSet<string>(_temporaryIncludedPackageUids, StringComparer.OrdinalIgnoreCase); }
+        }
+
         public ScanWhitelistManager()
         {
             try

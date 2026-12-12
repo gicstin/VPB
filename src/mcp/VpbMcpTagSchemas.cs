@@ -5,12 +5,12 @@ namespace VPB
 {
     internal static partial class VpbMcpTagTools
     {
-        private const string SchemaString = "{\"type\":\"string\"}";
-        private const string SchemaInteger = "{\"type\":\"integer\"}";
-        private const string SchemaBoolean = "{\"type\":\"boolean\"}";
-        private const string SchemaAny = "{}";
+        internal const string SchemaString = "{\"type\":\"string\"}";
+        internal const string SchemaInteger = "{\"type\":\"integer\"}";
+        internal const string SchemaBoolean = "{\"type\":\"boolean\"}";
+        internal const string SchemaAny = "{}";
 
-        private static string Obj(params string[] nameAndSchema)
+        internal static string Obj(params string[] nameAndSchema)
         {
             var sb = new StringBuilder("{\"type\":\"object\",\"properties\":{");
             for (int i = 0; i < nameAndSchema.Length; i += 2)
@@ -21,7 +21,7 @@ namespace VPB
             return sb.Append("}}").ToString();
         }
 
-        private static string Arr(string items)
+        internal static string Arr(string items)
         {
             return "{\"type\":\"array\",\"items\":" + items + "}";
         }
@@ -33,7 +33,7 @@ namespace VPB
             return Obj(all.ToArray());
         }
 
-        private static string StringList { get { return Arr(SchemaString); } }
+        internal static string StringList { get { return Arr(SchemaString); } }
 
         private const string SchemaNumber = "{\"type\":\"number\"}";
 
