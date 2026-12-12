@@ -45,18 +45,36 @@ namespace VPB.Tests
 
         private static string Mismatch(JSONNode value, JSONNode schema, string at)
         {
+            var types = schema["type"] as JSONArray;
+            if (types != null)
+            {
+                // A type list: the value must fit one of them (object and string, for edit's tagCategory).
+                string first = null;
+                foreach (JSONNode t in types)
+                {
+                    var one = JSON.Parse(schema.ToString()) as JSONClass;
+                    one["type"] = t.Value;
+                    string why = Mismatch(value, one, at);
+                    if (why == null) return null;
+                    if (first == null) first = why;
+                }
+                return first;
+            }
             string type = schema["type"].Value;
             if (string.IsNullOrEmpty(type)) return null;
             if (type == "object")
             {
                 var obj = value as JSONClass;
                 if (obj == null) return at + " is not an object";
-                JSONNode props = schema["properties"];
-                if (props == null || props.Count == 0) return null;
+                var props = schema["properties"] as JSONClass;
+                JSONNode extra = schema["additionalProperties"];
+                bool closed = extra == null || extra.Count == 0 && string.IsNullOrEmpty(extra["type"].Value);
+                if ((props == null || props.Count == 0) && closed) return null;
                 foreach (KeyValuePair<string, JSONNode> kv in obj)
                 {
-                    if (!(props as JSONClass).HasKey(kv.Key)) return at + "." + kv.Key + " is not in the output schema";
-                    string inner = Mismatch(kv.Value, props[kv.Key], at + "." + kv.Key);
+                    JSONNode sub = props != null && props.HasKey(kv.Key) ? props[kv.Key] : closed ? null : extra;
+                    if (sub == null) return at + "." + kv.Key + " is not in the output schema";
+                    string inner = Mismatch(kv.Value, sub, at + "." + kv.Key);
                     if (inner != null) return inner;
                 }
                 return null;
@@ -96,6 +114,21 @@ namespace VPB.Tests
             foreach (string banned in new[] { "anyOf", "oneOf", "allOf" })
                 Assert.DoesNotContain(banned, text);
             Assert.True(text.Length < 6000, tool + " output schema is larger than the hub's node budget allows.");
+        }
+
+        [Fact]
+        public void PerCategoryCountsAndAnEditsCategoryIdAreDeclaredAsIntegers()
+        {
+            // SimpleJSON writes every number as a string; the hub retypes only what a schema declares.
+            // list_tags' byCategory keys are the user's categories (a map, so additionalProperties),
+            // and edit's tagCategory is a category object in some modes and a name in others.
+            JSONNode read = JSON.Parse(VpbMcpTagTools.OutputSchemaOf("read"));
+            JSONNode byCategory = read["properties"]["tags"]["items"]["properties"]["byCategory"];
+            Assert.Equal("integer", byCategory["additionalProperties"]["type"].Value);
+            JSONNode edit = JSON.Parse(VpbMcpTagTools.OutputSchemaOf("edit"));
+            JSONNode tagCategory = edit["properties"]["tagCategory"];
+            Assert.Equal("integer", tagCategory["properties"]["id"]["type"].Value);
+            Assert.Equal(new List<string> { "object", "string" }, Names(tagCategory["type"]));
         }
 
         private static List<string> Names(JSONNode array)

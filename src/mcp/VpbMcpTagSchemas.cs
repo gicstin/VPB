@@ -9,7 +9,6 @@ namespace VPB
         private const string SchemaInteger = "{\"type\":\"integer\"}";
         private const string SchemaBoolean = "{\"type\":\"boolean\"}";
         private const string SchemaAny = "{}";
-        private const string SchemaFreeObject = "{\"type\":\"object\"}";
 
         private static string Obj(params string[] nameAndSchema)
         {
@@ -41,6 +40,13 @@ namespace VPB
             get { return Obj("id", SchemaInteger, "name", SchemaString, "color", SchemaString); }
         }
 
+        /// <summary>Item counts keyed by the user's own gallery category names.</summary>
+        private const string CountMap = "{\"type\":\"object\",\"additionalProperties\":" + SchemaInteger + "}";
+
+        /// <summary>A category object in most modes; just its name where only the name is known.</summary>
+        private const string CategoryOrName = "{\"type\":[\"object\",\"string\"],\"properties\":{\"id\":" + SchemaInteger
+            + ",\"name\":" + SchemaString + ",\"color\":" + SchemaString + "}}";
+
         private static string GallerySchema
         {
             get
@@ -71,7 +77,7 @@ namespace VPB
             {
                 case ReadTool:
                     return Obj(
-                        "tags", Arr(Obj("name", SchemaString, "items", SchemaInteger, "byCategory", SchemaFreeObject)),
+                        "tags", Arr(Obj("name", SchemaString, "items", SchemaInteger, "byCategory", CountMap)),
                         "totalAssignments", SchemaInteger,
                         "categories", StringList,
                         "unparsedRows", SchemaInteger,
@@ -114,7 +120,7 @@ namespace VPB
                         "gallery", GallerySchema,
                         "complete", SchemaBoolean,
                         "created", SchemaBoolean,
-                        "tagCategory", SchemaAny,
+                        "tagCategory", CategoryOrName,
                         "categoriesBefore", SchemaInteger,
                         "categoriesAfter", SchemaInteger,
                         "colorNotApplied", SchemaString,
