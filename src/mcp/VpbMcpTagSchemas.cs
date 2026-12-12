@@ -130,6 +130,11 @@ namespace VPB
                 case OrganiseTool:
                     return Obj(
                         "item", SchemaString,
+                        "previous", SchemaAny,
+                        "now", SchemaAny,
+                        "creator", SchemaString,
+                        "package", SchemaString,
+                        "note", SchemaString,
                         "category", SchemaString,
                         "before", SchemaAny,
                         "after", SchemaAny,

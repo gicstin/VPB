@@ -44,6 +44,9 @@ namespace VPB.Tests
             DependencyWhitelistManager.Reload();
             SetStatic(typeof(VpbHideIndex), "s_prefsDirFull", null);
             VpbHideIndex.Invalidate();
+            // Both rating stores fix their ratings.json path when first made: a fresh one per sandbox.
+            SetStatic(typeof(RatingsManager), "_instance", null);
+            SetStatic(typeof(CreatorRatingsManager), "_instance", null);
         }
 
         private static void SetStatic(Type type, string fieldName, object value)

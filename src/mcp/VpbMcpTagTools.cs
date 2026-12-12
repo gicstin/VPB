@@ -29,7 +29,7 @@ namespace VPB
 
         private static readonly string[] SearchArgs = { "query", "category", "tags", "match", "excludeTags", "creator", "minRating", "hidden", "loaded", "newestOnly", "used", "by", "offset", "limit" };
         private static readonly string[] FindArgs = { "item", "query", "category", "tags", "match", "excludeTags", "creator", "minRating", "hidden", "loaded", "newestOnly", "used", "by", "offset", "limit", "kind" };
-        private static readonly string[] OrganiseArgs = { "item", "category", "tags", "tag", "newName", "tagCategory", "color" };
+        private static readonly string[] OrganiseArgs = { "item", "category", "tags", "tag", "newName", "tagCategory", "color", "rating", "creator", "package" };
         private static readonly string[] DeleteArgs = { "tag", "tagCategory", "tags", "into" };
 
         private static readonly VpbMcpModeTool Find = new VpbMcpModeTool(FindTool, new[]
@@ -52,6 +52,11 @@ namespace VPB
             M("set_tag_category_color", new[] { "tagCategory", "color" }, None, SetTagCategoryColor),
             M("set_tag_category", new[] { "tags", "tagCategory" }, None, a => SetTagCategory(a, true)),
             M("clear_tag_category", new[] { "tags" }, None, a => SetTagCategory(a, false)),
+            M("set_rating", new[] { "item", "rating" }, None, VpbMcpContentSignals.SetRating),
+            M("set_creator_rating", new[] { "creator", "rating" }, None, VpbMcpContentSignals.SetCreatorRating),
+            M("hide", None, new[] { "item", "package" }, a => VpbMcpContentSignals.Hide(a, true)),
+            M("unhide", None, new[] { "item", "package" }, a => VpbMcpContentSignals.Hide(a, false)),
+            M("record_use", new[] { "item" }, None, VpbMcpContentSignals.RecordUse),
         }, OrganiseArgs, ValueProblem);
 
         private static readonly VpbMcpModeTool Delete = new VpbMcpModeTool(DeleteTool, new[]
@@ -82,13 +87,15 @@ namespace VPB
                 .Read(), ArgTypeOf, ArgDescription, OutputSchemaOf(FindTool));
 
             Organise.Declare(tool(OrganiseTool)
-                .Title("Organise gallery content: tags and tag categories")
+                .Title("Organise gallery content: tags, tag categories, ratings, hiding and use")
                 .Description(
                     "Add, remove or rename VPB tags and tag categories; another mode undoes each; all read "
                     + "back. add_tags/remove_tags: on one item (a new name stays until delete_tags "
                     + "removes it). rename_tag: a tag and its '<tag> ...' children, categories kept; refused "
                     + "onto an existing tag (a merge). Tag categories: create, rename, recolour, set or clear "
-                    + "a tag's.")
+                    + "a tag's. set_rating / set_creator_rating, hide / unhide (an item or a whole package) and "
+                    + "record_use write what VPB's gallery writes and return { previous, now }. record_use counts a "
+                    + "use in VPB's history; vam-mcp's own wear and apply tools do not record use themselves.")
                 .Mutate(), ArgTypeOf, ArgDescription, OutputSchemaOf(OrganiseTool));
 
             Delete.Declare(tool(DeleteTool)
@@ -120,7 +127,8 @@ namespace VPB
                 case "excludeTags": return VamMcpTools.ArgType.Array;
                 case "offset":
                 case "limit":
-                case "minRating": return VamMcpTools.ArgType.Integer;
+                case "minRating":
+                case "rating": return VamMcpTools.ArgType.Integer;
                 case "newestOnly": return VamMcpTools.ArgType.Boolean;
                 default: return VamMcpTools.ArgType.String;
             }
@@ -173,7 +181,13 @@ namespace VPB
                 case "excludeTags":
                     return "search: drop items carrying ANY of these tags (1 to 8 names).";
                 case "creator":
-                    return "search: only this creator's items (the package name's first part, case-insensitive).";
+                    return "A creator name, the package name's first part. search: only this creator's items "
+                        + "(case-insensitive). set_creator_rating: the creator to rate.";
+                case "rating":
+                    return "set_rating / set_creator_rating: stars, 0 to 5 (0 clears the rating).";
+                case "package":
+                    return "hide / unhide: a package uid 'Creator.Package.<version>' (concrete version) to hide "
+                        + "whole. Give 'item' instead to hide one entry; never both.";
                 case "minRating":
                     return "search: only items the user rated at least this (0 to 5 stars; 0, the default, keeps unrated ones).";
                 case "hidden":
@@ -216,6 +230,15 @@ namespace VPB
                         return int.TryParse(a.Node(arg).Value, out r) && r >= 0 && r <= 5
                             ? null : "'minRating' must be 0 to 5";
                     }
+                case "rating":
+                    {
+                        int r;
+                        return int.TryParse(a.Node(arg).Value, out r) && r >= 0 && r <= 5
+                            ? null : "'rating' must be 0 to 5";
+                    }
+                case "creator":
+                case "package":
+                    return string.IsNullOrEmpty(a.Str(arg)) ? "'" + arg + "' must not be empty" : null;
                 case "kind": return OneOf(a, arg, VpbMcpContentSearch.HistoryKinds);
                 case "hidden": return OneOf(a, arg, VpbMcpContentSearch.HiddenValues);
                 case "loaded": return OneOf(a, arg, VpbMcpContentSearch.LoadedValues);
