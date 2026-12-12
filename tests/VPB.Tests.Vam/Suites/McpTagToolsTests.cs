@@ -139,7 +139,7 @@ namespace VPB.Tests
         }
 
         [Theory]
-        [InlineData("find_content", "{\"mode\":\"bogus\"}", "'mode' must be one of: list_tags, get_item, search, list_tag_categories")]
+        [InlineData("find_content", "{\"mode\":\"bogus\"}", "'mode' must be one of: list_tags, get_item, search, list_saved_filters, history, list_tag_categories")]
         [InlineData("organise_content", "{\"mode\":\"delete_tag\",\"tag\":\"x\"}", "'mode' must be one of: add_tags, remove_tags")]
         [InlineData("delete_tags", "{\"mode\":\"add_tags\"}", "'mode' must be one of: delete_tag, delete_tag_category, merge_tags")]
         [InlineData("find_content", "{}", "'mode' must be one of")]
