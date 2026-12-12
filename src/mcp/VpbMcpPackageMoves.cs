@@ -179,7 +179,7 @@ namespace VPB
             var ids = new List<string>(w.GetIncludedPackageUids());
             ids.Sort(StringComparer.OrdinalIgnoreCase);
             foreach (string u in ids) overrides.Add(u);
-            o["overrides"] = overrides;
+            o["allowedPackages"] = overrides;
             return o;
         }
 

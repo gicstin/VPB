@@ -152,8 +152,8 @@ namespace VPB.Tests
                     Assert.True(r["enabled"].AsBool, "a fresh install starts with VPB's fail-closed, enabled-empty whitelist");
                     Assert.Equal(0, r["folders"].Count);
                     Assert.NotNull(r["folders"] as JSONArray);
-                    Assert.NotNull(r["overrides"] as JSONArray);
-                    Assert.NotNull(r["temporaryOverrides"] as JSONArray);
+                    Assert.NotNull(r["allowedPackages"] as JSONArray);
+                    Assert.NotNull(r["temporaryAllowedPackages"] as JSONArray);
                     Assert.True(((JSONClass)r).HasKey("scanAllowed"));
                     Assert.True(((JSONClass)r).HasKey("scanBlocked"));
                 }

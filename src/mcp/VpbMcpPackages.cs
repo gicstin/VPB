@@ -286,8 +286,8 @@ namespace VPB
             var c = new JSONClass();
             c["enabled"].AsBool = w.IsEnabled;
             c["folders"] = Strings(w.GetWhitelistedFolders());
-            c["overrides"] = Strings(w.GetIncludedPackageUids());
-            c["temporaryOverrides"] = Strings(w.GetTemporaryUidOverrides());
+            c["allowedPackages"] = Strings(w.GetIncludedPackageUids());
+            c["temporaryAllowedPackages"] = Strings(w.GetTemporaryUidOverrides());
             c["scanAllowed"].AsInt = VamScanFilter.ScanAllowedCount;
             c["scanBlocked"].AsInt = VamScanFilter.ScanBlockedCount;
             return VamMcpTools.Ok(c);
@@ -418,7 +418,7 @@ namespace VPB
             if (tool == LoadTool)
             {
                 string state = VpbMcpTagTools.Obj("enabled", B, "folders", VpbMcpTagTools.StringList,
-                    "overrides", VpbMcpTagTools.StringList);
+                    "allowedPackages", VpbMcpTagTools.StringList);
                 return VpbMcpTagTools.Obj(
                     "moved", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("package", S, "from", S, "to", S)),
                     "skipped", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("package", S, "reason", S, "detail", S)),
@@ -439,8 +439,8 @@ namespace VPB
                 "items", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("package", S, "onHub", B, "hubFile", S, "resourceId", S,
                     "installed", I, "hubVersion", I)),
                 "total", I, "offset", I, "limit", I, "nextOffset", I,
-                "enabled", B, "folders", VpbMcpTagTools.StringList, "overrides", VpbMcpTagTools.StringList,
-                "temporaryOverrides", VpbMcpTagTools.StringList, "scanAllowed", I, "scanBlocked", I);
+                "enabled", B, "folders", VpbMcpTagTools.StringList, "allowedPackages", VpbMcpTagTools.StringList,
+                "temporaryAllowedPackages", VpbMcpTagTools.StringList, "scanAllowed", I, "scanBlocked", I);
         }
     }
 }
