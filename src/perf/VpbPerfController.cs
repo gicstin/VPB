@@ -76,6 +76,12 @@ namespace VPB
             vamQuality = i < s_VaMQualityPresetByStep.Length ? s_VaMQualityPresetByStep[i] : "";
         }
 
+        /// <summary>
+        /// Advances each time a step is applied or the scene's values are restored, so a caller can
+        /// tell when its change has landed (applying waits for the scene on a later frame).
+        /// </summary>
+        internal static int QualityGeneration { get; private set; }
+
         /// <summary>Whether the scene's own values were saved, so turning the mode off can put them back.</summary>
         internal static bool SceneValuesCaptured { get { return s_BaselineCaptured || s_Snapshot.Captured; } }
         public static bool Enabled { get; private set; }
@@ -715,6 +721,7 @@ namespace VPB
                 LogQualityOutcome("apply step=" + StepIndex + " requestedHair=" + v.CurveDensity + "x" + v.HairMultiplier
                     + " requestedMirror=" + v.MirrorTexSize, writes, changed, failures, true);
             }
+            unchecked { QualityGeneration++; }
         }
 
         static bool AnyGlobalApplyTarget(VPBConfig cfg)
@@ -1039,6 +1046,7 @@ namespace VPB
                 s_Snapshot.Persons.Clear();
                 s_Snapshot.Global.Captured = false;
                 s_BaselineCaptured = false;
+                unchecked { QualityGeneration++; }
             }
         }
 

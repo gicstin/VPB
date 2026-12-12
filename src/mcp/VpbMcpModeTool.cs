@@ -39,7 +39,7 @@ namespace VPB
         }
 
         /// <summary>A finished result handed back on the job's first step.</summary>
-        private sealed class DoneJob : VamMcpTools.Job
+        internal sealed class DoneJob : VamMcpTools.Job
         {
             private readonly VamMcpTools.Result m_Result;
             public DoneJob(VamMcpTools.Result result) { m_Result = result; }

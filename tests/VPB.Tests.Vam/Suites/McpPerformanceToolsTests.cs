@@ -142,6 +142,234 @@ namespace VPB.Tests
             Assert.True(((JSONClass)r["loadProfiling"]).HasKey("live"));
         }
 
+        // ---- tune_performance ----
+
+        private static VamMcpTools.Result Tune(string json)
+        {
+            return VpbMcpPerformance.RunTune(new VamMcpTools.Args((JSONClass)JSON.Parse(json)));
+        }
+
+        private static JSONNode TuneOk(string json)
+        {
+            return McpResultCheck.Ok((t, j) => Tune(j), VpbMcpPerformance.OutputSchemaOf, VpbMcpPerformance.TuneTool, json);
+        }
+
+        /// <summary>
+        /// Stands in for VpbPerfController when quality mode is ON: the real one applies through a
+        /// coroutine on VPB's MonoBehaviour, which the headless harness has not got.
+        /// </summary>
+        private sealed class FakeQuality : IDisposable
+        {
+            private readonly Func<bool> _on = VpbMcpPerformance.QualityOn;
+            private readonly Func<int> _step = VpbMcpPerformance.QualityStep;
+            private readonly Func<int> _gen = VpbMcpPerformance.QualityGeneration;
+            private readonly Action<bool, bool> _setOn = VpbMcpPerformance.SetQualityOn;
+            private readonly Action<int, bool> _setStep = VpbMcpPerformance.SetQualityStep;
+            public bool On;
+            public int Step;
+            public int Gen;
+            public int Calls;
+            public bool LastPersist;
+            /// <summary>Frames (generation reads) before a scheduled apply lands; int.MaxValue = never.</summary>
+            public int ApplyAfterReads = 3;
+            private bool _applyPending;
+            private int _reads;
+
+            public FakeQuality(bool on, int step)
+            {
+                On = on;
+                Step = step;
+                VpbMcpPerformance.QualityOn = () => On;
+                VpbMcpPerformance.QualityStep = () => Step;
+                VpbMcpPerformance.QualityGeneration = () =>
+                {
+                    if (_applyPending && ++_reads > ApplyAfterReads) { Gen++; _applyPending = false; }
+                    return Gen;
+                };
+                VpbMcpPerformance.SetQualityOn = (v, persist) =>
+                {
+                    Calls++;
+                    LastPersist = persist;
+                    if (v && !On) _applyPending = true;
+                    if (!v && On) Gen++; // VPB restores the scene's values inside SetEnabled(false)
+                    On = v;
+                };
+                VpbMcpPerformance.SetQualityStep = (v, persist) =>
+                {
+                    Calls++;
+                    LastPersist = persist;
+                    if (On && v != Step) _applyPending = true;
+                    Step = v;
+                };
+            }
+
+            public void Dispose()
+            {
+                VpbMcpPerformance.QualityOn = _on;
+                VpbMcpPerformance.QualityStep = _step;
+                VpbMcpPerformance.QualityGeneration = _gen;
+                VpbMcpPerformance.SetQualityOn = _setOn;
+                VpbMcpPerformance.SetQualityStep = _setStep;
+            }
+        }
+
+        private static int OtherStep(int step) { return step == 3 ? 4 : 3; }
+
+        [Fact]
+        public void Set_without_persist_leaves_vpb_config_untouched()
+        {
+            // Covers VPB's own config file and BepInEx settings. VaM's own preferences (render
+            // scale, MSAA, ...) are NOT covered, by design: VPB's global targets write them when
+            // the mode is on, and the result's warning says so. Quality mode is off here, so the
+            // real controller only moves its step.
+            using (new TempInstall("tune"))
+            {
+                int before = VpbPerfController.StepIndex;
+                try
+                {
+                    Assert.False(VpbPerfController.Enabled);
+                    VPBConfig.Instance.Save();
+                    string path = VPBConfig.Instance.ConfigPathForDebug;
+                    byte[] bytes = System.IO.File.ReadAllBytes(path);
+                    var profile = HeadlessVam.OverrideSetting("LoadProfileScenePhases", true);
+                    int want = OtherStep(before);
+                    JSONNode r = TuneOk("{\"mode\":\"set\",\"step\":" + want + "}");
+                    Assert.True(r["changed"].AsBool);
+                    Assert.False(r["persisted"].AsBool);
+                    Assert.Equal(want, VpbPerfController.StepIndex);
+                    Assert.Equal(want, r["now"]["step"].AsInt);
+                    Assert.Equal(before, r["previous"]["step"].AsInt);
+                    Assert.Equal(bytes, System.IO.File.ReadAllBytes(path));
+                    Assert.True(profile.Value);
+                    if (r["globalTargets"].Count > 0) Assert.Contains("VaM's own preferences", r["warning"].Value);
+                }
+                finally { VpbPerfController.SetStepIndex(before, false, false, false); }
+            }
+        }
+
+        [Fact]
+        public void Set_with_persist_writes_config()
+        {
+            using (new TempInstall("tune"))
+            {
+                int before = VpbPerfController.StepIndex;
+                try
+                {
+                    int want = OtherStep(before);
+                    JSONNode r = TuneOk("{\"mode\":\"set\",\"step\":" + want + ",\"persist\":true}");
+                    Assert.True(r["persisted"].AsBool);
+                    VPBConfig.ReloadFromDisk();
+                    Assert.Equal(want, VPBConfig.Instance.PerfStepIndex);
+                }
+                finally { VpbPerfController.SetStepIndex(before, false, false, false); }
+            }
+        }
+
+        [Fact]
+        public void Set_needs_enabled_or_step()
+        {
+            VamMcpTools.Result r = Tune("{\"mode\":\"set\"}");
+            Assert.Equal("error", r.Status);
+            Assert.Contains("'enabled'", r.Message);
+            Assert.Contains("'step'", r.Message);
+        }
+
+        [Theory]
+        [InlineData(-1)]
+        [InlineData(10)]
+        public void Step_out_of_range_refused(int step)
+        {
+            using (var q = new FakeQuality(true, 2))
+            {
+                VamMcpTools.Result r = Tune("{\"mode\":\"set\",\"step\":" + step + "}");
+                Assert.Equal("error", r.Status);
+                Assert.Contains("0 to 9", r.Message);
+                Assert.Equal(0, q.Calls);
+            }
+        }
+
+        [Fact]
+        public void Off_finishes_when_restore_bumps_the_generation()
+        {
+            using (var q = new FakeQuality(true, 6))
+            {
+                JSONNode r = TuneOk("{\"mode\":\"off\"}");
+                Assert.True(r["changed"].AsBool);
+                Assert.True(r["previous"]["enabled"].AsBool);
+                Assert.False(r["now"]["enabled"].AsBool);
+                Assert.False(((JSONClass)r).HasKey("pending"));
+                Assert.Equal(1, q.Gen);
+                Assert.False(q.LastPersist);
+            }
+        }
+
+        [Fact]
+        public void Set_on_finishes_when_the_apply_bumps_the_generation()
+        {
+            using (var q = new FakeQuality(false, 2))
+            {
+                JSONNode r = TuneOk("{\"mode\":\"set\",\"enabled\":true,\"step\":7}");
+                Assert.True(r["changed"].AsBool);
+                Assert.True(r["now"]["enabled"].AsBool);
+                Assert.Equal(7, r["now"]["step"].AsInt);
+                Assert.False(((JSONClass)r).HasKey("pending"));
+                Assert.Equal(1, q.Gen);
+            }
+        }
+
+        [Fact]
+        public void Set_same_step_returns_unchanged_without_a_job()
+        {
+            using (var q = new FakeQuality(true, 4))
+            {
+                JSONNode r = TuneOk("{\"mode\":\"set\",\"enabled\":true,\"step\":4}");
+                Assert.False(r["changed"].AsBool);
+                Assert.Equal(r["previous"].ToString(), r["now"].ToString());
+                Assert.Equal(0, q.Calls);
+            }
+        }
+
+        [Fact]
+        public void Off_when_already_off_returns_unchanged()
+        {
+            using (var q = new FakeQuality(false, 4))
+            {
+                JSONNode r = TuneOk("{\"mode\":\"off\"}");
+                Assert.False(r["changed"].AsBool);
+                Assert.Equal(0, q.Calls);
+            }
+        }
+
+        [Fact]
+        public void Job_reports_pending_at_cap()
+        {
+            using (var q = new FakeQuality(true, 2))
+            {
+                q.ApplyAfterReads = int.MaxValue;
+                JSONNode r = TuneOk("{\"mode\":\"set\",\"step\":5}");
+                Assert.True(r["pending"].AsBool);
+                Assert.True(r["changed"].AsBool);
+                Assert.Equal(5, r["now"]["step"].AsInt);
+            }
+        }
+
+        [Fact]
+        public void Profile_next_load_leaves_the_setting_unchanged()
+        {
+            bool live = VamSceneLoadPhaseProfiler.Enabled;
+            try
+            {
+                var saved = HeadlessVam.OverrideSetting("LoadProfileScenePhases", false);
+                JSONNode r = TuneOk("{\"mode\":\"profile_next_load\",\"on\":true}");
+                Assert.True(VamSceneLoadPhaseProfiler.Enabled);
+                Assert.False(saved.Value);
+                Assert.True(r["now"]["live"].AsBool);
+                Assert.False(r["now"]["saved"].AsBool);
+                Assert.Contains("this session", r["note"].Value);
+            }
+            finally { VamSceneLoadPhaseProfiler.Enabled = live; }
+        }
+
         [Fact]
         public void Unknown_mode_is_refused()
         {

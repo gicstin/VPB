@@ -23,6 +23,7 @@ namespace VPB
             VpbMcpTagTools.Declare(tools);
             VpbMcpPackages.Declare(tools);
             VpbMcpPerformance.DeclareMeasure(tools.Tool);
+            VpbMcpPerformance.DeclareTune(tools.Tool);
             tools.Register();
             s_Tools = tools;
         }
