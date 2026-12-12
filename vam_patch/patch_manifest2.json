@@ -277,8 +277,8 @@
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/VPB_THIRD_PARTY_NOTICES.txt",
                       "IsDirectory":  false,
-                      "Sha1":  "41e19031b43f147fae9430d4de8da1dbb0982f9e",
-                      "Size":  1693
+                      "Sha1":  "ee144142700fcda334a2ef75fc68bc46930bfdb9",
+                      "Size":  3101
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/native",

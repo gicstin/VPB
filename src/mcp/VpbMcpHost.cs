@@ -1,0 +1,36 @@
+using UnityEngine;
+using VamMcpToolkit;
+
+namespace VPB
+{
+    public class VpbMcpStorable : JSONStorable { }
+
+    internal static class VpbMcpHost
+    {
+        internal const string HostId = "tags";
+        internal const string KeybindingNamespace = "VPB";
+
+        private static VamMcpTools s_Tools;
+
+        internal static bool Published { get { return s_Tools != null; } }
+
+        internal static void Start(GameObject owner)
+        {
+            if (s_Tools != null || owner == null) return;
+            var host = owner.AddComponent<VpbMcpStorable>();
+            host.overrideId = HostId;
+            var tools = new VamMcpTools(host, KeybindingNamespace);
+            VpbMcpTagTools.Declare(tools);
+            tools.Register();
+            s_Tools = tools;
+        }
+
+        internal static void Shutdown()
+        {
+            if (s_Tools == null) return;
+            var tools = s_Tools;
+            s_Tools = null;
+            tools.Dispose();
+        }
+    }
+}

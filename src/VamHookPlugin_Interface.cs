@@ -199,6 +199,7 @@ namespace VPB
 
         private bool m_GalleryCatsInited = false;
         private List<Gallery.Category> m_GalleryCategories;
+        internal List<Gallery.Category> GalleryCategoryList { get { return m_GalleryCategories; } }
 
         private class CategoryInfo
         {
