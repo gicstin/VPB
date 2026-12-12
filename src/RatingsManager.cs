@@ -590,6 +590,15 @@ namespace VPB
             return 0;
         }
 
+        /// <summary>A copy of every stored rating, keyed by entry uid, taken under the lock (one read per MCP search).</summary>
+        internal Dictionary<string, int> SnapshotRatings()
+        {
+            lock (lockObj)
+            {
+                return new Dictionary<string, int>(ratings);
+            }
+        }
+
         public void SetRating(FileEntry entry, int rating)
         {
             if (entry == null) return;

@@ -27,7 +27,8 @@ namespace VPB
             return new VpbMcpModeTool.Mode(name, required, optional, run);
         }
 
-        private static readonly string[] FindArgs = { "item", "tags", "match", "category", "offset", "limit" };
+        private static readonly string[] SearchArgs = { "query", "category", "tags", "match", "excludeTags", "creator", "minRating", "hidden", "loaded", "newestOnly", "used", "by", "offset", "limit" };
+        private static readonly string[] FindArgs = { "item", "query", "category", "tags", "match", "excludeTags", "creator", "minRating", "hidden", "loaded", "newestOnly", "used", "by", "offset", "limit" };
         private static readonly string[] OrganiseArgs = { "item", "category", "tags", "tag", "newName", "tagCategory", "color" };
         private static readonly string[] DeleteArgs = { "tag", "tagCategory", "tags", "into" };
 
@@ -35,7 +36,7 @@ namespace VPB
         {
             M("list_tags", None, None, a => ListTags()),
             M("get_item", new[] { "item" }, None, ItemTags),
-            M("search", new[] { "tags" }, new[] { "match", "category", "offset", "limit" }, FindTagged),
+            M("search", None, SearchArgs, a => VpbMcpContentSearch.Search(VpbMcpContentSearch.FromArgs(a))),
             M("list_tag_categories", None, None, a => ListTagCategories()),
         }, FindArgs, ValueProblem);
 
@@ -112,9 +113,12 @@ namespace VPB
         {
             switch (arg)
             {
-                case "tags": return VamMcpTools.ArgType.Array;
+                case "tags":
+                case "excludeTags": return VamMcpTools.ArgType.Array;
                 case "offset":
-                case "limit": return VamMcpTools.ArgType.Integer;
+                case "limit":
+                case "minRating": return VamMcpTools.ArgType.Integer;
+                case "newestOnly": return VamMcpTools.ArgType.Boolean;
                 default: return VamMcpTools.ArgType.String;
             }
         }
@@ -158,6 +162,26 @@ namespace VPB
                 case "limit":
                     return "search: how many matches to return (1 to " + FindMaxLimit + ", default "
                         + FindDefaultLimit + ").";
+                case "query":
+                    return "search: text in VPB's own gallery search syntax, as typed in its search box. Needs 'category'.";
+                case "excludeTags":
+                    return "search: drop items carrying ANY of these tags (1 to 8 names).";
+                case "creator":
+                    return "search: only this creator's items (the package name's first part, case-insensitive).";
+                case "minRating":
+                    return "search: only items the user rated at least this (0 to 5 stars; 0, the default, keeps unrated ones).";
+                case "hidden":
+                    return "search: 'exclude' (default) drops items the user hid in VPB, 'only' lists just those, 'include' keeps both.";
+                case "loaded":
+                    return "search: 'any' (default), 'loaded' (the package is in AddonPackages) or 'unloaded'.";
+                case "newestOnly":
+                    return "search: true (default) lists only the newest installed version of each package.";
+                case "used":
+                    return "search: 'any' (default), 'used' (opened or applied from VPB at least once) or 'never'.";
+                case "by":
+                    return "search: sort by 'date' (default, newest first, as VPB's New sort), 'rating', 'lastUsed', "
+                        + "'useCount', 'name' (A to Z), 'hubRating' or 'hubDownloads' (needs the Hub data pack). "
+                        + "Ties keep a fixed order, so pages never overlap.";
                 default:
                     return "";
             }
@@ -168,16 +192,32 @@ namespace VPB
             switch (arg)
             {
                 case "tags":
+                case "excludeTags":
                     {
-                        JSONArray list = a.Node("tags") as JSONArray;
+                        JSONArray list = a.Node(arg) as JSONArray;
                         if (list == null || list.Count < 1 || list.Count > MaxTagsPerCall)
-                            return "'tags' must hold 1 to " + MaxTagsPerCall + " names";
+                            return "'" + arg + "' must hold 1 to " + MaxTagsPerCall + " names";
                         foreach (JSONNode n in list)
                         {
                             if (n == null || n is JSONClass || n is JSONArray || string.IsNullOrEmpty(n.Value))
-                                return "'tags' must hold only non-empty strings";
+                                return "'" + arg + "' must hold only non-empty strings";
                         }
                         return null;
+                    }
+                case "minRating":
+                    {
+                        int r;
+                        return int.TryParse(a.Node(arg).Value, out r) && r >= 0 && r <= 5
+                            ? null : "'minRating' must be 0 to 5";
+                    }
+                case "hidden": return OneOf(a, arg, VpbMcpContentSearch.HiddenValues);
+                case "loaded": return OneOf(a, arg, VpbMcpContentSearch.LoadedValues);
+                case "used": return OneOf(a, arg, VpbMcpContentSearch.UsedValues);
+                case "by": return OneOf(a, arg, VpbMcpContentSearch.ByValues);
+                case "newestOnly":
+                    {
+                        string b = a.Node(arg).Value;
+                        return b == "true" || b == "false" ? null : "'newestOnly' must be true or false";
                     }
                 case "tag":
                 case "newName":
@@ -207,6 +247,13 @@ namespace VPB
                 default:
                     return null;
             }
+        }
+
+        private static string OneOf(VamMcpTools.Args a, string arg, string[] allowed)
+        {
+            string v = a.Str(arg);
+            if (Array.IndexOf(allowed, v) >= 0) return null;
+            return "'" + arg + "' must be one of: " + string.Join(", ", allowed) + " (got '" + v + "')";
         }
 
         private static bool IsHexColor(string s)

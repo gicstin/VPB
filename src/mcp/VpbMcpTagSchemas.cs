@@ -35,6 +35,22 @@ namespace VPB
 
         private static string StringList { get { return Arr(SchemaString); } }
 
+        private const string SchemaNumber = "{\"type\":\"number\"}";
+
+        /// <summary>One find_content row (<see cref="VpbMcpContentSearch.RowJson"/>).</summary>
+        private static string ContentRowSchema
+        {
+            get
+            {
+                return Obj("ref", SchemaString, "category", SchemaString, "creator", SchemaString,
+                    "name", SchemaString, "rating", SchemaInteger, "tags", StringList, "hidden", SchemaBoolean,
+                    "useCount", SchemaInteger, "lastUsed", SchemaString, "date", SchemaString,
+                    "loaded", SchemaBoolean,
+                    "hub", Obj("rating", SchemaNumber, "downloads", SchemaInteger, "subject", SchemaString,
+                        "hubType", SchemaString));
+            }
+        }
+
         private static string CategorySchema
         {
             get { return Obj("id", SchemaInteger, "name", SchemaString, "color", SchemaString); }
@@ -85,12 +101,13 @@ namespace VPB
                         "package", SchemaString,
                         "path", SchemaString,
                         "tagged", Arr(Obj("category", SchemaString, "tags", StringList)),
-                        "items", Arr(Obj("category", SchemaString, "item", SchemaString, "package", SchemaString,
-                            "path", SchemaString, "tags", StringList)),
+                        "items", Arr(ContentRowSchema),
                         "total", SchemaInteger,
                         "offset", SchemaInteger,
                         "limit", SchemaInteger,
                         "has_more", SchemaBoolean,
+                        "truncated", SchemaBoolean,
+                        "dataPack", SchemaString,
                         "tagCategories", Arr(Obj("id", SchemaInteger, "name", SchemaString, "color", SchemaString,
                             "tags", StringList)),
                         "uncategorized", StringList,

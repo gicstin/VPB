@@ -156,7 +156,7 @@ namespace VPB.Tests
         [InlineData("find_content", "{\"mode\":\"list_tags\",\"item\":\"x\"}", "'item' is not an argument of this mode")]
         [InlineData("find_content", "{\"mode\":\"list_tag_categories\",\"limit\":5}", "'limit' is not an argument of this mode")]
         [InlineData("find_content", "{\"mode\":\"get_item\",\"item\":\"x\",\"tags\":[\"a\"]}", "'tags' is not an argument of this mode")]
-        [InlineData("find_content", "{\"mode\":\"search\"}", "'tags' is required")]
+        [InlineData("find_content", "{\"mode\":\"search\"}", "needs 'category'")]
         [InlineData("find_content", "{\"mode\":\"search\",\"tags\":[]}", "'tags' must hold 1 to 8 names")]
         [InlineData("find_content", "{\"mode\":\"search\",\"tags\":[\"1\",\"2\",\"3\",\"4\",\"5\",\"6\",\"7\",\"8\",\"9\"]}", "'tags' must hold 1 to 8 names")]
         [InlineData("find_content", "{\"mode\":\"search\",\"tags\":[\"\"]}", "'tags' must hold only non-empty strings")]
@@ -256,7 +256,7 @@ namespace VPB.Tests
 
                 JSONNode found = Ok("find_content", "{\"mode\":\"search\",\"tags\":[\"mcpred\"]}");
                 Assert.Equal(1, found["total"].AsInt);
-                Assert.Equal(Item, found["items"][0]["item"].Value);
+                Assert.Equal(Item, found["items"][0]["ref"].Value);
 
                 JSONNode none = Ok("find_content", "{\"mode\":\"search\",\"tags\":[\"mcpred\",\"mcpgreen\"],\"match\":\"all\"}");
                 Assert.Equal(0, none["total"].AsInt);
