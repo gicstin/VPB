@@ -68,7 +68,9 @@ namespace VPB.Tests
                 if (obj == null) return at + " is not an object";
                 var props = schema["properties"] as JSONClass;
                 JSONNode extra = schema["additionalProperties"];
-                bool closed = extra == null || extra.Count == 0 && string.IsNullOrEmpty(extra["type"].Value);
+                // A schema (even {}) or true admits extra keys; false or absent (strict here on purpose) does not.
+                bool closed = extra == null || !(extra is JSONClass) && extra.Value != "true";
+                if (!closed && !(extra is JSONClass)) extra = new JSONClass();
                 if ((props == null || props.Count == 0) && closed) return null;
                 foreach (KeyValuePair<string, JSONNode> kv in obj)
                 {
@@ -129,6 +131,19 @@ namespace VPB.Tests
             JSONNode tagCategory = edit["properties"]["tagCategory"];
             Assert.Equal("integer", tagCategory["properties"]["id"]["type"].Value);
             Assert.Equal(new List<string> { "object", "string" }, Names(tagCategory["type"]));
+        }
+
+        [Fact]
+        public void TheResultCheckerReadsAdditionalPropertiesAsJsonSchemaDoes()
+        {
+            // {} and true admit any extra key; false admits none. (Absent stays strict on purpose:
+            // every key a tool returns must be declared.)
+            JSONNode value = JSON.Parse("{\"a\":1,\"k\":\"v\"}");
+            const string head = "{\"type\":\"object\",\"properties\":{\"a\":{}},\"additionalProperties\":";
+            Assert.Null(Mismatch(value, JSON.Parse(head + "{}}"), "x"));
+            Assert.Null(Mismatch(value, JSON.Parse(head + "true}"), "x"));
+            Assert.NotNull(Mismatch(value, JSON.Parse(head + "false}"), "x"));
+            Assert.NotNull(Mismatch(value, JSON.Parse("{\"type\":\"object\",\"properties\":{\"a\":{}}}"), "x"));
         }
 
         private static List<string> Names(JSONNode array)
