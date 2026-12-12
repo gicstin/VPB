@@ -139,6 +139,33 @@ namespace VPB
             return VamMcpTools.Ok(c);
         }
 
+        /// <summary>
+        /// get_item: the item's tags per tab (the old get_item_tags fields) plus its signals. Unknown
+        /// means VPB has neither an installed entry nor any tag for it; a tagged item whose package is
+        /// gone still reads back, with installed false.
+        /// </summary>
+        private static VamMcpTools.Result GetItem(VamMcpTools.Args a)
+        {
+            VamMcpTools.Result tags = ItemTags(a);
+            if (tags.Status != "ok") return tags;
+            var c = (JSONClass)tags.Content;
+            string reference = c["item"].Value;
+            ContentRow row = VpbMcpContentSources.Item(reference);
+            if (row == null && c["tagged"].Count == 0)
+                return Bad("VPB does not know '" + reference + "': no installed package item has that address and "
+                    + "it carries no tags. find_content search lists what VPB has.");
+            c["installed"].AsBool = row != null;
+            if (row == null) return VamMcpTools.Ok(c);
+            JSONClass signals = VpbMcpContentSearch.RowJson(row);
+            foreach (KeyValuePair<string, JSONNode> kv in signals)
+            {
+                // 'tags' would clash with list_tags' key; 'tagged' already carries them per tab.
+                if (kv.Key == "tags" || (kv.Key == "category" && kv.Value.Value.Length == 0)) continue;
+                c[kv.Key] = kv.Value;
+            }
+            return VamMcpTools.Ok(c);
+        }
+
         private static VamMcpTools.Result WriteTags(VamMcpTools.Args args, bool add)
         {
             string pkg, path, why;

@@ -223,6 +223,174 @@ namespace VPB
             return o;
         }
 
+        // ---- list_saved_filters ----
+
+        /// <summary>
+        /// One saved filter as find_content search arguments: { search: {...}, unmapped: [...] }. Every
+        /// setting search cannot express is named in unmapped, never dropped silently (the meanings of
+        /// VPB's Browse* cycles are in CategoryFilterState.cs).
+        /// </summary>
+        internal static JSONClass FilterToSearchArgs(QuickFilterEntry f)
+        {
+            var s = new JSONClass();
+            var unmapped = new JSONArray();
+            if (!string.IsNullOrEmpty(f.CategoryTitle)) s["category"] = f.CategoryTitle;
+            if (!string.IsNullOrEmpty(f.SearchText)) s["query"] = f.SearchText;
+            if (!string.IsNullOrEmpty(f.Creator)) s["creator"] = f.Creator;
+            if (f.UserTags != null && f.UserTags.Count > 0) s["tags"] = Strings(f.UserTags);
+            if (f.ExcludedUserTags != null && f.ExcludedUserTags.Count > 0) s["excludeTags"] = Strings(f.ExcludedUserTags);
+            if (f.Tags != null && f.Tags.Count > 0)
+                unmapped.Add("VaM content tags (" + string.Join(", ", f.Tags.ToArray()) + "): search filters user tags only");
+            if (f.UserTagAvailFilterMode == 2) unmapped.Add("untagged items only");
+
+            switch (f.BrowseHiddenMode)
+            {
+                case 1: s["hidden"] = "include"; break;
+                case 2: s["hidden"] = "only"; break;
+            }
+            switch (f.BrowseLoadedMode)
+            {
+                case 1: s["loaded"] = "loaded"; break;
+                case 2: s["loaded"] = "unloaded"; break;
+            }
+            switch (f.BrowseOldVersionsMode)
+            {
+                case 0: s["newestOnly"].AsBool = false; break;
+                case 2: unmapped.Add("old versions only"); break;
+            }
+            switch (f.BrowseUnusedMode)
+            {
+                case 1: unmapped.Add("unused items sorted first"); break;
+                case 2: s["used"] = "never"; break;
+            }
+            if (f.BrowseAlwaysLoadedMode != 0) unmapped.Add("always-loaded (auto-install) packages");
+            if (!string.IsNullOrEmpty(f.LicenseFilter)) unmapped.Add("license type " + f.LicenseFilter);
+            if (!string.IsNullOrEmpty(f.PackagePathFilter)) unmapped.Add("package path " + f.PackagePathFilter);
+            if (f.GlobalSourceFilter != 0) unmapped.Add(f.GlobalSourceFilter == 1 ? "local files only" : "package files only");
+            if (f.ClothingSubfilter != 0 || f.HairSubfilter != 0 || f.AppearanceSubfilter != 0
+                || f.PosePeopleFilter != 0 || f.SceneHubSubfilter != 0)
+                unmapped.Add("a category subfilter (clothing, hair, appearance, pose or scene type)");
+
+            if (f.SortState != null)
+            {
+                string by = SortName(f.SortState.Type);
+                if (by == null) unmapped.Add("sort " + f.SortState.Type);
+                else
+                {
+                    s["by"] = by;
+                    bool ours = by == "name" ? f.SortState.Direction == SortDirection.Ascending
+                        : f.SortState.Direction == SortDirection.Descending;
+                    if (!ours) unmapped.Add("sort direction " + f.SortState.Direction + " (search sorts " + by
+                        + (by == "name" ? " A to Z)" : " highest first)"));
+                }
+            }
+
+            var o = new JSONClass();
+            o["search"] = s;
+            o["unmapped"] = unmapped;
+            return o;
+        }
+
+        private static string SortName(SortType t)
+        {
+            switch (t)
+            {
+                case SortType.Name: return "name";
+                case SortType.Rating: return "rating";
+                case SortType.UsageCount: return "useCount";
+                case SortType.DateAdded: return "date";
+                case SortType.HubRating: return "hubRating";
+                case SortType.HubDownloads: return "hubDownloads";
+                default: return null;
+            }
+        }
+
+        private static JSONArray Strings(List<string> items)
+        {
+            var a = new JSONArray();
+            foreach (string s in items) if (!string.IsNullOrEmpty(s)) a.Add(s);
+            return a;
+        }
+
+        internal static VamMcpTools.Result ListSavedFilters()
+        {
+            List<QuickFilterEntry> filters = VpbMcpContentSources.SavedFilters();
+            if (filters == null) return VamMcpTools.Error("VPB could not read its saved filters");
+            var list = new JSONArray();
+            foreach (QuickFilterEntry f in filters)
+            {
+                var o = new JSONClass();
+                o["name"] = f.Name ?? "";
+                if (f.IsMerged)
+                {
+                    // Browsing a merged filter shows the OR of its parts: no single search expresses it.
+                    var parts = new JSONArray();
+                    foreach (QuickFilterEntry m in f.MergeMembers)
+                    {
+                        JSONClass p = FilterToSearchArgs(m);
+                        p["name"] = m.Name ?? "";
+                        parts.Add(p);
+                    }
+                    o["parts"] = parts;
+                }
+                else
+                {
+                    JSONClass args = FilterToSearchArgs(f);
+                    o["search"] = args["search"];
+                    o["unmapped"] = args["unmapped"];
+                }
+                list.Add(o);
+            }
+            var c = new JSONClass();
+            c["filters"] = list;
+            return VamMcpTools.Ok(c);
+        }
+
+        // ---- history ----
+
+        internal static readonly string[] HistoryKinds = { "recent", "most_used" };
+        internal static readonly string[] HistoryCategories = { "Scenes", "Appearance", "Clothing", "Hair", "Plugins", "Pose", "Body", "Misc" };
+        private static readonly GalleryHistoryFilterMode[] HistoryModes =
+        {
+            GalleryHistoryFilterMode.Scenes, GalleryHistoryFilterMode.Appearance, GalleryHistoryFilterMode.Clothing,
+            GalleryHistoryFilterMode.Hair, GalleryHistoryFilterMode.Plugins, GalleryHistoryFilterMode.Pose,
+            GalleryHistoryFilterMode.Body, GalleryHistoryFilterMode.Misc,
+        };
+
+        internal static VamMcpTools.Result History(string kind, string category, int limit)
+        {
+            GalleryHistoryFilterMode mode;
+            if (string.IsNullOrEmpty(category))
+                mode = kind == "most_used" ? GalleryHistoryFilterMode.MostUsed : GalleryHistoryFilterMode.Recent;
+            else
+            {
+                int i = Array.IndexOf(HistoryCategories, category);
+                if (i < 0)
+                    return VamMcpTools.Error("'category' for history must be one of: " + string.Join(", ", HistoryCategories)
+                        + " (VPB's history views; got '" + category + "')");
+                mode = HistoryModes[i];
+            }
+            ContentSourceResult src = VpbMcpContentSources.History(mode);
+            if (src == null || !src.Ok)
+            {
+                string reason = src == null || string.IsNullOrEmpty(src.RejectReason) ? "unknown" : src.RejectReason;
+                return VamMcpTools.Error("VPB could not read its history (" + reason + ")"
+                    + (IsTransient(reason) ? "; retry in a few seconds" : ""));
+            }
+            var rows = new List<ContentRow>(src.Rows);
+            rows.Sort(Comparer(kind == "most_used" ? "useCount" : "lastUsed"));
+            var items = new JSONArray();
+            for (int i = 0; i < rows.Count && i < limit; i++) items.Add(RowJson(rows[i]));
+            var c = new JSONClass();
+            c["kind"] = kind;
+            if (!string.IsNullOrEmpty(category)) c["category"] = category;
+            c["items"] = items;
+            c["total"].AsInt = rows.Count;
+            c["limit"].AsInt = limit;
+            c["truncated"].AsBool = src.Truncated;
+            return VamMcpTools.Ok(c);
+        }
+
         /// <summary>ISO-8601 UTC for a DateTime.ToBinary value; null for 0 or an unreadable one.</summary>
         internal static string Iso(long binary)
         {

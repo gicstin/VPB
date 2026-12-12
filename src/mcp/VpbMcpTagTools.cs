@@ -28,15 +28,17 @@ namespace VPB
         }
 
         private static readonly string[] SearchArgs = { "query", "category", "tags", "match", "excludeTags", "creator", "minRating", "hidden", "loaded", "newestOnly", "used", "by", "offset", "limit" };
-        private static readonly string[] FindArgs = { "item", "query", "category", "tags", "match", "excludeTags", "creator", "minRating", "hidden", "loaded", "newestOnly", "used", "by", "offset", "limit" };
+        private static readonly string[] FindArgs = { "item", "query", "category", "tags", "match", "excludeTags", "creator", "minRating", "hidden", "loaded", "newestOnly", "used", "by", "offset", "limit", "kind" };
         private static readonly string[] OrganiseArgs = { "item", "category", "tags", "tag", "newName", "tagCategory", "color" };
         private static readonly string[] DeleteArgs = { "tag", "tagCategory", "tags", "into" };
 
         private static readonly VpbMcpModeTool Find = new VpbMcpModeTool(FindTool, new[]
         {
             M("list_tags", None, None, a => ListTags()),
-            M("get_item", new[] { "item" }, None, ItemTags),
+            M("get_item", new[] { "item" }, None, GetItem),
             M("search", None, SearchArgs, a => VpbMcpContentSearch.Search(VpbMcpContentSearch.FromArgs(a))),
+            M("list_saved_filters", None, None, a => VpbMcpContentSearch.ListSavedFilters()),
+            M("history", new[] { "kind" }, new[] { "category", "limit" }, a => VpbMcpContentSearch.History(a.Str("kind"), a.Str("category"), a.Has("limit") ? a.Int("limit") : FindDefaultLimit)),
             M("list_tag_categories", None, None, a => ListTagCategories()),
         }, FindArgs, ValueProblem);
 
@@ -71,11 +73,12 @@ namespace VPB
             Find.Declare(tool(FindTool)
                 .Title("Find gallery content and read its tags")
                 .Description(
-                    "Read VPB's gallery user tags and tag categories. list_tags: every tag with its item count "
-                    + "per gallery category, and the valid categories. get_item: one package item's tags. "
-                    + "search: items carrying the given tags (all, or any), paginated. "
-                    + "list_tag_categories: each tag category (a named, coloured group) with its tags, and the "
-                    + "tags in none.")
+                    "Find gallery content by the user's own signals in VPB. search: a gallery tab's items (or "
+                    + "every tab's tagged items) filtered by tags, creator, rating, hidden, loaded and use, sorted "
+                    + "and paged. get_item: one item's tags, rating, use and Hub data. list_saved_filters: the "
+                    + "user's saved filters as search arguments. history: recently or most used items. "
+                    + "list_tags: every tag with its item count per tab, and the valid tabs. list_tag_categories: "
+                    + "each tag category (a named, coloured group) with its tags, and the tags in none.")
                 .Read(), ArgTypeOf, ArgDescription, OutputSchemaOf(FindTool));
 
             Organise.Declare(tool(OrganiseTool)
@@ -162,6 +165,9 @@ namespace VPB
                 case "limit":
                     return "search: how many matches to return (1 to " + FindMaxLimit + ", default "
                         + FindDefaultLimit + ").";
+                case "kind":
+                    return "history: 'recent' (last used first) or 'most_used'. With 'category' (one of "
+                        + string.Join(", ", VpbMcpContentSearch.HistoryCategories) + ") it reads that tab's history.";
                 case "query":
                     return "search: text in VPB's own gallery search syntax, as typed in its search box. Needs 'category'.";
                 case "excludeTags":
@@ -210,6 +216,7 @@ namespace VPB
                         return int.TryParse(a.Node(arg).Value, out r) && r >= 0 && r <= 5
                             ? null : "'minRating' must be 0 to 5";
                     }
+                case "kind": return OneOf(a, arg, VpbMcpContentSearch.HistoryKinds);
                 case "hidden": return OneOf(a, arg, VpbMcpContentSearch.HiddenValues);
                 case "loaded": return OneOf(a, arg, VpbMcpContentSearch.LoadedValues);
                 case "used": return OneOf(a, arg, VpbMcpContentSearch.UsedValues);

@@ -254,6 +254,234 @@ namespace VPB.Tests
             }
         }
 
+        // ---- get_item ----
+
+        private sealed class Swap<T> : IDisposable where T : class
+        {
+            private readonly Action<T> _set;
+            private readonly T _previous;
+
+            public Swap(T previous, T next, Action<T> set)
+            {
+                _previous = previous;
+                _set = set;
+                set(next);
+            }
+
+            public void Dispose() { _set(_previous); }
+        }
+
+        private static Swap<Func<List<string>>> Tabs(params string[] names)
+        {
+            return new Swap<Func<List<string>>>(VpbMcpTagStore.CategoryNamesSource,
+                delegate { return new List<string>(names); }, f => VpbMcpTagStore.CategoryNamesSource = f);
+        }
+
+        private static Swap<Func<string, ContentRow>> Item(Func<string, ContentRow> item)
+        {
+            return new Swap<Func<string, ContentRow>>(VpbMcpContentSources.Item, item, f => VpbMcpContentSources.Item = f);
+        }
+
+        private static JSONNode Find(string json)
+        {
+            return McpResultCheck.Ok(Call, VpbMcpTagTools.OutputSchemaOf, "find_content", json);
+        }
+
+        [Fact]
+        public void Get_item_keeps_the_old_tag_fields_and_adds_signals()
+        {
+            const string reference = "Alice.A.1:/Saves/scene/a.json";
+            using (new TempInstall("mcpsearch"))
+            using (Tabs("Scenes"))
+            using (Item(r => r == reference ? Row(reference, 4, false, 2, new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc).ToBinary()) : null))
+            {
+                McpResultCheck.Ok(Call, VpbMcpTagTools.OutputSchemaOf, "organise_content",
+                    "{\"mode\":\"add_tags\",\"item\":\"" + reference + "\",\"category\":\"Scenes\",\"tags\":[\"red\"]}");
+                JSONNode r = Find("{\"mode\":\"get_item\",\"item\":\"" + reference + "\"}");
+                Assert.Equal(reference, r["item"].Value);
+                Assert.Equal("Alice.A.1", r["package"].Value);
+                Assert.Equal("Saves/scene/a.json", r["path"].Value);
+                Assert.Equal("red", r["tagged"][0]["tags"][0].Value);
+                Assert.Equal(reference, r["ref"].Value);
+                Assert.Equal(4, r["rating"].AsInt);
+                Assert.Equal(2, r["useCount"].AsInt);
+                Assert.StartsWith("2026-02-01T", r["lastUsed"].Value);
+                Assert.True(r["installed"].AsBool);
+            }
+        }
+
+        [Fact]
+        public void Get_item_unknown_ref_is_an_error()
+        {
+            using (new TempInstall("mcpsearch"))
+            using (Tabs("Scenes"))
+            using (Item(r => null))
+            {
+                VamMcpTools.Result r = Call("find_content", "{\"mode\":\"get_item\",\"item\":\"Nobody.Nothing.1:/Saves/scene/x.json\"}");
+                Assert.Equal("error", r.Status);
+                Assert.Contains("does not know", r.Message);
+            }
+        }
+
+        [Fact]
+        public void Get_item_of_a_tagged_item_whose_package_is_gone_still_reads_its_tags()
+        {
+            const string reference = "Gone.Pack.1:/Saves/scene/g.json";
+            using (new TempInstall("mcpsearch"))
+            using (Tabs("Scenes"))
+            using (Item(r => null))
+            {
+                McpResultCheck.Ok(Call, VpbMcpTagTools.OutputSchemaOf, "organise_content",
+                    "{\"mode\":\"add_tags\",\"item\":\"" + reference + "\",\"category\":\"Scenes\",\"tags\":[\"red\"]}");
+                JSONNode r = Find("{\"mode\":\"get_item\",\"item\":\"" + reference + "\"}");
+                Assert.False(r["installed"].AsBool);
+                Assert.Equal("red", r["tagged"][0]["tags"][0].Value);
+            }
+        }
+
+        // ---- list_saved_filters ----
+
+        private static Swap<Func<List<QuickFilterEntry>>> Filters(params QuickFilterEntry[] entries)
+        {
+            return new Swap<Func<List<QuickFilterEntry>>>(VpbMcpContentSources.SavedFilters,
+                delegate { return new List<QuickFilterEntry>(entries); }, f => VpbMcpContentSources.SavedFilters = f);
+        }
+
+        private static QuickFilterEntry Filter(string name, string creator, params string[] tags)
+        {
+            var f = new QuickFilterEntry();
+            f.Name = name;
+            f.CategoryTitle = "Scenes";
+            f.Creator = creator;
+            f.UserTags = new List<string>(tags);
+            return f;
+        }
+
+        [Fact]
+        public void Saved_filter_turns_into_runnable_search_args()
+        {
+            QuickFilterEntry f = Filter("Alice reds", "Alice", "red");
+            f.BrowseHiddenMode = 1;
+            f.BrowseLoadedMode = 1;
+            JSONClass args = VpbMcpContentSearch.FilterToSearchArgs(f);
+            Assert.Equal("Scenes", args["search"]["category"].Value);
+            Assert.Equal("Alice", args["search"]["creator"].Value);
+            Assert.Equal("red", args["search"]["tags"][0].Value);
+            Assert.Equal("include", args["search"]["hidden"].Value);
+            Assert.Equal("loaded", args["search"]["loaded"].Value);
+            Assert.Equal(0, args["unmapped"].Count);
+
+            using (new FakeRows(Six()))
+            {
+                ContentQuery q = VpbMcpContentSearch.FromArgs(new VamMcpTools.Args((JSONClass)args["search"]));
+                q.By = "name";
+                VamMcpTools.Result r = VpbMcpContentSearch.Search(q);
+                Assert.Equal("ok", r.Status);
+                // a (Alice, red, loaded); b is unloaded.
+                Assert.Equal(new List<string> { "a" }, Letters(r.Content));
+            }
+        }
+
+        [Fact]
+        public void Saved_filter_names_what_search_cannot_express()
+        {
+            QuickFilterEntry f = Filter("odd", null);
+            f.LicenseFilter = "CC BY";
+            f.BrowseOldVersionsMode = 2;
+            JSONClass args = VpbMcpContentSearch.FilterToSearchArgs(f);
+            var unmapped = new List<string>();
+            foreach (JSONNode n in args["unmapped"].AsArray) unmapped.Add(n.Value);
+            Assert.Contains(unmapped, u => u.Contains("license"));
+            Assert.Contains(unmapped, u => u.Contains("old versions"));
+        }
+
+        [Fact]
+        public void Merged_saved_filter_lists_its_parts()
+        {
+            QuickFilterEntry merged = Filter("both", null);
+            merged.MergeMembers = new List<QuickFilterEntry> { Filter("one", "Alice", "red"), Filter("two", "Bob") };
+            using (Filters(Filter("plain", "Carol"), merged))
+            {
+                JSONNode r = Find("{\"mode\":\"list_saved_filters\"}");
+                Assert.Equal(2, r["filters"].Count);
+                Assert.Equal("plain", r["filters"][0]["name"].Value);
+                Assert.Equal("Carol", r["filters"][0]["search"]["creator"].Value);
+                JSONNode both = r["filters"][1];
+                Assert.Equal("both", both["name"].Value);
+                Assert.False(((JSONClass)both).HasKey("search"), "a merged filter is an OR of its parts, not one search");
+                Assert.Equal(2, both["parts"].Count);
+                Assert.Equal("Bob", both["parts"][1]["search"]["creator"].Value);
+            }
+        }
+
+        // ---- history ----
+
+        private sealed class FakeHistory : IDisposable
+        {
+            private readonly Func<GalleryHistoryFilterMode, ContentSourceResult> _previous;
+            public readonly List<GalleryHistoryFilterMode> Seen = new List<GalleryHistoryFilterMode>();
+
+            public FakeHistory(List<ContentRow> rows)
+            {
+                _previous = VpbMcpContentSources.History;
+                VpbMcpContentSources.History = delegate(GalleryHistoryFilterMode m)
+                {
+                    Seen.Add(m);
+                    var r = new ContentSourceResult();
+                    r.Ok = true;
+                    r.Rows = new List<ContentRow>(rows);
+                    return r;
+                };
+            }
+
+            public void Dispose() { VpbMcpContentSources.History = _previous; }
+        }
+
+        [Fact]
+        public void History_maps_kind_and_category_to_vpb_modes()
+        {
+            using (var h = new FakeHistory(Six()))
+            {
+                JSONNode recent = Find("{\"mode\":\"history\",\"kind\":\"recent\"}");
+                JSONNode most = Find("{\"mode\":\"history\",\"kind\":\"most_used\"}");
+                Find("{\"mode\":\"history\",\"kind\":\"recent\",\"category\":\"Clothing\"}");
+                JSONNode scenesByCount = Find("{\"mode\":\"history\",\"kind\":\"most_used\",\"category\":\"Scenes\"}");
+                Assert.Equal(new List<GalleryHistoryFilterMode>
+                {
+                    GalleryHistoryFilterMode.Recent, GalleryHistoryFilterMode.MostUsed,
+                    GalleryHistoryFilterMode.Clothing, GalleryHistoryFilterMode.Scenes,
+                }, h.Seen);
+                Assert.Equal("d", Letters(recent)[0]);
+                Assert.Equal("d", Letters(most)[0]);
+                Assert.Equal(new List<string> { "d", "a", "c", "b", "e", "f" }, Letters(scenesByCount));
+            }
+        }
+
+        [Theory]
+        [InlineData("{\"mode\":\"history\",\"kind\":\"never_used\"}", "'kind'")]
+        [InlineData("{\"mode\":\"history\",\"kind\":\"recent\",\"category\":\"Looks\"}", "'category'")]
+        [InlineData("{\"mode\":\"history\"}", "'kind' is required")]
+        public void History_bad_kind_or_category_refused(string json, string named)
+        {
+            using (new FakeHistory(Six()))
+            {
+                VamMcpTools.Result r = Call("find_content", json);
+                Assert.Equal("error", r.Status);
+                Assert.Contains(named, r.Message);
+            }
+        }
+
+        [Fact]
+        public void History_limit_applies()
+        {
+            using (new FakeHistory(Six()))
+            {
+                JSONNode r = Find("{\"mode\":\"history\",\"kind\":\"recent\",\"limit\":2}");
+                Assert.Equal(2, r["items"].Count);
+                Assert.Equal(6, r["total"].AsInt);
+            }
+        }
+
         [Theory]
         [InlineData("\"minRating\":6", "'minRating'")]
         [InlineData("\"hidden\":\"maybe\"", "'hidden'")]

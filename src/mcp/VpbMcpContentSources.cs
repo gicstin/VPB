@@ -18,6 +18,72 @@ namespace VPB
 
         internal static Func<ContentQuery, ContentSourceResult> Rows = LiveRows;
 
+        /// <summary>One installed package item with its signals; null when VPB has no entry for the ref.</summary>
+        internal static Func<string, ContentRow> Item = LiveItem;
+
+        /// <summary>The user's saved gallery filters (quick filters); null when VPB could not read them.</summary>
+        internal static Func<List<QuickFilterEntry>> SavedFilters = LiveSavedFilters;
+
+        /// <summary>One of VPB's history views, its rows carrying their use count and last use.</summary>
+        internal static Func<GalleryHistoryFilterMode, ContentSourceResult> History = LiveHistory;
+
+        private static ContentRow LiveItem(string reference)
+        {
+            VarFileEntry entry = FileManager.GetVarFileEntry(reference);
+            if (entry == null) return null;
+            int sep = reference.IndexOf(":/", StringComparison.Ordinal);
+            if (sep <= 0) return null;
+            string pkg = reference.Substring(0, sep);
+            var row = NewRow("", pkg, reference.Substring(sep + 2));
+            row.Ref = reference;
+            try { row.Loaded = entry.Package != null && entry.Package.IsInstalled(); } catch { row.Loaded = false; }
+            var res = new ContentSourceResult();
+            res.Rows.Add(row);
+            Join(res, true);
+            return row;
+        }
+
+        private static List<QuickFilterEntry> LiveSavedFilters()
+        {
+            var list = new List<QuickFilterEntry>();
+            return VpbLocalDatabase.TryLoadFilterPresets(list) ? list : null;
+        }
+
+        private static ContentSourceResult LiveHistory(GalleryHistoryFilterMode mode)
+        {
+            var res = new ContentSourceResult();
+            var raw = new List<VpbLocalDatabase.Row>();
+            VpbLocalDatabase.GalleryCategoryQueryStats stats;
+            if (!VpbLocalDatabase.TryQueryGalleryHistoryRows(mode, GallerySearchQuery.Empty, raw, out stats))
+            {
+                res.RejectReason = string.IsNullOrEmpty(stats.RejectReason) ? "query_false" : stats.RejectReason;
+                return res;
+            }
+            foreach (VpbLocalDatabase.Row r in raw)
+            {
+                if (res.Rows.Count >= MaxRows) { res.Truncated = true; break; }
+                ContentRow row;
+                if (!string.IsNullOrEmpty(r.PackageUid) && !string.IsNullOrEmpty(r.InternalPath))
+                    row = NewRow(mode.ToString(), r.PackageUid, r.InternalPath);
+                else
+                {
+                    // A loose (non-package) item: its usage key is its only address.
+                    row = new ContentRow();
+                    row.Category = mode.ToString();
+                    row.Ref = r.ItemUsageKey ?? "";
+                    row.Name = row.Ref.Substring(row.Ref.LastIndexOf('/') + 1);
+                }
+                row.Loaded = r.PackageIsLoaded;
+                row.DateTicks = r.FirstScannedTicksOrInvalid;
+                row.UseCount = r.ItemUsageCount;
+                row.LastUsedTicks = r.ItemLastUsedBinary;
+                res.Rows.Add(row);
+            }
+            Join(res, false);
+            res.Ok = true;
+            return res;
+        }
+
         private static ContentSourceResult LiveRows(ContentQuery q)
         {
             var res = new ContentSourceResult();
@@ -29,7 +95,7 @@ namespace VPB
             {
                 TaggedRows(res);
             }
-            Join(res);
+            Join(res, true);
             res.Ok = true;
             return res;
         }
@@ -116,7 +182,7 @@ namespace VPB
             return (reference ?? "").Replace('\\', '/').Trim().ToLowerInvariant();
         }
 
-        private static void Join(ContentSourceResult res)
+        private static void Join(ContentSourceResult res, bool readUsage)
         {
             if (res.Rows.Count == 0) return;
 
@@ -127,7 +193,7 @@ namespace VPB
             var keys = new List<string>(res.Rows.Count);
             foreach (ContentRow r in res.Rows) keys.Add(UsageKey(r.Ref));
             var usage = new Dictionary<string, VpbLocalDatabase.ItemUsage>();
-            VpbLocalDatabase.TryReadItemUsage(keys, usage);
+            if (readUsage) VpbLocalDatabase.TryReadItemUsage(keys, usage);
 
             Dictionary<string, VpbLocalDatabase.DataPackPackageMetrics> metrics = null;
             try { metrics = VpbLocalDatabase.GetDataPackPackageMetrics(); }
@@ -140,9 +206,9 @@ namespace VPB
                 int rating;
                 if (ratings != null && ratings.TryGetValue(r.Ref, out rating)) r.Rating = rating;
                 int sep = r.Ref.IndexOf(":/", StringComparison.Ordinal);
+                if (sep <= 0) continue; // a loose item: no package, no hide marker or Hub entry
                 string pkg = r.Ref.Substring(0, sep);
-                string path = r.Ref.Substring(sep + 2);
-                try { r.Hidden = VpbHideIndex.IsItemHidden(pkg, path); } catch { r.Hidden = false; }
+                try { r.Hidden = VpbHideIndex.IsItemHidden(pkg, r.Ref.Substring(sep + 2)); } catch { r.Hidden = false; }
                 VpbLocalDatabase.ItemUsage u;
                 if (usage.TryGetValue(keys[i], out u))
                 {

@@ -45,9 +45,16 @@ namespace VPB
                 return Obj("ref", SchemaString, "category", SchemaString, "creator", SchemaString,
                     "name", SchemaString, "rating", SchemaInteger, "tags", StringList, "hidden", SchemaBoolean,
                     "useCount", SchemaInteger, "lastUsed", SchemaString, "date", SchemaString,
-                    "loaded", SchemaBoolean,
-                    "hub", Obj("rating", SchemaNumber, "downloads", SchemaInteger, "subject", SchemaString,
-                        "hubType", SchemaString));
+                    "loaded", SchemaBoolean, "hub", HubSchema);
+            }
+        }
+
+        private static string HubSchema
+        {
+            get
+            {
+                return Obj("rating", SchemaNumber, "downloads", SchemaInteger, "subject", SchemaString,
+                    "hubType", SchemaString);
             }
         }
 
@@ -108,6 +115,13 @@ namespace VPB
                         "has_more", SchemaBoolean,
                         "truncated", SchemaBoolean,
                         "dataPack", SchemaString,
+                        "ref", SchemaString, "category", SchemaString, "creator", SchemaString,
+                        "name", SchemaString, "rating", SchemaInteger, "hidden", SchemaBoolean,
+                        "useCount", SchemaInteger, "lastUsed", SchemaString, "date", SchemaString,
+                        "loaded", SchemaBoolean, "installed", SchemaBoolean, "hub", HubSchema,
+                        "filters", Arr(Obj("name", SchemaString, "search", SchemaAny, "unmapped", StringList,
+                            "parts", Arr(Obj("name", SchemaString, "search", SchemaAny, "unmapped", StringList)))),
+                        "kind", SchemaString,
                         "tagCategories", Arr(Obj("id", SchemaInteger, "name", SchemaString, "color", SchemaString,
                             "tags", StringList)),
                         "uncategorized", StringList,
