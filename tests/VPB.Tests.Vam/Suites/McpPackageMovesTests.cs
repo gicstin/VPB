@@ -1,0 +1,281 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using SimpleJSON;
+using VamMcpToolkit;
+using Xunit;
+
+namespace VPB.Tests
+{
+    [Collection(VamCollection.Name)]
+    public class McpPackageMovesTests
+    {
+        public McpPackageMovesTests(VamFixture vam) { }
+
+        // A sandbox install with a package registry, the refresh counted instead of run.
+        private sealed class Sandbox : IDisposable
+        {
+            public readonly TempInstall Install = new TempInstall("mcpmoves");
+            public readonly VamLibrary Library;
+            public readonly List<List<string>> Refreshes = new List<List<string>>();
+            private readonly Func<bool> _busy = VpbMcpPackageMoves.RefreshInProgress;
+            private readonly Func<ICollection<string>> _inUse = VpbMcpPackageMoves.InUseByScene;
+            private readonly Action<string, List<string>> _refresh = VpbMcpPackageMoves.Refresh;
+
+            public Sandbox()
+            {
+                Library = new VamLibrary(Install);
+                ScanWhitelistManager.Reload();
+                VpbMcpPackageMoves.RefreshInProgress = () => false;
+                VpbMcpPackageMoves.InUseByScene = () => new List<string>();
+                VpbMcpPackageMoves.Refresh = (reason, moved) => Refreshes.Add(new List<string>(moved));
+            }
+
+            /// <summary>A real .var in AllPackages (or AddonPackages), registered with VPB's FileManager.</summary>
+            public VarPackage Stage(string creator, string name, int version, string dir = "AllPackages", params string[] deps)
+            {
+                var fixture = new VarFixture(creator, name, version).WithMeta();
+                fixture.WriteTo(Install.PathTo(dir));
+                VarPackage p = fixture.AsPackage(dir);
+                p.RecursivePackageDependencies = new List<string>(deps);
+                return Library.Register(p);
+            }
+
+            public bool OnDisk(string relative) { return File.Exists(Install.PathTo(relative.Split('/'))); }
+
+            public void Dispose()
+            {
+                VpbMcpPackageMoves.RefreshInProgress = _busy;
+                VpbMcpPackageMoves.InUseByScene = _inUse;
+                VpbMcpPackageMoves.Refresh = _refresh;
+                ScanWhitelistManager.Reload();
+                Library.Dispose();
+                Install.Dispose();
+            }
+        }
+
+        private static VamMcpTools.Result Call(string json)
+        {
+            return VpbMcpPackages.RunLoad(new VamMcpTools.Args((JSONClass)JSON.Parse(json)));
+        }
+
+        private static JSONNode Ok(string json)
+        {
+            return McpResultCheck.Ok((t, j) => Call(j), VpbMcpPackages.OutputSchemaOf, VpbMcpPackages.LoadTool, json);
+        }
+
+        private static JSONNode Skip(JSONNode r, string package)
+        {
+            foreach (JSONNode s in (JSONArray)r["skipped"]) if (s["package"].Value == package) return s;
+            return null;
+        }
+
+        [Fact]
+        public void Load_moves_package_and_dependency_and_refreshes_once()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "Dep", 1);
+                box.Stage("A", "Root", 1, "AllPackages", "A.Dep.1");
+                JSONNode r = Ok("{\"mode\":\"load\",\"packages\":[\"A.Root.1\"]}");
+                Assert.Equal(2, r["moved"].Count);
+                Assert.True(box.OnDisk("AddonPackages/A.Root.1.var"));
+                Assert.True(box.OnDisk("AddonPackages/A.Dep.1.var"));
+                Assert.Single(box.Refreshes);
+                Assert.Contains("A.Dep.1", box.Refreshes[0]);
+                Assert.True(r["refreshed"].AsBool);
+            }
+        }
+
+        [Fact]
+        public void Load_without_dependencies_moves_only_the_package()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "Dep", 1);
+                box.Stage("A", "Root", 1, "AllPackages", "A.Dep.1");
+                JSONNode r = Ok("{\"mode\":\"load\",\"packages\":[\"A.Root.1\"],\"withDependencies\":false}");
+                Assert.Equal(1, r["moved"].Count);
+                Assert.False(box.OnDisk("AddonPackages/A.Dep.1.var"));
+            }
+        }
+
+        [Fact]
+        public void Load_moves_list_real_paths()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "Root", 1);
+                JSONNode r = Ok("{\"mode\":\"load\",\"packages\":[\"A.Root.1\"]}");
+                JSONNode m = r["moved"][0];
+                Assert.Equal("A.Root.1", m["package"].Value);
+                Assert.Equal("AllPackages/A.Root.1.var", m["from"].Value);
+                Assert.Equal("AddonPackages/A.Root.1.var", m["to"].Value);
+                Assert.False(box.OnDisk(m["from"].Value));
+                Assert.True(box.OnDisk(m["to"].Value));
+            }
+        }
+
+        [Fact]
+        public void Unload_reverses_load()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "Root", 1);
+                Ok("{\"mode\":\"load\",\"packages\":[\"A.Root.1\"]}");
+                JSONNode r = Ok("{\"mode\":\"unload\",\"packages\":[\"A.Root.1\"]}");
+                Assert.Equal("AddonPackages/A.Root.1.var", r["moved"][0]["from"].Value);
+                Assert.Equal("AllPackages/A.Root.1.var", r["moved"][0]["to"].Value);
+                Assert.True(box.OnDisk("AllPackages/A.Root.1.var"));
+                Assert.False(box.OnDisk("AddonPackages/A.Root.1.var"));
+                Assert.Equal(2, box.Refreshes.Count);
+            }
+        }
+
+        [Fact]
+        public void Load_does_not_overwrite_an_existing_target()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "Root", 1);
+                string target = box.Install.PathTo("AddonPackages", "A.Root.1.var");
+                File.WriteAllText(target, "someone else's file");
+                JSONNode r = Ok("{\"mode\":\"load\",\"packages\":[\"A.Root.1\"]}");
+                Assert.Equal(0, r["moved"].Count);
+                Assert.Equal("target_exists", Skip(r, "A.Root.1")["reason"].Value);
+                Assert.Equal("someone else's file", File.ReadAllText(target));
+                Assert.True(box.OnDisk("AllPackages/A.Root.1.var"));
+                Assert.False(r["refreshed"].AsBool);
+                Assert.Empty(box.Refreshes);
+            }
+        }
+
+        [Fact]
+        public void Load_reports_missing_dependency()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "Root", 1, "AllPackages", "Z.Gone.3");
+                JSONNode r = Ok("{\"mode\":\"load\",\"packages\":[\"A.Root.1\"]}");
+                Assert.Equal(1, r["moved"].Count);
+                Assert.Equal("Z.Gone.3", r["missingDependencies"][0].Value);
+                Assert.Equal("not_found", Skip(Ok("{\"mode\":\"load\",\"packages\":[\"Q.Nope.1\"]}"), "Q.Nope.1")["reason"].Value);
+            }
+        }
+
+        [Fact]
+        public void Load_refused_while_vam_refreshes()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "Root", 1);
+                VpbMcpPackageMoves.RefreshInProgress = () => true;
+                VamMcpTools.Result r = Call("{\"mode\":\"load\",\"packages\":[\"A.Root.1\"]}");
+                Assert.Equal("error", r.Status);
+                Assert.Contains("refresh", r.Message);
+                Assert.True(box.OnDisk("AllPackages/A.Root.1.var"));
+            }
+        }
+
+        [Fact]
+        public void Install_outcome_names_each_reason()
+        {
+            using (var box = new Sandbox())
+            {
+                VarPackage.InstallOutcome o;
+                Assert.True(box.Stage("O", "Moved", 1).InstallSelf(out o));
+                Assert.Equal(VarPackage.InstallOutcome.Moved, o);
+
+                Assert.False(box.Stage("O", "Here", 1, "AddonPackages").InstallSelf(out o));
+                Assert.Equal(VarPackage.InstallOutcome.AlreadyLoaded, o);
+
+                VarPackage exists = box.Stage("O", "Exists", 1);
+                File.WriteAllText(box.Install.PathTo("AddonPackages", "O.Exists.1.var"), "x");
+                Assert.False(exists.InstallSelf(out o));
+                Assert.Equal(VarPackage.InstallOutcome.TargetExists, o);
+
+                VarPackage dir = box.Stage("O", "Dir", 1);
+                Directory.CreateDirectory(box.Install.PathTo("AddonPackages", "O.Dir.1.var"));
+                Assert.False(dir.InstallSelf(out o));
+                Assert.Equal(VarPackage.InstallOutcome.DirectoryInTheWay, o);
+
+                // The public call keeps its old answer for each case.
+                Assert.True(box.Stage("P", "Moved", 1).InstallSelf());
+                Assert.False(box.Stage("P", "Here", 1, "AddonPackages").InstallSelf());
+                VarPackage pe = box.Stage("P", "Exists", 1);
+                File.WriteAllText(box.Install.PathTo("AddonPackages", "P.Exists.1.var"), "x");
+                Assert.False(pe.InstallSelf());
+
+                VarPackage.UninstallOutcome u;
+                Assert.False(box.Stage("U", "Lib", 1).UninstallSelf(out u));
+                Assert.Equal(VarPackage.UninstallOutcome.NotLoaded, u);
+                VarPackage clash = box.Stage("U", "Clash", 1, "AddonPackages");
+                File.WriteAllText(box.Install.PathTo("AllPackages", "U.Clash.1.var"), "x");
+                Assert.False(clash.UninstallSelf(out u));
+                Assert.Equal(VarPackage.UninstallOutcome.TargetExists, u);
+                Assert.True(box.Stage("U", "Back", 1, "AddonPackages").UninstallSelf(out u));
+                Assert.Equal(VarPackage.UninstallOutcome.Moved, u);
+            }
+        }
+
+        [Fact]
+        public void Unload_of_package_in_use_needs_force()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "Root", 1, "AddonPackages");
+                VpbMcpPackageMoves.InUseByScene = () => new List<string> { "A.Root.1" };
+                JSONNode r = Ok("{\"mode\":\"unload\",\"packages\":[\"A.Root.1\"]}");
+                Assert.Equal("in_use_by_scene", Skip(r, "A.Root.1")["reason"].Value);
+                Assert.True(box.OnDisk("AddonPackages/A.Root.1.var"));
+                JSONNode forced = Ok("{\"mode\":\"unload\",\"packages\":[\"A.Root.1\"],\"force\":true}");
+                Assert.Equal(1, forced["moved"].Count);
+                Assert.True(box.OnDisk("AllPackages/A.Root.1.var"));
+            }
+        }
+
+        [Fact]
+        public void Whitelist_add_is_next_refresh_remove_is_next_start()
+        {
+            using (new Sandbox())
+            {
+                JSONNode add = Ok("{\"mode\":\"whitelist_add_folder\",\"folder\":\"AddonPackages/Fav\"}");
+                Assert.Equal("next_refresh", add["takesEffect"].Value);
+                Assert.Equal(0, add["before"]["folders"].Count);
+                Assert.Equal("AddonPackages/Fav", add["after"]["folders"][0].Value);
+                JSONNode rem = Ok("{\"mode\":\"whitelist_remove_folder\",\"folder\":\"AddonPackages/Fav\"}");
+                Assert.Equal("next_start", rem["takesEffect"].Value);
+                Assert.Equal(0, rem["after"]["folders"].Count);
+                Assert.Equal("next_refresh", Ok("{\"mode\":\"whitelist_add_package\",\"package\":\"A.B.1\"}")["takesEffect"].Value);
+                Assert.Equal("next_start", Ok("{\"mode\":\"whitelist_remove_package\",\"package\":\"A.B.1\"}")["takesEffect"].Value);
+                JSONNode off = Ok("{\"mode\":\"whitelist_disable\"}");
+                Assert.Equal("next_start", off["takesEffect"].Value);
+                Assert.Contains("full scan", off["note"].Value);
+                Assert.False(off["after"]["enabled"].AsBool);
+                Assert.True(Ok("{\"mode\":\"whitelist_enable\"}")["after"]["enabled"].AsBool);
+            }
+        }
+
+        [Fact]
+        public void Whitelist_change_is_saved()
+        {
+            using (new Sandbox())
+            {
+                Ok("{\"mode\":\"whitelist_add_folder\",\"folder\":\"AddonPackages/Kept\"}");
+                ScanWhitelistManager.Reload();
+                Assert.Contains("AddonPackages/Kept", ScanWhitelistManager.Instance.GetWhitelistedFolders());
+            }
+        }
+
+        [Fact]
+        public void Refresh_reports_it_was_scheduled()
+        {
+            using (var box = new Sandbox())
+            {
+                JSONNode r = Ok("{\"mode\":\"refresh\"}");
+                Assert.True(r["scheduled"].AsBool);
+                Assert.Single(box.Refreshes);
+            }
+        }
+    }
+}

@@ -44,7 +44,83 @@ namespace VPB
             M("scan_whitelist", None, None, a => ScanWhitelist()),
         }, CheckArgs, ValueProblem);
 
+        internal const string LoadTool = "load_packages";
+        private const int MaxMoves = 50;
+        private static readonly string[] LoadArgs = { "packages", "withDependencies", "force", "folder", "package" };
+        private const string NextRefresh = "next_refresh", NextStart = "next_start";
+
+        private static readonly VpbMcpModeTool LoadPackages = new VpbMcpModeTool(LoadTool, new[]
+        {
+            M("load", new[] { "packages" }, new[] { "withDependencies" }, VpbMcpPackageMoves.Load),
+            M("unload", new[] { "packages" }, new[] { "force" }, VpbMcpPackageMoves.Unload),
+            M("whitelist_add_folder", new[] { "folder" }, None,
+                a => VpbMcpPackageMoves.Whitelist(w => w.AddFolder(a.Str("folder")), NextRefresh, null)),
+            M("whitelist_remove_folder", new[] { "folder" }, None,
+                a => VpbMcpPackageMoves.Whitelist(w => w.RemoveFolder(a.Str("folder")), NextStart, null)),
+            M("whitelist_add_package", new[] { "package" }, None,
+                a => VpbMcpPackageMoves.Whitelist(w => w.AddUidOverride(a.Str("package")), NextRefresh, null)),
+            M("whitelist_remove_package", new[] { "package" }, None,
+                a => VpbMcpPackageMoves.Whitelist(w => w.RemoveUidOverride(a.Str("package")), NextStart, null)),
+            M("whitelist_enable", None, None, a => VpbMcpPackageMoves.SetEnabled(true)),
+            M("whitelist_disable", None, None, a => VpbMcpPackageMoves.SetEnabled(false)),
+            M("refresh", None, None, a => VpbMcpPackageMoves.RefreshNow()),
+        }, LoadArgs, LoadValueProblem);
+
         internal static void Declare(VamMcpTools tools) { Declare(tools.Tool); }
+
+        /// <summary>One load_packages call (tests).</summary>
+        internal static VamMcpTools.Result RunLoad(VamMcpTools.Args a) { return LoadPackages.Run(a); }
+
+        private static int LoadArgType(string arg)
+        {
+            switch (arg)
+            {
+                case "packages": return VamMcpTools.ArgType.Array;
+                case "withDependencies":
+                case "force": return VamMcpTools.ArgType.Boolean;
+                default: return VamMcpTools.ArgType.String;
+            }
+        }
+
+        private static string LoadArgDescription(string arg)
+        {
+            switch (arg)
+            {
+                case "packages": return "load / unload: 1 to " + MaxMoves + " package ids ('Creator.Package.<version>').";
+                case "withDependencies": return "load: also load every dependency (default true), as VPB's own load does.";
+                case "force": return "unload: also unload a package the open scene uses (default false: it is skipped).";
+                case "folder": return "whitelist_add_folder / whitelist_remove_folder: a folder under the VaM root, e.g. 'AddonPackages/Creator'.";
+                case "package": return "whitelist_add_package / whitelist_remove_package: a package id to let in whatever its folder.";
+                default: return "";
+            }
+        }
+
+        private static string LoadValueProblem(string arg, VamMcpTools.Args a)
+        {
+            switch (arg)
+            {
+                case "packages":
+                    {
+                        JSONArray list = a.Node(arg) as JSONArray;
+                        if (list == null || list.Count < 1 || list.Count > MaxMoves)
+                            return "'packages' must hold 1 to " + MaxMoves + " package ids";
+                        foreach (JSONNode n in list)
+                            if (n == null || n is JSONClass || n is JSONArray || string.IsNullOrEmpty(n.Value))
+                                return "'packages' must hold only non-empty strings";
+                        return null;
+                    }
+                case "withDependencies":
+                case "force":
+                    {
+                        string b = a.Node(arg).Value;
+                        return b == "true" || b == "false" ? null : "'" + arg + "' must be true or false";
+                    }
+                case "folder":
+                case "package":
+                    return string.IsNullOrEmpty(a.Str(arg)) ? "'" + arg + "' must not be empty" : null;
+                default: return null;
+            }
+        }
 
         internal static void Declare(Func<string, VamMcpTools.ToolBuilder> tool)
         {
@@ -59,6 +135,16 @@ namespace VPB
                     + "the library's missing dependencies, or installed packages with a newer Hub version, checked "
                     + "against the Hub a page at a time (offset, limit). scan_whitelist: VPB's scan whitelist.")
                 .Read(), ArgType, ArgDescription, OutputSchemaOf(CheckTool));
+            LoadPackages.Declare(tool(LoadTool)
+                .Title("Load or unload VaM packages and edit VPB's scan whitelist")
+                .Description(
+                    "Move packages the way VPB's own load and unload do, and edit its scan whitelist. load: "
+                    + "AllPackages -> AddonPackages, with dependencies by default; unload: back again, skipping a "
+                    + "package the open scene uses unless force. Both list every move ({package, from, to}), every "
+                    + "skip with its reason, missing dependencies, and refresh VaM once. Whitelist modes save at once "
+                    + "and say when VaM sees the change: an addition at the next refresh, a removal at the next "
+                    + "start. refresh: ask VPB to refresh VaM's packages.")
+                .Mutate(), LoadArgType, LoadArgDescription, OutputSchemaOf(LoadTool));
         }
 
         /// <summary>One call stepped to its end (tests; the live path is the toolkit's Tick()).</summary>
@@ -328,8 +414,20 @@ namespace VPB
 
         internal static string OutputSchemaOf(string tool)
         {
-            if (tool != CheckTool) return null;
             const string S = VpbMcpTagTools.SchemaString, I = VpbMcpTagTools.SchemaInteger, B = VpbMcpTagTools.SchemaBoolean;
+            if (tool == LoadTool)
+            {
+                string state = VpbMcpTagTools.Obj("enabled", B, "folders", VpbMcpTagTools.StringList,
+                    "overrides", VpbMcpTagTools.StringList);
+                return VpbMcpTagTools.Obj(
+                    "moved", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("package", S, "from", S, "to", S)),
+                    "skipped", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("package", S, "reason", S, "detail", S)),
+                    "missingDependencies", VpbMcpTagTools.StringList,
+                    "refreshed", B, "note", S,
+                    "before", state, "after", state, "changed", B, "takesEffect", S,
+                    "scheduled", B, "ran", B);
+            }
+            if (tool != CheckTool) return null;
             string status = VpbMcpTagTools.Obj("package", S, "location", S, "scanExcluded", B, "registeredInVam", B,
                 "onDemand", B, "recentFailure", B, "locked", B, "hidden", B, "dependents", I,
                 "missingDependencies", VpbMcpTagTools.StringList);
