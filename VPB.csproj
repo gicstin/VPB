@@ -281,6 +281,7 @@
     <Compile Include="src\mcp\VpbMcpHost.cs" />
     <Compile Include="src\mcp\VpbMcpTagTools.cs" />
     <Compile Include="src\mcp\VpbMcpTagStore.cs" />
+    <Compile Include="src\mcp\VpbMcpTagSchemas.cs" />
     <Compile Include="src\mcp\VpbMcpTagOps.cs" />
     <Compile Include="src\mcp\VpbMcpTagCategoryOps.cs" />
     <Compile Include="src\mcp\GalleryPanel.McpTagRefresh.cs" />

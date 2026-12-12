@@ -37,7 +37,65 @@ namespace VPB.Tests
         {
             VamMcpTools.Result r = Call(tool, json);
             Assert.True(r.Status == "ok", tool + " " + json + " failed in the game with: " + r.Message);
+            JSONNode schema = JSON.Parse(VpbMcpTagTools.OutputSchemaOf(tool));
+            string mismatch = Mismatch(r.Content, schema, tool);
+            Assert.True(mismatch == null, tool + " " + json + " returned a result the hub would refuse: " + mismatch);
             return r.Content;
+        }
+
+        private static string Mismatch(JSONNode value, JSONNode schema, string at)
+        {
+            string type = schema["type"].Value;
+            if (string.IsNullOrEmpty(type)) return null;
+            if (type == "object")
+            {
+                var obj = value as JSONClass;
+                if (obj == null) return at + " is not an object";
+                JSONNode props = schema["properties"];
+                if (props == null || props.Count == 0) return null;
+                foreach (KeyValuePair<string, JSONNode> kv in obj)
+                {
+                    if (!(props as JSONClass).HasKey(kv.Key)) return at + "." + kv.Key + " is not in the output schema";
+                    string inner = Mismatch(kv.Value, props[kv.Key], at + "." + kv.Key);
+                    if (inner != null) return inner;
+                }
+                return null;
+            }
+            if (type == "array")
+            {
+                var arr = value as JSONArray;
+                if (arr == null) return at + " is not an array";
+                foreach (JSONNode n in arr)
+                {
+                    string inner = Mismatch(n, schema["items"], at + "[]");
+                    if (inner != null) return inner;
+                }
+                return null;
+            }
+            if (value is JSONClass || value is JSONArray) return at + " is a container where the schema has a scalar";
+            if (type == "integer")
+            {
+                long l;
+                return long.TryParse(value.Value, out l) ? null : at + " is '" + value.Value + "', not an integer";
+            }
+            if (type == "boolean")
+                return value.Value == "true" || value.Value == "false" ? null : at + " is '" + value.Value + "', not a boolean";
+            return null;
+        }
+
+        [Theory]
+        [InlineData("read")]
+        [InlineData("edit")]
+        [InlineData("delete")]
+        public void EachToolsOutputSchemaIsAFlatObjectTheHubCanPublish(string tool)
+        {
+            string text = VpbMcpTagTools.OutputSchemaOf(tool);
+            JSONNode schema = JSON.Parse(text);
+            Assert.Equal("object", schema["type"].Value);
+            Assert.True(schema["required"] == null || schema["required"].Count == 0, tool + " requires a field some mode does not return.");
+            foreach (string banned in new[] { "anyOf", "oneOf", "allOf" })
+                Assert.DoesNotContain(banned, text);
+            Assert.True(text.Length < 6000, tool + " output schema is larger than the hub's node budget allows.");
         }
 
         private static List<string> Names(JSONNode array)

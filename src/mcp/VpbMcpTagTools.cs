@@ -103,6 +103,7 @@ namespace VPB
             tool.Arg("mode", VamMcpTools.ArgType.String, true, "What to do: one of " + ModeNames(modes)
                 + ". Each mode takes only its own arguments and refuses any other.");
             foreach (string arg in args) tool.Arg(arg, ArgTypeOf(arg), false, ArgDescription(arg));
+            tool.Output(OutputSchemaOf(name));
             tool.Handler(delegate(VamMcpTools.Args a) { return Run(name, a); });
         }
 
