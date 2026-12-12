@@ -65,6 +65,19 @@ namespace VPB
         public const int PerfStepScaleVersion = 3;
 
         public static int StepCount { get { return s_Steps != null ? s_Steps.Length : 0; } }
+
+        /// <summary>One step of the table: what it sets hair and mirrors to, and the VaM quality preset it maps to.</summary>
+        internal static void DescribeStep(int i, out float curveDensity, out float hairMultiplier, out string mirrorTexSize, out string vamQuality)
+        {
+            PerfStep p = s_Steps[i];
+            curveDensity = p.CurveDensity;
+            hairMultiplier = p.HairMultiplier;
+            mirrorTexSize = p.MirrorTexSize;
+            vamQuality = i < s_VaMQualityPresetByStep.Length ? s_VaMQualityPresetByStep[i] : "";
+        }
+
+        /// <summary>Whether the scene's own values were saved, so turning the mode off can put them back.</summary>
+        internal static bool SceneValuesCaptured { get { return s_BaselineCaptured || s_Snapshot.Captured; } }
         public static bool Enabled { get; private set; }
         public static int StepIndex { get; private set; }
 

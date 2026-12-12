@@ -22,6 +22,7 @@ namespace VPB
             var tools = new VamMcpTools(host, KeybindingNamespace);
             VpbMcpTagTools.Declare(tools);
             VpbMcpPackages.Declare(tools);
+            VpbMcpPerformance.DeclareMeasure(tools.Tool);
             tools.Register();
             s_Tools = tools;
         }
@@ -29,7 +30,15 @@ namespace VPB
         /// <summary>Advances a running Job tool by one step; VPB's Update() calls it every frame.</summary>
         internal static void Tick()
         {
-            if (s_Tools != null) s_Tools.Tick();
+            if (s_Tools == null) return;
+            NoteFrame();
+            s_Tools.Tick();
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void NoteFrame()
+        {
+            try { VpbMcpPerformance.NoteFrame(Time.unscaledDeltaTime); } catch { }
         }
 
         internal static void Shutdown()

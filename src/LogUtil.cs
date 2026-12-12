@@ -11,6 +11,21 @@ using VPB.src.util;
 
 namespace VPB
 {
+    /// <summary>
+    /// One finished scene load as VPB measured it. Each part is captured where its logger already
+    /// computes it; a part VPB did not measure (profiling off, a logger that threw) is null.
+    /// </summary>
+    internal sealed class SceneLoadRecord
+    {
+        public int Serial;
+        public string Scene;
+        public double TotalMs;
+        public SimpleJSON.JSONClass Phases;
+        public SimpleJSON.JSONClass Frames;
+        public SimpleJSON.JSONClass Memory;
+        public SimpleJSON.JSONClass Profile;
+    }
+
     class LogUtil
     {
         public static readonly object JsonLock = new object();
@@ -38,6 +53,53 @@ namespace VPB
         static bool sceneLoadInternalActive;
         static double? sceneLoadLastSeconds;
         static int sceneLoadTotalSerial;
+
+        static SceneLoadRecord s_PendingSceneLoad = new SceneLoadRecord();
+
+        /// <summary>The last finished scene load (null before the first).</summary>
+        internal static SceneLoadRecord LastSceneLoad { get; private set; }
+
+        /// <summary>True from BeginSceneLoad until EndSceneLoadTotal.</summary>
+        internal static bool SceneLoadInProgress { get { return sceneLoadActive; } }
+
+        /// <summary>The SCENE_LOAD_TOTAL line; vam-mcp parses it, so its bytes must not change.</summary>
+        internal static string FormatSceneLoadTotal(string context, string name, double ms)
+        {
+            return "SCENE_LOAD_TOTAL " + context + " | " + name + " | " + ms.ToString("0.00") + "ms";
+        }
+
+        /// <summary>Merges values into one part (phases, frames, memory, profile) of the load being recorded.</summary>
+        internal static void NotePendingSceneLoad(string part, SimpleJSON.JSONClass values)
+        {
+            if (values == null) return;
+            SceneLoadRecord r = s_PendingSceneLoad;
+            SimpleJSON.JSONClass into;
+            switch (part)
+            {
+                case "phases": into = r.Phases ?? (r.Phases = new SimpleJSON.JSONClass()); break;
+                case "frames": into = r.Frames ?? (r.Frames = new SimpleJSON.JSONClass()); break;
+                case "memory": into = r.Memory ?? (r.Memory = new SimpleJSON.JSONClass()); break;
+                case "profile": into = r.Profile ?? (r.Profile = new SimpleJSON.JSONClass()); break;
+                default: return;
+            }
+            foreach (KeyValuePair<string, SimpleJSON.JSONNode> kv in values) into[kv.Key] = kv.Value;
+        }
+
+        /// <summary>Publishes the load being recorded as LastSceneLoad and starts an empty one.</summary>
+        internal static void PublishPendingSceneLoad(int serial, string scene, double totalMs)
+        {
+            SceneLoadRecord r = s_PendingSceneLoad;
+            s_PendingSceneLoad = new SceneLoadRecord();
+            r.Serial = serial;
+            r.Scene = scene;
+            r.TotalMs = totalMs;
+            LastSceneLoad = r;
+        }
+
+        static void NoteSeconds(SimpleJSON.JSONClass j, string key, float seconds)
+        {
+            if (seconds >= 0f) j[key].AsDouble = Math.Round(seconds, 3);
+        }
 
         static int sceneLoadStartFrame;
         static int sceneLoadEndFrame;
@@ -1176,7 +1238,7 @@ namespace VPB
             sceneLoadEndFrame = Time.frameCount;
             CaptureMemoryEnd();
 
-            LogWarning("SCENE_LOAD_TOTAL " + context + " | " + name + " | " + ms.ToString("0.00") + "ms");
+            LogWarning(FormatSceneLoadTotal(context, name, ms));
 
             if (sceneClickActive)
             {
@@ -1199,6 +1261,7 @@ namespace VPB
             {
                 LogError("SCENELOAD STATS exception: " + ex);
             }
+            try { PublishPendingSceneLoad(sceneLoadTotalSerial, name, ms); } catch { }
 
             slowDisk.Clear();
             sceneLoadAutoEndFailedLogged = false;
@@ -1246,6 +1309,18 @@ namespace VPB
             float worldUiToEndSec = (sceneLoadWorldUiActivatedRealtime >= 0f)
                 ? Mathf.Max(0f, endRealtime - sceneLoadWorldUiActivatedRealtime)
                 : -1f;
+            try
+            {
+                var phases = new SimpleJSON.JSONClass();
+                NoteSeconds(phases, "preLoadInternalSec", preLoadInternalSec);
+                NoteSeconds(phases, "loadInternalWindowSec", loadInternalWindowSec);
+                NoteSeconds(phases, "postLoadInternalToNotLoadingSec", postLoadInternalToNotLoadingSec);
+                NoteSeconds(phases, "firstImageActivitySec", firstImageActivitySec);
+                NoteSeconds(phases, "worldUiSec", worldUiSec);
+                NoteSeconds(phases, "worldUiToEndSec", worldUiToEndSec);
+                NotePendingSceneLoad("phases", phases);
+            }
+            catch { }
 
             var sb = StringBuilderPool.Get();
             try
@@ -1308,6 +1383,17 @@ namespace VPB
             {
                 armedToEndSec = Mathf.Max(0f, endRealtime - sceneLoadEndCriteriaRealtime);
             }
+            try
+            {
+                var phases = new SimpleJSON.JSONClass();
+                NoteSeconds(phases, "preNotLoadingSec", preNotLoadingSec);
+                NoteSeconds(phases, "tailSec", tailSec);
+                NoteSeconds(phases, "firstNotBusySec", firstNotBusyDelaySec);
+                NoteSeconds(phases, "criteriaReadySec", criteriaReadyDelaySec);
+                NoteSeconds(phases, "armedToEndSec", armedToEndSec);
+                NotePendingSceneLoad("phases", phases);
+            }
+            catch { }
 
             var sb = StringBuilderPool.Get();
             try
@@ -1492,6 +1578,29 @@ namespace VPB
                     p95 = arr[idx];
                 }
             }
+
+            try
+            {
+                var frames = new SimpleJSON.JSONClass();
+                frames["count"].AsInt = samples;
+                frames["fpsAvg"].AsDouble = Math.Round(fpsAvg, 2);
+                frames["msAvg"].AsDouble = Math.Round(avgMs, 2);
+                frames["msP95"].AsDouble = Math.Round(p95, 2);
+                frames["msMax"].AsDouble = Math.Round(sceneLoadFrameMsMax, 2);
+                frames["over33ms"].AsInt = sceneLoadSt33;
+                frames["over50ms"].AsInt = sceneLoadSt50;
+                frames["over100ms"].AsInt = sceneLoadSt100;
+                NotePendingSceneLoad("frames", frames);
+                var memory = new SimpleJSON.JSONClass();
+                memory["allocatedBytes"].AsDouble = memAllocEnd;
+                memory["allocatedDeltaBytes"].AsDouble = memAllocEnd - memAllocStart;
+                memory["reservedBytes"].AsDouble = memReservedEnd;
+                memory["reservedDeltaBytes"].AsDouble = memReservedEnd - memReservedStart;
+                memory["managedBytes"].AsDouble = memManagedEnd;
+                memory["managedDeltaBytes"].AsDouble = memManagedEnd - memManagedStart;
+                NotePendingSceneLoad("memory", memory);
+            }
+            catch { }
 
             var sb = StringBuilderPool.Get();
             try

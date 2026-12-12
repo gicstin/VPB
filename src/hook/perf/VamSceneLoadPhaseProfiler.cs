@@ -334,6 +334,21 @@ namespace VPB
 
                 VPBLogger.Perf.LogMessage(sb.ToString(), showInGame: true);
                 VPBLogger.Perf.LogMessage(VamAssetBundleQueue.Status(), showInGame: true);
+                // Only while the scene load is still open, so a late profile never lands in the next load's record.
+                if (LogUtil.SceneLoadInProgress)
+                {
+                    try
+                    {
+                        var prof = new SimpleJSON.JSONClass();
+                        prof["totalMs"].AsDouble = Math.Round(now - s_LoadStartMs, 1);
+                        var phases = new SimpleJSON.JSONClass();
+                        for (int i = 0; i < s_Order.Count; i++) phases[s_Order[i].Name].AsDouble = Math.Round(s_Order[i].Ms, 1);
+                        prof["phasesMs"] = phases;
+                        prof["slowFrames"].AsInt = s_SlowFrames.Count;
+                        LogUtil.NotePendingSceneLoad("profile", prof);
+                    }
+                    catch { }
+                }
                 VamFrameAttributionProfiler.EndLoad();
             }
             catch (Exception ex)
