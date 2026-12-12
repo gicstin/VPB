@@ -75,7 +75,7 @@ namespace VPB
             string reasons = Arr(Obj("tag", SchemaString, "reason", SchemaString));
             switch (tool)
             {
-                case ReadTool:
+                case FindTool:
                     return Obj(
                         "tags", Arr(Obj("name", SchemaString, "items", SchemaInteger, "byCategory", CountMap)),
                         "totalAssignments", SchemaInteger,
@@ -96,7 +96,7 @@ namespace VPB
                         "uncategorized", StringList,
                         "danglingTags", Arr(Obj("tag", SchemaString, "categoryId", SchemaInteger)),
                         "means", SchemaString);
-                case EditTool:
+                case OrganiseTool:
                     return Obj(
                         "item", SchemaString,
                         "category", SchemaString,

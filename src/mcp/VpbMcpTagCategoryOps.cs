@@ -14,7 +14,7 @@ namespace VPB
         private const string CreateRefused = "VPB did not create the category: its store may be unavailable, "
             + "or it already holds VPB's maximum of 512 categories.";
         private const string MayHaveLanded = "The write may have landed: read mode list_tag_categories (or "
-            + "list_tags) of the read tool to check.";
+            + "list_tags) of find_content to check.";
 
         private static void PutId(JSONClass c, string key, long id)
         {
@@ -419,7 +419,7 @@ namespace VPB
             if (collisions.Count > 0)
                 return Bad("renaming '" + tag + "' to '" + newName + "' would MERGE into a tag "
                     + "that already exists: " + string.Join(", ", collisions.ToArray()) + ". That cannot be "
-                    + "undone, so it is mode merge_tags of the delete tool, which asks you first. "
+                    + "undone, so it is mode merge_tags of delete_tags, which asks you first. "
                     + "Nothing was renamed.");
             var froms = new List<string>();
             foreach (string[] p in pairs) froms.Add(p[0]);

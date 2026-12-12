@@ -7,7 +7,7 @@ namespace VPB
 
     internal static class VpbMcpHost
     {
-        internal const string HostId = "tags";
+        internal const string HostId = "vamMcp";
         internal const string KeybindingNamespace = "VPB";
 
         private static VamMcpTools s_Tools;

@@ -279,6 +279,7 @@
     <Compile Include="src\ByteArrayPool.cs" />
     <Compile Include="src\mcp\VamMcpTools.cs" />
     <Compile Include="src\mcp\VpbMcpHost.cs" />
+    <Compile Include="src\mcp\VpbMcpModeTool.cs" />
     <Compile Include="src\mcp\VpbMcpTagTools.cs" />
     <Compile Include="src\mcp\VpbMcpTagStore.cs" />
     <Compile Include="src\mcp\VpbMcpTagSchemas.cs" />
