@@ -426,7 +426,7 @@ namespace VPB
                 return VpbMcpTagTools.Obj(
                     "moved", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("package", S, "from", S, "to", S)),
                     "skipped", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("package", S, "reason", S, "detail", S)),
-                    "missingDependencies", VpbMcpTagTools.StringList,
+                    "missingDependencies", VpbMcpTagTools.StringList, "scanExcluded", VpbMcpTagTools.StringList,
                     "refreshed", B, "note", S,
                     "before", state, "after", state, "changed", B, "takesEffect", S,
                     "scheduled", B, "ran", B);

@@ -26,6 +26,13 @@ namespace VPB
             return InUseIn(saved, LiveSceneJson());
         };
 
+        /// <summary>Whether VPB's scan whitelist keeps this package from VaM's package scan.</summary>
+        internal static Func<string, bool> IsScanExcluded = delegate(string uid)
+        {
+            VarPackage p = FileManager.GetPackage(uid, false);
+            return p != null && ScanWhitelistManager.Instance.IsPackageScanExcluded(uid, p.Path);
+        };
+
         /// <summary>The open scene as VaM would save it; null when there is none.</summary>
         internal static Func<string> LiveSceneJson = delegate
         {
@@ -94,9 +101,24 @@ namespace VPB
                 var miss = new JSONArray();
                 foreach (string m in m_Missing) miss.Add(m);
                 c["missingDependencies"] = miss;
+                var notes = new List<string>();
                 if (m_WithDeps && Settings.Instance != null && Settings.Instance.LoadDependenciesWithPackage != null
                     && !Settings.Instance.LoadDependenciesWithPackage.Value)
-                    c["note"] = "VPB's 'load dependencies with package' setting is off, so only the packages themselves moved.";
+                    notes.Add("VPB's 'load dependencies with package' setting is off, so only the packages themselves moved.");
+                var excluded = new JSONArray();
+                foreach (string uid in m_MovedUids)
+                {
+                    bool ex = false;
+                    try { ex = IsScanExcluded(uid); } catch { }
+                    if (ex) excluded.Add(uid);
+                }
+                if (excluded.Count > 0)
+                {
+                    c["scanExcluded"] = excluded;
+                    notes.Add("VPB's scan whitelist keeps the packages in scanExcluded from VaM, so VaM did not register "
+                        + "them: whitelist_add_package each one (or whitelist_disable), then refresh.");
+                }
+                if (notes.Count > 0) c["note"] = string.Join(" ", notes.ToArray());
                 return VamMcpTools.Ok(c);
             }
 

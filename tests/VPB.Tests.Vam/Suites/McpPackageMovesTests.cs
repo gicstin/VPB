@@ -113,6 +113,28 @@ namespace VPB.Tests
             }
         }
 
+        // Seen live: with VPB's scan whitelist on, a loaded package sits in AddonPackages but VaM never
+        // registers it, and the result read like success. VPB's own load does the same; the result says so.
+        [Fact]
+        public void Load_names_moved_packages_the_scan_whitelist_keeps_from_vam()
+        {
+            using (var box = new Sandbox())
+            {
+                Func<string, bool> was = VpbMcpPackageMoves.IsScanExcluded;
+                VpbMcpPackageMoves.IsScanExcluded = uid => uid == "A.Root.1";
+                try
+                {
+                    box.Stage("A", "Dep", 1);
+                    box.Stage("A", "Root", 1, "AllPackages", "A.Dep.1");
+                    JSONNode r = Ok("{\"mode\":\"load\",\"packages\":[\"A.Root.1\"]}");
+                    Assert.Equal(new[] { "A.Root.1" }, new[] { r["scanExcluded"][0].Value });
+                    Assert.Equal(1, r["scanExcluded"].Count);
+                    Assert.Contains("whitelist_add_package", r["note"].Value);
+                }
+                finally { VpbMcpPackageMoves.IsScanExcluded = was; }
+            }
+        }
+
         [Fact]
         public void Load_without_dependencies_moves_only_the_package()
         {
