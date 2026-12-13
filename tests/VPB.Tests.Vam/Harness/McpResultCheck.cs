@@ -24,6 +24,16 @@ namespace VPB.Tests
             return r.Content;
         }
 
+        /// <summary>
+        /// The node is an empty JSON array. Never Assert.Empty((JSONArray)x): JSONNode converts to
+        /// string implicitly, so that binds to Assert.Empty(string), reads the array's empty Value
+        /// and passes whatever the array holds.
+        /// </summary>
+        internal static void NoItems(JSONNode list)
+        {
+            Assert.True(list is JSONArray && list.Count == 0, "expected an empty array, got " + (list == null ? "null" : list.ToString()));
+        }
+
         /// <summary>Null when the value fits the schema, else where and why it does not.</summary>
         internal static string Mismatch(JSONNode value, JSONNode schema, string at)
         {

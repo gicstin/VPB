@@ -191,7 +191,7 @@ namespace VPB.Tests
                 LockedPackagesManager.Instance.SetLocked("A.P.1", true);
                 JSONNode r = Delete("{\"mode\":\"delete\",\"packages\":[\"A.P.1\"],\"force\":true}");
                 Assert.Equal("locked", Row(r, "skipped", "A.P.1")["reason"].Value);
-                Assert.Empty((JSONArray)r["moved"]);
+                McpResultCheck.NoItems(r["moved"]);
                 Assert.True(box.OnDisk("AddonPackages/A.P.1.var"));
                 Assert.Empty(box.FullRefreshes);
             }
@@ -223,7 +223,7 @@ namespace VPB.Tests
                 box.Stage("A", "P", 1);
                 JSONNode r = Delete("{\"mode\":\"delete\",\"packages\":[\"A.P.1\",\"a.p.1\"]}");
                 Assert.Single((JSONArray)r["moved"]);
-                Assert.Empty((JSONArray)r["skipped"]);
+                McpResultCheck.NoItems(r["skipped"]);
             }
         }
 
@@ -281,7 +281,7 @@ namespace VPB.Tests
                 box.Stage("A", "P", 1);
                 box.Deleted(name, "OldVersions");
                 JSONNode r = Delete("{\"mode\":\"restore\",\"files\":[\"DeletedPackages/OldVersions/" + name + "\"]}");
-                Assert.Empty((JSONArray)r["moved"]);
+                McpResultCheck.NoItems(r["moved"]);
                 Assert.Contains("already installed", Row(r, "skipped", "A.P.1")["reason"].Value);
                 Assert.True(box.OnDisk("DeletedPackages/OldVersions/" + name));
 
@@ -311,11 +311,22 @@ namespace VPB.Tests
             {
                 box.Deleted(name);
                 JSONNode r = Delete("{\"mode\":\"restore\",\"files\":[\"DeletedPackages/" + name + "\"]}");
-                Assert.Empty((JSONArray)r["moved"]);
+                McpResultCheck.NoItems(r["moved"]);
                 Assert.Contains("rename it", ((JSONArray)r["skipped"])[0]["reason"].Value);
                 Assert.True(box.OnDisk("DeletedPackages/" + name));
                 Assert.Empty(box.FullRefreshes);
             }
+        }
+
+        // Found while fixing review A: Assert.Empty((JSONArray)x) binds to Assert.Empty(string) through
+        // JSONNode's implicit string conversion and passed with a moved file in the list.
+        [Fact]
+        public void No_items_fails_on_a_non_empty_array()
+        {
+            JSONNode moved = JSON.Parse("{\"moved\":[{\"package\":\"A.P.1\"}]}")["moved"];
+            Assert.Empty((JSONArray)moved);   // the trap: this passes
+            Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => McpResultCheck.NoItems(moved));
+            McpResultCheck.NoItems(JSON.Parse("{\"moved\":[]}")["moved"]);
         }
 
         // Review A M7: check_packages deleted skips a link inside DeletedPackages; restore must not
@@ -348,7 +359,7 @@ namespace VPB.Tests
                 box.Stage("A", "P", 1);
                 box.Deleted("A.P.1.var", "OldVersions");
                 JSONNode r = Delete("{\"mode\":\"restore\",\"files\":[\"DeletedPackages/OldVersions/A.P.1.var\"]}");
-                Assert.Empty((JSONArray)r["moved"]);
+                McpResultCheck.NoItems(r["moved"]);
                 Assert.Contains("AddonPackages", Row(r, "skipped", "A.P.1")["reason"].Value);
                 Assert.True(box.OnDisk("DeletedPackages/OldVersions/A.P.1.var"));
                 Assert.Empty(box.FullRefreshes);
@@ -367,7 +378,7 @@ namespace VPB.Tests
                 box.Stage("A", "P", 1);
                 box.Deleted("notes.json");
                 JSONNode r = Delete("{\"mode\":\"restore\",\"files\":[\"" + file + "\"]}");
-                Assert.Empty((JSONArray)r["moved"]);
+                McpResultCheck.NoItems(r["moved"]);
                 Assert.Single((JSONArray)r["skipped"]);
                 Assert.True(box.OnDisk("AddonPackages/A.P.1.var"));
                 Assert.False(box.OnDisk("AllPackages/A.P.1.var"));
@@ -384,7 +395,7 @@ namespace VPB.Tests
             {
                 File.WriteAllText(Path.Combine(box.Install.EnsureDir("Custom"), "A.X.1.var"), "var");
                 JSONNode r = Delete("{\"mode\":\"restore\",\"files\":[\"" + file + "\"]}");
-                Assert.Empty((JSONArray)r["moved"]);
+                McpResultCheck.NoItems(r["moved"]);
                 Assert.True(box.OnDisk("Custom/A.X.1.var"));
                 Assert.False(box.OnDisk("AllPackages/A.X.1.var"));
             }
@@ -488,7 +499,7 @@ namespace VPB.Tests
                 box.Stage("A", "P", 5);
                 LockedPackagesManager.Instance.SetLocked("A.P.5", true);
                 JSONNode r = Delete("{\"mode\":\"delete\",\"packages\":[\"A.P.1\"],\"force\":true}");
-                Assert.Empty((JSONArray)r["moved"]);
+                McpResultCheck.NoItems(r["moved"]);
                 Assert.Equal(VpbMcpPackageDelete.NotInstalledReason, Row(r, "skipped", "A.P.1")["reason"].Value);
                 Assert.True(box.OnDisk("AddonPackages/A.P.5.var"));
 
@@ -508,7 +519,7 @@ namespace VPB.Tests
             {
                 box.Stage("A", "P", 1);
                 JSONNode r = Delete("{\"mode\":\"delete\",\"packages\":[\"" + id + "\"]}");
-                Assert.Empty((JSONArray)r["moved"]);
+                McpResultCheck.NoItems(r["moved"]);
                 Assert.True(box.OnDisk("AddonPackages/A.P.1.var"));
             }
         }
@@ -522,7 +533,7 @@ namespace VPB.Tests
                 box.Stage("A", "P", 1);
                 LockedPackagesManager.Instance.SetLocked("A.P.1", true);
                 JSONNode r = Delete("{\"mode\":\"delete\",\"packages\":[\"a.p.1\"],\"force\":true}");
-                Assert.Empty((JSONArray)r["moved"]);
+                McpResultCheck.NoItems(r["moved"]);
                 Assert.Equal("locked", Row(r, "skipped", "A.P.1")["reason"].Value);
                 Assert.True(box.OnDisk("AddonPackages/A.P.1.var"));
             }
@@ -552,7 +563,7 @@ namespace VPB.Tests
 
                 JSONNode a = Load("{\"mode\":\"auto_install_on\",\"packages\":[\"A.Typo.1\"]}");
                 Assert.True(Has(a["notFound"], "A.Typo.1"));
-                Assert.Empty((JSONArray)a["unchanged"]);
+                McpResultCheck.NoItems(a["unchanged"]);
             }
         }
 

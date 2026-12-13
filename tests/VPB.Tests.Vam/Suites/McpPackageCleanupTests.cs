@@ -72,7 +72,7 @@ namespace VPB.Tests
                 VpbMcpWorker.Start = work => { _scans++; };
                 JSONNode r = Delete("{\"mode\":\"cleanup\",\"files\":[\"AddonPackages/A.Old.1.var\"]}");
                 Assert.True(r["pending"].AsBool);
-                Assert.Empty((JSONArray)r["moved"]);
+                McpResultCheck.NoItems(r["moved"]);
                 Assert.Equal(1, _scans);
                 Assert.True(box.OnDisk("AddonPackages/A.Old.1.var"));
             }

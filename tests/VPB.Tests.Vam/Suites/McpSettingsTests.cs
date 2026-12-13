@@ -180,7 +180,7 @@ namespace VPB.Tests
         public void A_value_already_set_is_reported_unchanged()
         {
             JSONNode r = Ok(VpbMcpSettings.ChangeTool, "{\"mode\":\"set\",\"values\":{\"replaceByFit\":true}}");
-            Assert.Empty((JSONArray)r["changed"]);
+            McpResultCheck.NoItems(r["changed"]);
             Assert.Equal("replaceByFit", ((JSONArray)r["unchanged"])[0].Value);
         }
 
