@@ -71,12 +71,19 @@ namespace VPB
             return entry;
         }
 
-        private static JSONClass Change(JSONNode previous, JSONNode now)
+        internal const string ItemRatingChanged = "item_rating", CreatorRatingChanged = "creator_rating",
+            HiddenChanged = "hidden", UseRecorded = "use";
+
+        /// <summary>Refreshes the open gallery panels after a write of this kind; returns the gallery block.</summary>
+        internal static Func<string, FileEntry, JSONClass> RefreshPanels =
+            (kind, entry) => VpbMcpTagStore.RefreshGallery(null, p => p.McpAfterSignal(kind, entry));
+
+        private static JSONClass Change(JSONNode previous, JSONNode now, string kind, FileEntry entry)
         {
             var c = new JSONClass();
             c["previous"] = previous;
             c["now"] = now;
-            c["gallery"] = VpbMcpTagStore.RefreshGallery(null);
+            c["gallery"] = RefreshPanels(kind, entry);
             return c;
         }
 
@@ -93,7 +100,7 @@ namespace VPB
             RatingsManager rm = RatingsManager.Instance;
             int previous = rm.GetRating(entry);
             rm.SetRating(entry, a.Int("rating"));
-            JSONClass c = Change(Int(previous), Int(rm.GetRating(entry)));
+            JSONClass c = Change(Int(previous), Int(rm.GetRating(entry)), ItemRatingChanged, entry);
             c["item"] = itemRef;
             return VamMcpTools.Ok(c);
         }
@@ -104,7 +111,7 @@ namespace VPB
             CreatorRatingsManager cm = CreatorRatingsManager.Instance;
             int previous = cm.GetRating(creator);
             cm.SetRating(creator, a.Int("rating"));
-            JSONClass c = Change(Int(previous), Int(cm.GetRating(creator)));
+            JSONClass c = Change(Int(previous), Int(cm.GetRating(creator)), CreatorRatingChanged, null);
             c["creator"] = creator;
             return VamMcpTools.Ok(c);
         }
@@ -124,7 +131,7 @@ namespace VPB
                 if (!VpbHideIndex.SetItemHidden(uid, path, hide) && previous != hide)
                     return Bad("VPB could not " + (hide ? "write" : "remove") + " the hide marker for '" + itemRef + "'");
                 VpbHideIndex.Invalidate();
-                JSONClass c = Change(Bool(previous), Bool(VpbHideIndex.IsItemHidden(uid, path)));
+                JSONClass c = Change(Bool(previous), Bool(VpbHideIndex.IsItemHidden(uid, path)), HiddenChanged, null);
                 c["item"] = itemRef;
                 return VamMcpTools.Ok(c);
             }
@@ -139,7 +146,7 @@ namespace VPB
             if (!VpbHideIndex.SetPackageHidden(pkg, varRelPath, hide) && before != hide)
                 return Bad("VPB could not " + (hide ? "write" : "remove") + " the hide marker for package '" + pkg + "'");
             VpbHideIndex.Invalidate();
-            JSONClass r = Change(Bool(before), Bool(VpbHideIndex.IsPackageHidden(pkg)));
+            JSONClass r = Change(Bool(before), Bool(VpbHideIndex.IsPackageHidden(pkg)), HiddenChanged, null);
             r["package"] = pkg;
             return VamMcpTools.Ok(r);
         }
@@ -153,7 +160,7 @@ namespace VPB
             int previous = UseCount(key);
             VpbLocalDatabase.TryRecordItemUse(key, UsageKind(path));
             int now = UseCount(key);
-            JSONClass c = Change(Int(previous), Int(now));
+            JSONClass c = Change(Int(previous), Int(now), UseRecorded, null);
             c["item"] = itemRef;
             if (now == previous)
                 c["note"] = "VPB did not count this use: it drops a repeat of the same item within a few seconds "

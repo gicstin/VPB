@@ -9,6 +9,7 @@ namespace VPB
         internal const string SchemaInteger = "{\"type\":\"integer\"}";
         internal const string SchemaBoolean = "{\"type\":\"boolean\"}";
         internal const string SchemaAny = "{}";
+        internal const string IntOrBool = "{\"type\":[\"integer\",\"boolean\"]}";
 
         internal static string Obj(params string[] nameAndSchema)
         {
@@ -130,8 +131,9 @@ namespace VPB
                 case OrganiseTool:
                     return Obj(
                         "item", SchemaString,
-                        "previous", SchemaAny,
-                        "now", SchemaAny,
+                        // A rating or use count, or a hidden flag: typed so vam-mcp returns 3 / false, not "3" / "false".
+                        "previous", IntOrBool,
+                        "now", IntOrBool,
                         "creator", SchemaString,
                         "package", SchemaString,
                         "note", SchemaString,

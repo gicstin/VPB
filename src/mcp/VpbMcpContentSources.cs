@@ -13,8 +13,16 @@ namespace VPB
     /// </summary>
     internal static class VpbMcpContentSources
     {
-        /// <summary>Rows scanned per call at most; past it the result says truncated.</summary>
-        internal const int MaxRows = 5000;
+        /// <summary>
+        /// Rows scanned per call at most; past it the result says truncated. The cap comes before
+        /// filtering and sorting, so it must hold a whole category: a bigger tab under a 5,000 cap
+        /// left half of it out of every rating, tag and "newest" search. A row costs well under a
+        /// millisecond since the Hub overlay moved to returned rows only.
+        /// </summary>
+        internal const int MaxRows = 50000;
+
+        /// <summary>RejectReason prefix: VPB's index fell back to a query without this search's filters.</summary>
+        internal const string FiltersDropped = "filters_dropped:";
 
         internal static Func<ContentQuery, ContentSourceResult> Rows = LiveRows;
 
@@ -137,16 +145,31 @@ namespace VPB
                 0, -1, GallerySearchQuery.Parse(q.Query ?? ""), null, null, null, null, null,
                 false, false, null,
                 q.NewestOnly ? VpbLocalDatabase.PkgVersionFilterNewestOnly : VpbLocalDatabase.PkgVersionFilterOff);
-            if (!ok)
-            {
-                res.RejectReason = string.IsNullOrEmpty(stats.RejectReason) ? "query_false" : stats.RejectReason;
-                return false;
-            }
-            Dictionary<string, HashSet<string>> tags = VpbMcpTagStore.LoadCategory(q.Category);
+            string rejected = RejectionOf(ok, stats.RejectReason);
+            if (rejected != null) { res.RejectReason = rejected; return false; }
+            AddIndexRows(res, q.Category, raw, VpbMcpTagStore.LoadCategory(q.Category));
+            return true;
+        }
+
+        /// <summary>Why VPB's index answer cannot be used as this search's rows; null when it can.</summary>
+        internal static string RejectionOf(bool ok, string rejectReason)
+        {
+            if (!ok) return string.IsNullOrEmpty(rejectReason) ? "query_false" : rejectReason;
+            // VPB retries a bind/placeholder mismatch as a category-only query and returns true: those
+            // rows ignore the search's query, creator and newest-only filters, so they are not matches.
+            if (rejectReason != null && rejectReason.StartsWith("bind_retry_category_only", StringComparison.Ordinal))
+                return FiltersDropped + rejectReason;
+            return null;
+        }
+
+        /// <summary>The index rows as content rows with their user tags, up to <see cref="MaxRows"/>.</summary>
+        internal static void AddIndexRows(ContentSourceResult res, string category, List<VpbLocalDatabase.Row> raw,
+            Dictionary<string, HashSet<string>> tags)
+        {
             foreach (VpbLocalDatabase.Row r in raw)
             {
                 if (res.Rows.Count >= MaxRows) { res.Truncated = true; break; }
-                var row = NewRow(q.Category, r.PackageUid, r.InternalPath);
+                var row = NewRow(category, r.PackageUid, r.InternalPath);
                 row.Loaded = r.PackageIsLoaded;
                 row.DateTicks = r.FirstScannedTicksOrInvalid;
                 HashSet<string> t;
@@ -154,7 +177,12 @@ namespace VPB
                     row.Tags = new List<string>(t);
                 res.Rows.Add(row);
             }
-            return true;
+        }
+
+        /// <summary>Whether VPB's gallery hides this package item: its own marker, or its package's.</summary>
+        internal static bool IsHidden(string pkg, string path)
+        {
+            return VpbHideIndex.IsItemHidden(pkg, path) || VpbHideIndex.IsPackageHidden(pkg);
         }
 
         private static void TaggedRows(ContentSourceResult res)
@@ -231,7 +259,7 @@ namespace VPB
                 int sep = r.Ref.IndexOf(":/", StringComparison.Ordinal);
                 if (sep <= 0) continue; // a loose item: no package, no hide marker or Hub entry
                 string pkg = r.Ref.Substring(0, sep);
-                try { r.Hidden = VpbHideIndex.IsItemHidden(pkg, r.Ref.Substring(sep + 2)); } catch { r.Hidden = false; }
+                try { r.Hidden = IsHidden(pkg, r.Ref.Substring(sep + 2)); } catch { r.Hidden = false; }
                 VpbLocalDatabase.ItemUsage u;
                 if (usage.TryGetValue(keys[i], out u))
                 {

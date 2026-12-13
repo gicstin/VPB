@@ -118,6 +118,12 @@ namespace VPB
 
         internal static JSONClass RefreshGallery(ICollection<string> gone)
         {
+            return RefreshGallery(gone, null);
+        }
+
+        /// <summary>As above; <paramref name="after"/> also runs on each open panel (a write's own repaint).</summary>
+        internal static JSONClass RefreshGallery(ICollection<string> gone, Action<GalleryPanel> after)
+        {
             var r = new JSONClass();
             int refreshed = 0, failed = 0, skippedInactive = 0;
             string why = null;
@@ -138,6 +144,7 @@ namespace VPB
                         {
                             if (tagRefresh) p.McpAfterTagsRemoved();
                             p.McpAfterTagCategoryChange();
+                            if (after != null) after(p);
                             refreshed++;
                         }
                         catch (Exception) { failed++; }

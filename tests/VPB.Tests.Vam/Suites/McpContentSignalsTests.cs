@@ -151,6 +151,83 @@ namespace VPB.Tests
             }
         }
 
+        // Records which gallery refresh each write asks for; the open panels are Unity UI the harness lacks.
+        private sealed class Refreshes : IDisposable
+        {
+            private readonly Func<string, FileEntry, JSONClass> _refresh = VpbMcpContentSignals.RefreshPanels;
+            public readonly List<string> Kinds = new List<string>();
+            public readonly List<FileEntry> Entries = new List<FileEntry>();
+
+            public Refreshes()
+            {
+                VpbMcpContentSignals.RefreshPanels = (kind, entry) =>
+                {
+                    Kinds.Add(kind);
+                    Entries.Add(entry);
+                    var r = new JSONClass();
+                    r["refreshedPanels"].AsInt = 0;
+                    r["failedPanels"].AsInt = 0;
+                    return r;
+                };
+            }
+
+            public void Dispose() { VpbMcpContentSignals.RefreshPanels = _refresh; }
+        }
+
+        // VPB's own rating and hide actions repaint the grid (AfterItemRatingsMutated, the hide filter
+        // plus recyclingGrid.Refresh); a tag-pane refresh left the old star and the hidden card showing.
+        [Fact]
+        public void Each_write_asks_for_the_gallery_refresh_vpb_itself_uses()
+        {
+            using (new TempInstall("mcpsignals"))
+            using (new Known(new[] { Ref }, new[] { Uid }))
+            using (var seen = new Refreshes())
+            {
+                Ok("{\"mode\":\"set_rating\",\"item\":\"" + Ref + "\",\"rating\":3}");
+                Assert.Equal(VpbMcpContentSignals.ItemRatingChanged, seen.Kinds[0]);
+                Assert.NotNull(seen.Entries[0]);
+                Ok("{\"mode\":\"set_rating\",\"item\":\"" + Ref + "\",\"rating\":0}");
+                Ok("{\"mode\":\"set_creator_rating\",\"creator\":\"Creator\",\"rating\":2}");
+                Assert.Equal(VpbMcpContentSignals.CreatorRatingChanged, seen.Kinds[2]);
+                Ok("{\"mode\":\"set_creator_rating\",\"creator\":\"Creator\",\"rating\":0}");
+                Ok("{\"mode\":\"hide\",\"item\":\"" + Ref + "\"}");
+                Assert.Equal(VpbMcpContentSignals.HiddenChanged, seen.Kinds[4]);
+                Ok("{\"mode\":\"unhide\",\"item\":\"" + Ref + "\"}");
+                Ok("{\"mode\":\"hide\",\"package\":\"" + Uid + "\"}");
+                Assert.Equal(VpbMcpContentSignals.HiddenChanged, seen.Kinds[6]);
+                Ok("{\"mode\":\"unhide\",\"package\":\"" + Uid + "\"}");
+            }
+        }
+
+        // VPB's gallery hides every item of a hidden package; search's 'hidden' flag must agree.
+        [Fact]
+        public void Search_rows_count_an_item_of_a_hidden_package_as_hidden()
+        {
+            using (new TempInstall("mcpsignals"))
+            using (new Known(new string[0], new[] { Uid }))
+            {
+                Assert.False(VpbMcpContentSources.IsHidden(Uid, Path1));
+                Ok("{\"mode\":\"hide\",\"package\":\"" + Uid + "\"}");
+                Assert.True(VpbMcpContentSources.IsHidden(Uid, Path1));
+                Ok("{\"mode\":\"unhide\",\"package\":\"" + Uid + "\"}");
+                Assert.False(VpbMcpContentSources.IsHidden(Uid, Path1));
+            }
+        }
+
+        // vam-mcp turns SimpleJSON's quoted "3" / "false" back into numbers and booleans only where the
+        // output schema types them.
+        [Fact]
+        public void Previous_and_now_are_typed_as_integer_or_boolean()
+        {
+            JSONNode s = JSON.Parse(VpbMcpTagTools.OutputSchemaOf("organise_content"));
+            foreach (string key in new[] { "previous", "now" })
+            {
+                string types = s["properties"][key]["type"].ToString();
+                Assert.Contains("integer", types);
+                Assert.Contains("boolean", types);
+            }
+        }
+
         [Fact]
         public void Hide_of_unknown_package_is_refused()
         {

@@ -119,6 +119,10 @@ namespace VPB
                 if (IsTransient(reason))
                     return VamMcpTools.Error("VPB's gallery index is not ready (" + reason + "); retry in a few seconds. "
                         + "This is not an empty result.");
+                if (reason.StartsWith(VpbMcpContentSources.FiltersDropped, StringComparison.Ordinal))
+                    return VamMcpTools.Error("VPB's gallery index could not apply this search's filters (query, creator, "
+                        + "newest-only) and fell back to the whole tab, so its rows would not be matches; none are "
+                        + "returned. Try the search without 'query'. (" + reason + ")");
                 return VamMcpTools.Error("VPB could not list the category (" + reason + ")");
             }
 

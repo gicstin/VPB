@@ -226,6 +226,50 @@ namespace VPB.Tests
             }
         }
 
+        // The cap is taken before filtering and sorting: a cap below the category's size makes a
+        // rating, tag or "newest" search cover an arbitrary part of it. The user's Scenes tab is ~9,700.
+        [Fact]
+        public void A_whole_large_category_is_kept_before_filtering()
+        {
+            var raw = new List<VpbLocalDatabase.Row>();
+            for (int i = 0; i < 12000; i++)
+            {
+                var r = new VpbLocalDatabase.Row();
+                r.PackageUid = "C.P" + i + ".1";
+                r.InternalPath = "Saves/scene/s.json";
+                raw.Add(r);
+            }
+            var res = new ContentSourceResult();
+            VpbMcpContentSources.AddIndexRows(res, "Scenes", raw, new Dictionary<string, HashSet<string>>());
+            Assert.Equal(12000, res.Rows.Count);
+            Assert.False(res.Truncated);
+        }
+
+        [Fact]
+        public void Search_index_fallback_that_dropped_the_filters_is_a_rejection()
+        {
+            // VPB's SQL retries a bind/placeholder mismatch as a category-only query and still returns
+            // true: the rows then ignore query, creator and newest-only. Seen live on query:"dress".
+            Assert.StartsWith("filters_dropped", VpbMcpContentSources.RejectionOf(true,
+                "bind_retry_category_only:sqlite_bind_mismatch placeholders=1 binds=6"));
+            Assert.Null(VpbMcpContentSources.RejectionOf(true, null));
+            Assert.Null(VpbMcpContentSources.RejectionOf(true, ""));
+            Assert.Equal("rebuild_running", VpbMcpContentSources.RejectionOf(false, "rebuild_running"));
+            Assert.Equal("query_false", VpbMcpContentSources.RejectionOf(false, null));
+        }
+
+        [Fact]
+        public void Search_with_dropped_filters_says_so_instead_of_listing_rows()
+        {
+            using (new FakeRows(null, "filters_dropped:bind_retry_category_only:sqlite_bind_mismatch"))
+            {
+                VamMcpTools.Result r = Call("find_content", "{\"mode\":\"search\",\"category\":\"Scenes\",\"query\":\"dress\"}");
+                Assert.Equal("error", r.Status);
+                Assert.Contains("could not apply this search's filters", r.Message);
+                Assert.DoesNotContain("retry in a few seconds", r.Message);
+            }
+        }
+
         [Fact]
         public void Search_index_not_ready_is_an_error_not_an_empty_list()
         {

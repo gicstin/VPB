@@ -9,6 +9,32 @@ namespace VPB
             AfterTagCategoryChange();
         }
 
+        /// <summary>
+        /// The repaint VPB's own action does after the same write: the rating strip and a rating sort or
+        /// filter (AfterItemRatingsMutated, NotifyCreatorRatingChanged), or the hide filter and the grid
+        /// (as TboxHideSelectedPackages does).
+        /// </summary>
+        internal void McpAfterSignal(string kind, FileEntry entry)
+        {
+            if (kind == VpbMcpContentSignals.ItemRatingChanged)
+            {
+                AfterItemRatingsMutated(entry);
+                if (recyclingGrid != null) recyclingGrid.Refresh();
+            }
+            else if (kind == VpbMcpContentSignals.CreatorRatingChanged)
+            {
+                NotifyCreatorRatingChanged();
+                if (recyclingGrid != null) recyclingGrid.Refresh();
+            }
+            else if (kind == VpbMcpContentSignals.HiddenChanged)
+            {
+                // Unhiding needs the entries back, which only a rebuild of the list gives.
+                RefreshFilesThenUpdateTabs(true);
+                RemoveCurrentGalleryEntriesMatchingHideFilter();
+                if (recyclingGrid != null) recyclingGrid.Refresh();
+            }
+        }
+
         internal void McpAfterTagsRemoved()
         {
             InvalidateTags();
