@@ -275,6 +275,12 @@ namespace VPB
                     skipped.Add(Skip(null, file, "not a .var file in DeletedPackages (check_packages deleted lists them)"));
                     continue;
                 }
+                if (LinkBetween(deletedRoot, full))
+                {
+                    skipped.Add(Skip(null, file, "it sits behind a link (junction or symlink) inside DeletedPackages, "
+                        + "which check_packages deleted does not list; nothing was moved"));
+                    continue;
+                }
                 if (!File.Exists(full)) { skipped.Add(Skip(null, file, "file not found")); continue; }
                 string pkg = PackageOfFile(Path.GetFileName(full));
                 if (!ExactId.IsMatch(pkg))
@@ -310,6 +316,26 @@ namespace VPB
             if (moved.Count > 0)
                 c["note"] = "Restored to AllPackages (VPB's library, loaded on demand); load_packages load puts a package in AddonPackages. check_packages status can read missing for a few calls while VPB's scan runs.";
             return VamMcpTools.Ok(c);
+        }
+
+        /// <summary>
+        /// The file or a folder between it and <paramref name="root"/> (a full path ending in a separator)
+        /// is a reparse point. CollectVars does not follow those, so restore must not either.
+        /// </summary>
+        private static bool LinkBetween(string root, string full)
+        {
+            string p = full;
+            while (p != null && p.Length > root.Length && p.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    if ((File.Exists(p) || Directory.Exists(p)) && (File.GetAttributes(p) & FileAttributes.ReparsePoint) != 0)
+                        return true;
+                }
+                catch { return true; }
+                p = Path.GetDirectoryName(p);
+            }
+            return false;
         }
 
         /// <summary>lock / unlock in VPB's locked list (a locked package is never deleted); saved once.</summary>

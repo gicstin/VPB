@@ -422,7 +422,7 @@ namespace VPB.Tests
             }
         }
 
-        private static bool TryCreateJunction(string link, string target)
+        internal static bool TryCreateJunction(string link, string target)
         {
             try
             {

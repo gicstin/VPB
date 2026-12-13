@@ -318,6 +318,28 @@ namespace VPB.Tests
             }
         }
 
+        // Review A M7: check_packages deleted skips a link inside DeletedPackages; restore must not
+        // follow one either (it would move a file from wherever the link points).
+        [Fact]
+        public void Restore_refuses_a_file_reached_through_a_link()
+        {
+            using (var box = new Sandbox())
+            {
+                string target = box.Install.EnsureDir("Custom");
+                File.WriteAllText(Path.Combine(target, "A.X.1.var"), "var");
+                box.Install.EnsureDir("DeletedPackages");
+                Assert.True(FileManagerTests.TryCreateJunction(box.Install.PathTo("DeletedPackages", "Link"), target),
+                    "could not create a junction for the test");
+
+                Assert.Equal(0, Check("{\"mode\":\"deleted\"}")["files"].Count);
+                JSONNode r = Delete("{\"mode\":\"restore\",\"files\":[\"DeletedPackages/Link/A.X.1.var\"]}");
+                Assert.True(r["moved"].Count == 0 && r["skipped"].Count == 1, r.ToString());
+                Assert.Contains("link", r["skipped"][0]["reason"].Value);
+                Assert.True(box.OnDisk("Custom/A.X.1.var"));
+                Assert.False(box.OnDisk("AllPackages/A.X.1.var"));
+            }
+        }
+
         [Fact]
         public void Restore_skips_a_package_already_present()
         {
