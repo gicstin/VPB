@@ -47,6 +47,18 @@ namespace VPB.Tests
             // Both rating stores fix their ratings.json path when first made: a fresh one per sandbox.
             SetStatic(typeof(RatingsManager), "_instance", null);
             SetStatic(typeof(CreatorRatingsManager), "_instance", null);
+            ForgetPackageListStores();
+        }
+
+        /// <summary>
+        /// VPB's lock list, auto-load list and auto-install list each read their file once, from the
+        /// folder current when first used: forget them so the next use re-reads this sandbox's files.
+        /// </summary>
+        public static void ForgetPackageListStores()
+        {
+            SetStatic(typeof(LockedPackagesManager), "_instance", null);
+            SetStatic(typeof(AutoLoadPackagesManager), "_instance", null);
+            SetStatic(typeof(FileEntry), "s_AutoInstallLookup", null);
         }
 
         private static void SetStatic(Type type, string fieldName, object value)

@@ -36,73 +36,90 @@ namespace VPB
             return uids;
         }
 
-        private static void ClassifyUidsForTboxDelete(
-            HashSet<string> uids,
+        /// <summary>
+        /// What VPB's delete makes of one package: <see cref="Blocked"/> (a reason) means it is never moved;
+        /// the other fields are warnings the toolbox shows before its confirm dialog.
+        /// </summary>
+        internal sealed class DeleteVerdict
+        {
+            public string Package;
+            /// <summary>null = deletable; else locked, lock check failed, file not found or already in DeletedPackages.</summary>
+            public string Blocked;
+            public bool LoadedScene;
+            public bool UsedByScene;
+            public int Dependents;
+            public bool AutoInstall;
+            /// <summary>The file a delete moves (null when blocked before it was resolved).</summary>
+            public string Path;
+        }
+
+        internal static bool IsLockBlock(string blocked)
+        {
+            return blocked == "locked" || blocked == "lock check failed";
+        }
+
+        /// <summary>VPB's delete rules for each package, in the order given (the toolbox and the MCP tools share them).</summary>
+        internal static List<DeleteVerdict> ClassifyForDelete(
+            IEnumerable<string> uids,
             string currentScenePkg,
             HashSet<string> runningSceneDeps,
-            List<string> blocked,
-            List<string> warned,
-            List<string> toDelete,
-            bool warnDependents = true)
+            bool warnDependents)
         {
-            if (uids == null || uids.Count == 0) return;
-            try { DependencyGraph.EnsureForUids(uids); } catch { }
+            var result = new List<DeleteVerdict>();
+            if (uids == null) return result;
+            var set = new HashSet<string>(uids);
+            if (set.Count == 0) return result;
+            try { DependencyGraph.EnsureForUids(set); } catch { }
 
             foreach (var uid in uids)
             {
                 if (string.IsNullOrEmpty(uid)) continue;
+                var v = new DeleteVerdict { Package = uid };
+                result.Add(v);
 
                 // Critical: locked packages should never be moved
                 try
                 {
                     if (LockedPackagesManager.Instance != null && LockedPackagesManager.Instance.IsLocked(uid))
                     {
-                        blocked.Add($"{uid}.var (locked)");
+                        v.Blocked = "locked";
                         continue;
                     }
                 }
                 catch (Exception ex)
                 {
                     // Conservative: if lock state can't be checked, treat as blocked.
-                    blocked.Add($"{uid}.var (lock check failed)");
+                    v.Blocked = "lock check failed";
                     LogSuppressed("DeletePackages.LockedPackagesManager.IsLocked", ex);
                     continue;
                 }
 
-                bool isLoadedScenePkg = !string.IsNullOrEmpty(currentScenePkg)
+                v.LoadedScene = !string.IsNullOrEmpty(currentScenePkg)
                     && string.Equals(uid, currentScenePkg, StringComparison.OrdinalIgnoreCase);
-                if (isLoadedScenePkg)
-                    warned.Add(uid + ".var (currently loaded scene)");
 
-                if (!isLoadedScenePkg && runningSceneDeps != null && runningSceneDeps.Contains(uid))
-                {
-                    warned.Add($"{uid}.var (referenced by running scene)");
-                }
+                v.UsedByScene = !v.LoadedScene && runningSceneDeps != null && runningSceneDeps.Contains(uid);
 
                 if (warnDependents)
                 {
-                    int depCount = 0;
-                    try { depCount = GetDependentCount(uid); } catch { depCount = 0; }
-                    if (depCount > 0)
-                    {
-                        warned.Add($"{uid}.var ({depCount} dependents)");
-                    }
+                    try { v.Dependents = GetDependentCount(uid); } catch { v.Dependents = 0; }
                 }
 
                 // Critical: must be resolvable to a file on disk
                 string srcPath = ResolveVarPathForUid(uid);
                 if (string.IsNullOrEmpty(srcPath) || !File.Exists(srcPath))
                 {
-                    blocked.Add($"{uid}.var (file not found)");
+                    v.Blocked = "file not found";
                     continue;
                 }
+                v.Path = srcPath;
 
                 try
                 {
                     string norm = srcPath.Replace('\\', '/');
-                    if (norm.IndexOf("/" + DeletedPackagesFolderName + "/", StringComparison.OrdinalIgnoreCase) >= 0)
+                    if (norm.IndexOf("/" + DeletedPackagesFolderName + "/", StringComparison.OrdinalIgnoreCase) >= 0
+                        || norm.StartsWith(DeletedPackagesFolderName + "/", StringComparison.OrdinalIgnoreCase))
                     {
-                        blocked.Add($"{uid}.var (already in {DeletedPackagesFolderName})");
+                        v.Blocked = "already in " + DeletedPackagesFolderName;
                         continue;
                     }
                 }
@@ -115,14 +132,44 @@ namespace VPB
                 try
                 {
                     // Only warn; user may still proceed
-                    if (FileEntry.AutoInstallLookup != null && FileEntry.AutoInstallLookup.Contains(uid))
-                        warned.Add($"{uid}.var (auto-install enabled)");
+                    v.AutoInstall = FileEntry.AutoInstallLookup != null && FileEntry.AutoInstallLookup.Contains(uid);
                 }
                 catch (Exception ex)
                 {
                     LogSuppressed("DeletePackages.AutoInstallLookup", ex);
                 }
+            }
+            return result;
+        }
 
+        /// <summary>Classify selected UIDs for toolbox delete; <paramref name="toDelete"/> matches what the confirm dialog will move.</summary>
+        internal static void ClassifyUidsForTboxDelete(
+            HashSet<string> uids,
+            string currentScenePkg,
+            HashSet<string> runningSceneDeps,
+            List<string> blocked,
+            List<string> warned,
+            List<string> toDelete,
+            bool warnDependents = true)
+        {
+            if (uids == null || uids.Count == 0) return;
+            foreach (DeleteVerdict v in ClassifyForDelete(uids, currentScenePkg, runningSceneDeps, warnDependents))
+            {
+                string uid = v.Package;
+                if (IsLockBlock(v.Blocked))
+                {
+                    blocked.Add($"{uid}.var ({v.Blocked})");
+                    continue;
+                }
+                if (v.LoadedScene) warned.Add(uid + ".var (currently loaded scene)");
+                if (v.UsedByScene) warned.Add($"{uid}.var (referenced by running scene)");
+                if (v.Dependents > 0) warned.Add($"{uid}.var ({v.Dependents} dependents)");
+                if (v.Blocked != null)
+                {
+                    blocked.Add($"{uid}.var ({v.Blocked})");
+                    continue;
+                }
+                if (v.AutoInstall) warned.Add($"{uid}.var (auto-install enabled)");
                 toDelete.Add(uid);
             }
         }
@@ -841,38 +888,15 @@ namespace VPB
                 string uid = uids[i];
                 if (string.IsNullOrEmpty(uid)) continue;
 
-                try
+                if (!MovePackageToDeleted(uid, deletedDir, out string srcPath, out string dstPath)) { failed++; continue; }
+                moved++;
+                movedUids.Add(uid);
+                if (undoOut != null)
                 {
-                    string srcPath = ResolveVarPathForUid(uid);
-                    if (string.IsNullOrEmpty(srcPath) || !File.Exists(srcPath)) { failed++; continue; }
-
-                    string fileName = Path.GetFileName(srcPath);
-                    if (string.IsNullOrEmpty(fileName)) fileName = uid + ".var";
-
-                    string dstPath = Path.Combine(deletedDir, fileName);
-                    if (File.Exists(dstPath))
-                    {
-                        string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
-                        string baseName = Path.GetFileNameWithoutExtension(fileName);
-                        dstPath = Path.Combine(deletedDir, baseName + "__" + stamp + ".var");
-                    }
-
-                    File.Move(srcPath, dstPath);
-                    try { VpbLocalDatabase.NoteMissingVarPath(srcPath); } catch { }
-                    moved++;
-                    movedUids.Add(uid);
-                    if (undoOut != null)
-                    {
-                        FileMoveUndoPair pair;
-                        pair.FromDeletedPath = dstPath;
-                        pair.ToOriginalPath = srcPath;
-                        undoOut.Add(pair);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    failed++;
-                    LogUtil.LogError("[VPB] Delete(move) failed for " + uid + ": " + ex.Message);
+                    FileMoveUndoPair pair;
+                    pair.FromDeletedPath = dstPath;
+                    pair.ToOriginalPath = srcPath;
+                    undoOut.Add(pair);
                 }
             }
 
@@ -885,6 +909,51 @@ namespace VPB
                 catch (Exception ex) { LogSuppressed("DeletePackages.FileManagerBridge.Refresh", ex); }
             }
             catch (Exception ex) { LogSuppressed("DeletePackages.RefreshWrapper", ex); }
+        }
+
+        /// <summary>The folder VPB's delete moves packages into: &lt;VaM&gt;/DeletedPackages.</summary>
+        internal static string DeletedPackagesDir()
+        {
+            return Path.Combine(Directory.GetCurrentDirectory(), DeletedPackagesFolderName);
+        }
+
+        /// <summary>
+        /// Moves one package's file into <paramref name="deletedDir"/> (a clash gets a __yyyyMMdd_HHmmss
+        /// suffix) and drops VPB's cached path row; false when there is no file or the move fails.
+        /// </summary>
+        internal static bool MovePackageToDeleted(string uid, string deletedDir, out string from, out string to)
+        {
+            from = null;
+            to = null;
+            try
+            {
+                string srcPath = ResolveVarPathForUid(uid);
+                if (string.IsNullOrEmpty(srcPath) || !File.Exists(srcPath)) return false;
+
+                string fileName = Path.GetFileName(srcPath);
+                if (string.IsNullOrEmpty(fileName)) fileName = uid + ".var";
+
+                if (!Directory.Exists(deletedDir)) Directory.CreateDirectory(deletedDir);
+                string dstPath = Path.Combine(deletedDir, fileName);
+                if (File.Exists(dstPath))
+                {
+                    string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+                    string baseName = Path.GetFileNameWithoutExtension(fileName);
+                    dstPath = Path.Combine(deletedDir, baseName + "__" + stamp + ".var");
+                }
+
+                File.Move(srcPath, dstPath);
+                // Drop the cached path-inventory row so the gone file is not re-registered next launch.
+                try { VpbLocalDatabase.NoteMissingVarPath(srcPath); } catch { }
+                from = srcPath;
+                to = dstPath;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LogUtil.LogError("[VPB] Delete(move) failed for " + uid + ": " + ex.Message);
+                return false;
+            }
         }
 
         private static int GetDependentCount(string uid)
@@ -913,7 +982,7 @@ namespace VPB
             return 0;
         }
 
-        private static string ResolveVarPathForUid(string uid)
+        internal static string ResolveVarPathForUid(string uid)
         {
             try
             {
@@ -949,7 +1018,7 @@ namespace VPB
             return null;
         }
 
-        private static HashSet<string> TryGetRunningSceneDependenciesFast()
+        internal static HashSet<string> TryGetRunningSceneDependenciesFast()
         {
             try
             {

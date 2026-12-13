@@ -71,56 +71,10 @@ namespace VPB
                             continue;
                         }
 
-                        if (scanWlEnabled && !uidWl)
-                        {
-                            try
-                            {
-                                if (ScanWhitelistManager.Instance.AddUidOverride(uid))
-                                {
-                                    scanWlOk++;
-                                    scanWlDirty = true;
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                LogUtil.LogError("[VPB] TboxAutoInstallSelectedPackages SetScanWhitelist " + uid + ": " + ex.Message);
-                            }
-                        }
-
-                        string path = ResolveVarPathForUid(uid);
-                        if (string.IsNullOrEmpty(path)) continue;
-
-                        try
-                        {
-                            var fe = FileManager.GetFileEntry(path, true);
-                            if (fe is VarFileEntry vfe && !fiAi)
-                            {
-                                vfe.SetAutoInstall(true);
-                                installOk++;
-                            }
-                            else if (fe is SystemFileEntry sfe && sfe.isVar && !fiAi)
-                            {
-                                sfe.SetAutoInstall(true);
-                                installOk++;
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            LogUtil.LogError("[VPB] TboxAutoInstallSelectedPackages SetAutoInstall " + uid + ": " + ex.Message);
-                        }
-
-                        try
-                        {
-                            if (!uidAl && AutoLoadPackagesManager.Instance != null)
-                            {
-                                AutoLoadPackagesManager.Instance.SetAutoLoad(uid, true, save: false);
-                                loadOk++;
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            LogUtil.LogError("[VPB] TboxAutoInstallSelectedPackages SetAutoLoad " + uid + ": " + ex.Message);
-                        }
+                        AutoInstallStep step = SetPackageAutoInstall(uid, true);
+                        if (step.ScanWhitelist) { scanWlOk++; scanWlDirty = true; }
+                        if (step.Install) installOk++;
+                        if (step.Load) loadOk++;
                     }
                 }
                 finally
@@ -416,6 +370,74 @@ namespace VPB
             }
         }
 
+        /// <summary>Which of VPB's lists one auto-install change wrote.</summary>
+        internal struct AutoInstallStep
+        {
+            public bool ScanWhitelist;
+            public bool Install;
+            public bool Load;
+            public bool Any { get { return ScanWhitelist || Install || Load; } }
+        }
+
+        /// <summary>
+        /// Turns auto-install on or off for one package the way the toolbox does: the scan whitelist override
+        /// (when the whitelist is on), VPB's AutoInstall list and its auto-load list. The caller saves the
+        /// scan whitelist and the auto-load list once (both are written with save off). Takes effect at the
+        /// next VaM start (VamHookPlugin.TryAutoInstall).
+        /// </summary>
+        internal static AutoInstallStep SetPackageAutoInstall(string uid, bool on)
+        {
+            var step = new AutoInstallStep();
+            string caller = on ? "TboxAutoInstallSelectedPackages" : "TboxDisableAutoInstallSelectedPackages";
+            try
+            {
+                if (ScanWhitelistManager.Instance.IsEnabled)
+                    step.ScanWhitelist = on
+                        ? ScanWhitelistManager.Instance.AddUidOverride(uid)
+                        : ScanWhitelistManager.Instance.RemoveUidOverride(uid);
+            }
+            catch (Exception ex)
+            {
+                LogUtil.LogError("[VPB] " + caller + " ScanWhitelist " + uid + ": " + ex.Message);
+            }
+
+            string path = ResolveVarPathForUid(uid);
+            if (string.IsNullOrEmpty(path)) return step;
+
+            try
+            {
+                var fe = FileManager.GetFileEntry(path, true);
+                if (fe is VarFileEntry vfe && vfe.IsAutoInstall() != on)
+                {
+                    vfe.SetAutoInstall(on);
+                    step.Install = true;
+                }
+                else if (fe is SystemFileEntry sfe && sfe.isVar && sfe.IsAutoInstall() != on)
+                {
+                    sfe.SetAutoInstall(on);
+                    step.Install = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogUtil.LogError("[VPB] " + caller + " SetAutoInstall " + uid + ": " + ex.Message);
+            }
+
+            try
+            {
+                if (AutoLoadPackagesManager.Instance != null && AutoLoadPackagesManager.Instance.IsAutoLoad(uid) != on)
+                {
+                    AutoLoadPackagesManager.Instance.SetAutoLoad(uid, on, save: false);
+                    step.Load = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogUtil.LogError("[VPB] " + caller + " SetAutoLoad " + uid + ": " + ex.Message);
+            }
+            return step;
+        }
+
         private void TboxDisableAutoInstallSelectedPackages()
         {
             DisablePackageAutoLoad(selectedFiles);
@@ -470,62 +492,10 @@ namespace VPB
                             continue;
                         }
 
-                        if (scanWlEnabled && uidWl)
-                        {
-                            try
-                            {
-                                if (ScanWhitelistManager.Instance.RemoveUidOverride(uid))
-                                {
-                                    scanWlOk++;
-                                    scanWlDirty = true;
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                LogUtil.LogError("[VPB] TboxDisableAutoInstallSelectedPackages ClearScanWhitelist " + uid + ": " + ex.Message);
-                            }
-                        }
-
-                        string path = ResolveVarPathForUid(uid);
-                        if (string.IsNullOrEmpty(path)) continue;
-
-                        try
-                        {
-                            var fe = FileManager.GetFileEntry(path, true);
-                            if (fe is VarFileEntry vfe)
-                            {
-                                if (vfe.IsAutoInstall())
-                                {
-                                    vfe.SetAutoInstall(false);
-                                    installOk++;
-                                }
-                            }
-                            else if (fe is SystemFileEntry sfe && sfe.isVar)
-                            {
-                                if (sfe.IsAutoInstall())
-                                {
-                                    sfe.SetAutoInstall(false);
-                                    installOk++;
-                                }
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            LogUtil.LogError("[VPB] TboxDisableAutoInstallSelectedPackages SetAutoInstall " + uid + ": " + ex.Message);
-                        }
-
-                        try
-                        {
-                            if (AutoLoadPackagesManager.Instance != null && AutoLoadPackagesManager.Instance.IsAutoLoad(uid))
-                            {
-                                AutoLoadPackagesManager.Instance.SetAutoLoad(uid, false, save: false);
-                                loadOk++;
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            LogUtil.LogError("[VPB] TboxDisableAutoInstallSelectedPackages SetAutoLoad " + uid + ": " + ex.Message);
-                        }
+                        AutoInstallStep step = SetPackageAutoInstall(uid, false);
+                        if (step.ScanWhitelist) { scanWlOk++; scanWlDirty = true; }
+                        if (step.Install) installOk++;
+                        if (step.Load) loadOk++;
                     }
                 }
                 finally
