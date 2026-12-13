@@ -57,7 +57,7 @@ namespace VPB
             get
             {
                 return Obj("category", SchemaString, "query", SchemaString, "creator", SchemaString,
-                    "tags", StringList, "excludeTags", StringList, "hidden", SchemaString, "loaded", SchemaString,
+                    "tags", StringList, "match", SchemaString, "excludeTags", StringList, "hidden", SchemaString, "loaded", SchemaString,
                     "newestOnly", SchemaBoolean, "used", SchemaString, "by", SchemaString);
             }
         }

@@ -3029,6 +3029,12 @@ namespace VPB
 
         internal bool UserTagFilterRequiresAllTags()
         {
+            return UserTagFilterRequiresAllTagsGlobal();
+        }
+
+        /// <summary>The global setting behind <see cref="UserTagFilterRequiresAllTags"/> (no panel needed).</summary>
+        internal static bool UserTagFilterRequiresAllTagsGlobal()
+        {
             try
             {
                 if (VPBConfig.Instance != null)

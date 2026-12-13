@@ -186,7 +186,8 @@ namespace VPB
                 case "search":
                     return "save_filter: find_content search arguments the filter holds: category, query, creator, "
                         + "tags, excludeTags, hidden, loaded, newestOnly, used ('any' or 'never') and by (not "
-                        + "'lastUsed'); a list_saved_filters 'search' as listed.";
+                        + "'lastUsed'); a list_saved_filters 'search' as listed. VPB combines a filter's tags by one "
+                        + "global setting, so 'match' is taken only when it equals that setting.";
                 case "match":
                     return "search: 'all' (default) for items carrying ALL the tags, or 'any' for ANY of them.";
                 case "offset":

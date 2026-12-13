@@ -66,6 +66,12 @@ namespace VPB
         // gallery_singleton_null: VPB has not built its gallery yet (it does at startup).
         private static readonly string[] TransientReasons = { "rebuild_running", "index_stale_or_empty_sig", "sqlite_unavailable", "gallery_singleton_null" };
 
+        /// <summary>
+        /// Whether VPB's grid needs ALL of a filter's user tags (its global Isolate setting) or ANY
+        /// (Compound, the default). VPB has no per-filter AND/OR; replaced by the headless tests.
+        /// </summary>
+        internal static Func<bool> UserTagsRequireAll = () => GalleryPanel.UserTagFilterRequiresAllTagsGlobal();
+
         internal static ContentQuery FromArgs(VamMcpTools.Args a)
         {
             var q = new ContentQuery();
@@ -262,7 +268,13 @@ namespace VPB
                 else unmapped.Add("search text '" + f.SearchText + "' (search runs text in one gallery tab only)");
             }
             if (!string.IsNullOrEmpty(f.Creator)) s["creator"] = f.Creator;
-            if (f.UserTags != null && f.UserTags.Count > 0) s["tags"] = Strings(f.UserTags);
+            if (f.UserTags != null && f.UserTags.Count > 0)
+            {
+                JSONArray tags = Strings(f.UserTags);
+                s["tags"] = tags;
+                // VPB has no per-filter AND/OR: its grid combines the tags by one global setting.
+                if (tags.Count >= 2) s["match"] = TagMatch();
+            }
             if (f.ExcludedUserTags != null && f.ExcludedUserTags.Count > 0) s["excludeTags"] = Strings(f.ExcludedUserTags);
             if (f.Tags != null && f.Tags.Count > 0)
                 unmapped.Add("VaM content tags (" + string.Join(", ", f.Tags.ToArray()) + "): search filters user tags only");
@@ -314,6 +326,12 @@ namespace VPB
             o["search"] = s;
             o["unmapped"] = unmapped;
             return o;
+        }
+
+        /// <summary>How VPB's grid combines a filter's user tags right now: "all" (Isolate) or "any" (Compound).</summary>
+        internal static string TagMatch()
+        {
+            return UserTagsRequireAll() ? "all" : "any";
         }
 
         private static string SortName(SortType t)

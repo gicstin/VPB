@@ -467,6 +467,48 @@ namespace VPB.Tests
             return f;
         }
 
+        private static Swap<Func<bool>> RequireAll(bool all)
+        {
+            return new Swap<Func<bool>>(VpbMcpContentSearch.UserTagsRequireAll, () => all,
+                f => VpbMcpContentSearch.UserTagsRequireAll = f);
+        }
+
+        // Review B I-1: VPB has no per-filter AND/OR. Its grid combines a filter's user tags by one global
+        // setting (Compound = any, its default; Isolate = all), while search defaults to all.
+        [Theory]
+        [InlineData(false, "any", "a,b,d")]
+        [InlineData(true, "all", "b")]
+        public void Saved_filter_with_two_tags_lists_vpbs_global_tag_match(bool isolate, string match, string expected)
+        {
+            using (RequireAll(isolate))
+            {
+                JSONClass args = VpbMcpContentSearch.FilterToSearchArgs(Filter("reds and blues", null, "red", "blue"));
+                Assert.Equal(match, args["search"]["match"].Value);
+                using (new FakeRows(Six()))
+                {
+                    ContentQuery q = VpbMcpContentSearch.FromArgs(new VamMcpTools.Args((JSONClass)args["search"]));
+                    q.By = "name";
+                    Assert.Equal(expected, string.Join(",", Letters(VpbMcpContentSearch.Search(q).Content).ToArray()));
+                }
+                JSONClass one = VpbMcpContentSearch.FilterToSearchArgs(Filter("reds", null, "red"));
+                Assert.False(one["search"].AsObject.HasKey("match"), "one tag needs no match");
+            }
+        }
+
+        [Fact]
+        public void The_tag_match_seam_reads_vpbs_own_setting()
+        {
+            string was = VPBConfig.Instance.GalleryUserTagFilterCombineMode;
+            try
+            {
+                VPBConfig.Instance.GalleryUserTagFilterCombineMode = "Isolate";
+                Assert.True(VpbMcpContentSearch.UserTagsRequireAll());
+                VPBConfig.Instance.GalleryUserTagFilterCombineMode = "Compound";
+                Assert.False(VpbMcpContentSearch.UserTagsRequireAll());
+            }
+            finally { VPBConfig.Instance.GalleryUserTagFilterCombineMode = was; }
+        }
+
         [Fact]
         public void Saved_filter_search_args_are_typed_so_newest_only_stays_a_boolean()
         {

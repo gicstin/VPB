@@ -16,10 +16,12 @@ namespace VPB.Tests
     {
         private readonly TempInstall _install = new TempInstall("filters");
         private readonly QuickFilterSettings _store;
+        private readonly Func<bool> _requireAll = VpbMcpContentSearch.UserTagsRequireAll;
         private int _refreshes;
 
         public McpSavedFilterTests(VamFixture vam)
         {
+            VpbMcpContentSearch.UserTagsRequireAll = () => false;
             _store = new QuickFilterSettings();
             _store.Filters.Clear();
             VpbMcpSavedFilters.Store = () => _store;
@@ -29,6 +31,7 @@ namespace VPB.Tests
 
         public void Dispose()
         {
+            VpbMcpContentSearch.UserTagsRequireAll = _requireAll;
             VpbMcpSavedFilters.ResetSeams();
             _install.Dispose();
         }
@@ -109,7 +112,7 @@ namespace VPB.Tests
         }
 
         [Theory]
-        [InlineData("{\"category\":\"Hair\",\"match\":\"any\"}", "match")]
+        [InlineData("{\"category\":\"Hair\",\"match\":\"some\"}", "match")]
         [InlineData("{\"category\":\"Hair\",\"minRating\":3}", "minRating")]
         [InlineData("{\"category\":\"Hair\",\"by\":\"lastUsed\"}", "lastUsed")]
         [InlineData("{\"category\":\"Hair\",\"used\":\"used\"}", "used")]
@@ -124,6 +127,44 @@ namespace VPB.Tests
             Assert.Equal("error", r.Status);
             Assert.Contains(named, r.Message);
             Assert.Empty(_store.Filters);
+        }
+
+        // Review B I-1: a VPB filter holds no AND/OR; its grid combines a filter's tags by one global setting.
+        [Theory]
+        [InlineData(false, "any", true)]
+        [InlineData(false, "all", false)]
+        [InlineData(true, "all", true)]
+        [InlineData(true, "any", false)]
+        public void Save_filter_takes_match_only_as_vpbs_global_tag_setting(bool isolate, string match, bool accepted)
+        {
+            VpbMcpContentSearch.UserTagsRequireAll = () => isolate;
+            VamMcpTools.Result r = Call(VpbMcpTagTools.OrganiseTool, "{\"mode\":\"save_filter\",\"filter\":\"F\",\"search\":"
+                + "{\"category\":\"Hair\",\"tags\":[\"a\",\"b\"],\"match\":\"" + match + "\"}}");
+            Assert.Equal(accepted ? "ok" : "error", r.Status);
+            if (accepted)
+                Assert.Equal(match, VpbMcpContentSearch.FilterToSearchArgs(Named("F"))["search"]["match"].Value);
+            else
+            {
+                Assert.Contains("global", r.Message);
+                Assert.Empty(_store.Filters);
+            }
+        }
+
+        [Fact]
+        public void Match_with_one_tag_is_moot_and_saves()
+        {
+            Save("F", "{\"category\":\"Hair\",\"tags\":[\"a\"],\"match\":\"all\"}");
+            Assert.NotNull(Named("F"));
+        }
+
+        [Fact]
+        public void A_two_tag_filter_lists_back_and_saves_again_unchanged()
+        {
+            Save("F", "{\"category\":\"Hair\",\"tags\":[\"a\",\"b\"]}");
+            JSONNode listed = VpbMcpContentSearch.FilterToSearchArgs(Named("F"))["search"];
+            Assert.Equal("any", listed["match"].Value);
+            Save("G", listed.ToString());
+            Assert.Equal(listed.ToString(), VpbMcpContentSearch.FilterToSearchArgs(Named("G"))["search"].ToString());
         }
 
         [Fact]
