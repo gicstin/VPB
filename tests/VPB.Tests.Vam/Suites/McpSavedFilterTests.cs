@@ -266,14 +266,30 @@ namespace VPB.Tests
         }
 
         [Fact]
-        public void Merge_filters_flattens_a_merged_source_and_caps_at_vpbs_six()
+        public void Merge_filters_flattens_a_merged_source_up_to_vpbs_six()
+        {
+            for (int i = 1; i <= 6; i++) Save("F" + i, "{\"category\":\"Hair\"}");
+            Merge("\"filters\":[\"F1\",\"F2\",\"F3\"],\"filter\":\"Three\"");
+            Merge("\"filters\":[\"Three\",\"F4\",\"F5\",\"F6\"],\"filter\":\"All\"");
+            Assert.Equal(6, Stored("All").MergeMembers.Count);
+            foreach (QuickFilterEntry leaf in Stored("All").MergeMembers) Assert.False(leaf.IsMerged);
+        }
+
+        // Review B I-5: VPB's panel refuses the selection past its member limit ("Merge limit is 6
+        // filters"); the merge must not save a filter named after members it left out.
+        [Fact]
+        public void Merge_filters_refuses_more_than_vpbs_six_members_and_saves_nothing()
         {
             for (int i = 1; i <= 7; i++) Save("F" + i, "{\"category\":\"Hair\"}");
             Merge("\"filters\":[\"F1\",\"F2\",\"F3\"],\"filter\":\"Three\"");
-            JSONNode r = Merge("\"filters\":[\"Three\",\"F4\",\"F5\",\"F6\",\"F7\"],\"filter\":\"All\"");
-            Assert.Equal(6, Stored("All").MergeMembers.Count);
-            Assert.True(r["capped"].AsBool);
-            foreach (QuickFilterEntry leaf in Stored("All").MergeMembers) Assert.False(leaf.IsMerged);
+            int before = _store.Filters.Count;
+            VamMcpTools.Result r = MergeCall("\"filters\":[\"Three\",\"F4\",\"F5\",\"F6\",\"F7\"]");
+            Assert.Equal("error", r.Status);
+            Assert.Contains("7", r.Message);
+            Assert.Contains("6", r.Message);
+            Assert.Contains("Three", r.Message);
+            Assert.Equal(before, _store.Filters.Count);
+            Assert.Null(Stored("Three + F4 + F5 + F6 + F7"));
         }
 
         [Fact]

@@ -193,7 +193,7 @@ namespace VPB
 
         /// <summary>
         /// The quick-filter panel's Merge without its UI: the sources' leaves (a merged source adds its own,
-        /// VPB keeps at most QuickFiltersMergeMaxMembers), VPB's "A + B" name, VPB's merged entry.
+        /// past QuickFiltersMergeMaxMembers VPB refuses, as here), VPB's "A + B" name, VPB's merged entry.
         /// </summary>
         internal static VamMcpTools.Result Merge(VamMcpTools.Args a)
         {
@@ -210,7 +210,17 @@ namespace VPB
             }
             int max = GalleryUiDesignTokens.QuickFiltersMergeMaxMembers;
             int all = 0;
-            foreach (QuickFilterEntry e in sources) all += e.IsMerged ? e.MergeMembers.Count : 1;
+            var counts = new List<string>();
+            foreach (QuickFilterEntry e in sources)
+            {
+                int n = QuickFiltersUI.MergeLeafCount(e);
+                all += n;
+                counts.Add("'" + e.Name + "' " + n);
+            }
+            // VPB's panel refuses a selection past its limit ("Merge limit is 6 filters"), never drops members.
+            if (all > max)
+                return VamMcpTools.Error("VPB's merge limit is " + max + " members; these give " + all + " ("
+                    + string.Join(", ", counts.ToArray()) + "; a merged filter counts its own members). Nothing was saved.");
             var leaves = new List<QuickFilterEntry>();
             foreach (QuickFilterEntry e in sources) QuickFilterEntry.CollectMergeLeaves(e, leaves, max);
             if (leaves.Count < 2) return VamMcpTools.Error("a merged filter needs 2 or more members; these give " + leaves.Count);
@@ -226,11 +236,9 @@ namespace VPB
             foreach (QuickFilterEntry m in merged.MergeMembers) parts.Add(Described(m));
             c["parts"] = parts;
             c["from"] = from;
-            c["capped"].AsBool = all > leaves.Count;
             c["note"] = "VPB's panel shows it as one button: a click shows what any member matches; its dice picks one item "
                 + "per member in order. Members are copies, so later edits to a source do not reach it; to change "
-                + "its members, delete_filter it and merge again."
-                + (all > leaves.Count ? " VPB keeps at most " + max + " members; the rest were left out." : "");
+                + "its members, delete_filter it and merge again.";
             return VamMcpTools.Ok(c);
         }
 

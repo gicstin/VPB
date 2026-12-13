@@ -180,7 +180,7 @@ namespace VPB
                         "changed", StringList,
                         "filter", SchemaString, "search", SavedSearchSchema, "unmapped", StringList,
                         "parts", Arr(Obj("filter", SchemaString, "search", SavedSearchSchema, "unmapped", StringList)),
-                        "from", StringList, "capped", SchemaBoolean);
+                        "from", StringList);
                 default:
                     return Join(
                         new[]

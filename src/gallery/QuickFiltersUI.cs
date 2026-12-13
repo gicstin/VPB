@@ -2443,6 +2443,13 @@ namespace VPB
             return false;
         }
 
+        /// <summary>The members a filter adds to a merge: a merged one its own, any other one.</summary>
+        internal static int MergeLeafCount(QuickFilterEntry entry)
+        {
+            if (entry == null) return 0;
+            return entry.IsMerged && entry.MergeMembers != null ? entry.MergeMembers.Count : 1;
+        }
+
         private void ToggleMergeSelection(QuickFilterEntry entry)
         {
             if (entry == null || !mergeMode) return;
@@ -2453,17 +2460,14 @@ namespace VPB
             else
             {
                 int max = GalleryUiDesignTokens.QuickFiltersMergeMaxMembers;
-                int addLeaves = 1;
-                if (entry.IsMerged && entry.MergeMembers != null)
-                    addLeaves = entry.MergeMembers.Count;
+                int addLeaves = MergeLeafCount(entry);
 
                 int curLeaves = 0;
                 for (int i = 0; i < mergeSelection.Count; i++)
                 {
                     QuickFilterEntry e = mergeSelection[i];
                     if (e == null) continue;
-                    if (e.IsMerged && e.MergeMembers != null) curLeaves += e.MergeMembers.Count;
-                    else curLeaves++;
+                    curLeaves += MergeLeafCount(e);
                 }
 
                 if (curLeaves + addLeaves > max)

@@ -181,7 +181,7 @@ namespace VPB
                     return "A saved filter's name, exactly as find_content list_saved_filters lists it (save_filter, "
                         + "merge_filters: the new name; merge_filters defaults to VPB's 'A + B').";
                 case "filters":
-                    return "merge_filters: 2 or more saved filter names. A merged one adds its members; VPB keeps at "
+                    return "merge_filters: 2 or more saved filter names. A merged one adds its members; VPB allows at "
                         + "most 6. Members are copies: later edits to a source do not reach the merge.";
                 case "search":
                     return "save_filter: find_content search arguments the filter holds: category, query, creator, "
