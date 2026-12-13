@@ -175,7 +175,8 @@ namespace VPB
                         + FindDefaultLimit + ").";
                 case "kind":
                     return "history: 'recent' (last used first) or 'most_used'. With 'category' (one of "
-                        + string.Join(", ", VpbMcpContentSearch.HistoryCategories) + ") it reads that tab's history.";
+                        + string.Join(", ", VpbMcpContentSearch.HistoryCategories) + ") it reads that tab's history. "
+                        + "Never-used items: search with used 'never'.";
                 case "query":
                     return "search: text in VPB's own gallery search syntax, as typed in its search box. Needs 'category'.";
                 case "excludeTags":

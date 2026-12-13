@@ -40,7 +40,76 @@ namespace VPB
         /// <summary>Each installed package group with its newest installed version, by name.</summary>
         internal static Func<List<KeyValuePair<string, int>>> InstalledGroups = LiveInstalledGroups;
 
-        internal static Func<bool> HubOn = () => HubBrowse.singleton != null && HubBrowse.singleton.HubEnabled;
+        /// <summary>Whether VPB has the package at all (status location is not missing).</summary>
+        internal static Func<string, bool> Installed = uid => FileManager.GetPackage(uid, false) != null;
+
+        /// <summary>
+        /// Every dependency reference in the package's graph that resolves to no installed package, read the
+        /// way <see cref="VarPackage.InstallRecursive()"/> walks it: each dependency's own list, through
+        /// every installed package it reaches. <paramref name="resolve"/> maps (dependency, referrer) to the
+        /// installed uid or null.
+        /// </summary>
+        internal static List<string> MissingInGraph(string root, Func<string, IEnumerable<string>> dependenciesOf,
+            Func<string, string, string> resolve)
+        {
+            var missing = new List<string>();
+            var reported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { root };
+            var queue = new Queue<string>();
+            queue.Enqueue(root);
+            while (queue.Count > 0)
+            {
+                string uid = queue.Dequeue();
+                IEnumerable<string> deps = dependenciesOf(uid);
+                if (deps == null) continue;
+                foreach (string dep in deps)
+                {
+                    if (string.IsNullOrEmpty(dep)) continue;
+                    string found = resolve(dep, uid);
+                    if (found == null) { if (reported.Add(dep)) missing.Add(dep); }
+                    else if (visited.Add(found)) queue.Enqueue(found);
+                }
+            }
+            return missing;
+        }
+
+        private static IEnumerable<string> LiveDependencyList(string uid)
+        {
+            VarPackage p = FileManager.GetPackage(uid, false);
+            return p == null ? null : p.RecursivePackageDependencies;
+        }
+
+        // As InstallRecursive resolves: inside the referrer's version context.
+        private static string LiveResolve(string dep, string referrer)
+        {
+            PackageReferenceVersionResolver.BeginReferrerContext(referrer);
+            try
+            {
+                VarPackage found = FileManager.GetPackageForDependency(dep, false);
+                return found == null ? null : found.Uid;
+            }
+            finally
+            {
+                PackageReferenceVersionResolver.EndReferrerContext();
+            }
+        }
+
+        // One on-demand snapshot per frame: status and scene_packages ask for up to 100 packages at once.
+        private static int _snapshotFrame = -1;
+        private static OnDemandSnapshot _snapshot;
+
+        private static OnDemandSnapshot Snapshot()
+        {
+            int frame = UnityEngine.Time.frameCount;
+            if (_snapshot == null || frame != _snapshotFrame)
+            {
+                _snapshot = VamOnDemandLoader.SnapshotState();
+                _snapshotFrame = frame;
+            }
+            return _snapshot;
+        }
+
+        internal static Func<bool> HubOn =() => HubBrowse.singleton != null && HubBrowse.singleton.HubEnabled;
 
         /// <summary>VPB's batched Hub findPackages; calls back once with what the Hub knows.</summary>
         internal static Action<List<string>, Action<Dictionary<string, JSONClass>>> HubFind = delegate(
@@ -59,7 +128,7 @@ namespace VPB
                 : path.StartsWith("AddonPackages/", StringComparison.OrdinalIgnoreCase) ? "addon" : "library";
             try { s.ScanExcluded = p != null && ScanWhitelistManager.Instance.IsPackageScanExcluded(uid, path); } catch { }
             s.RegisteredInVam = VamOnDemandLoader.IsUidAlreadyRegisteredInVam(uid);
-            OnDemandSnapshot snap = VamOnDemandLoader.SnapshotState();
+            OnDemandSnapshot snap = Snapshot();
             s.OnDemand = snap.RegisteredOnDemand.Contains(uid);
             long failed;
             if (snap.LastFailedTicks.TryGetValue(uid, out failed))
@@ -71,12 +140,7 @@ namespace VPB
             try { s.Hidden = VpbHideIndex.IsPackageHidden(uid); } catch { }
             HashSet<string> deps = LiveDependents(uid);
             s.Dependents = deps == null ? 0 : deps.Count;
-            if (p != null && p.RecursivePackageDependencies != null)
-            {
-                foreach (string dep in p.RecursivePackageDependencies)
-                    if (!string.IsNullOrEmpty(dep) && !FileManager.IsDependencySatisfiedByInstalled(dep, p))
-                        s.MissingDependencies.Add(dep);
-            }
+            if (p != null) s.MissingDependencies = MissingInGraph(uid, LiveDependencyList, LiveResolve);
             return s;
         }
 

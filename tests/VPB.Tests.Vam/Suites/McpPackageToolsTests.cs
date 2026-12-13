@@ -21,12 +21,14 @@ namespace VPB.Tests
             private readonly Func<List<KeyValuePair<string, int>>> _groups = VpbMcpPackageStatus.InstalledGroups;
             private readonly Func<bool> _hubOn = VpbMcpPackageStatus.HubOn;
             private readonly Action<List<string>, Action<Dictionary<string, JSONClass>>> _hubFind = VpbMcpPackageStatus.HubFind;
+            private readonly Func<string, bool> _installed = VpbMcpPackageStatus.Installed;
 
             public readonly List<List<string>> HubAsked = new List<List<string>>();
 
             public Fakes()
             {
                 VpbMcpPackageStatus.Status = Where;
+                VpbMcpPackageStatus.Installed = uid => Where(uid).Location != "missing";
                 VpbMcpPackageStatus.SceneClosure = s => s == "A.Scene.1:/Saves/scene/s.json"
                     ? new List<string> { "B.Dep.2", "A.Scene.1", "C.Gone.1" } : null;
                 VpbMcpPackageStatus.Dependents = p => p == "B.Dep.2"
@@ -49,7 +51,38 @@ namespace VPB.Tests
                 VpbMcpPackageStatus.InstalledGroups = _groups;
                 VpbMcpPackageStatus.HubOn = _hubOn;
                 VpbMcpPackageStatus.HubFind = _hubFind;
+                VpbMcpPackageStatus.Installed = _installed;
             }
+        }
+
+        [Fact]
+        public void Scene_missing_count_covers_the_whole_closure_not_one_page()
+        {
+            using (new Fakes())
+            {
+                JSONNode r = Ok("{\"mode\":\"scene_packages\",\"scene\":\"A.Scene.1:/Saves/scene/s.json\",\"limit\":1}");
+                Assert.Equal(1, r["packages"].Count);
+                Assert.Equal(1, r["missingCount"].AsInt);
+            }
+        }
+
+        // Live: load of Someone.Scene.1 reported Other.Outfit.latest missing,
+        // which Creator.Look.1 (installed, in its graph) needs, while status read only the root's
+        // own list. VarPackage.InstallRecursive follows each installed dependency's own list.
+        [Fact]
+        public void Missing_dependencies_follow_each_installed_dependency_as_vpb_load_does()
+        {
+            var deps = new Dictionary<string, string[]>
+            {
+                { "A.Root.1", new[] { "B.Mid.latest", "D.Gone.1" } },
+                { "B.Mid.2", new[] { "C.Gone.latest", "A.Root.1", "D.Gone.1" } },
+            };
+            var installed = new Dictionary<string, string> { { "B.Mid.latest", "B.Mid.2" }, { "A.Root.1", "A.Root.1" } };
+            List<string> missing = VpbMcpPackageStatus.MissingInGraph("A.Root.1",
+                u => deps.ContainsKey(u) ? deps[u] : new string[0],
+                (dep, referrer) => installed.ContainsKey(dep) ? installed[dep] : null);
+            missing.Sort(StringComparer.Ordinal);
+            Assert.Equal(new List<string> { "C.Gone.latest", "D.Gone.1" }, missing);
         }
 
         private static PackageStatus Where(string uid)

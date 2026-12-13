@@ -43,6 +43,13 @@ namespace VPB
         /// </summary>
         internal static Action<ContentRow> HubOverlay = LiveHubOverlay;
 
+        /// <summary>Whether the user has VPB's Hub data pack (the metrics behind each row's hub fields).</summary>
+        internal static Func<bool> DataPackOn = delegate
+        {
+            try { return VpbLocalDatabase.GetDataPackPackageMetrics() != null; }
+            catch { return false; }
+        };
+
         private static void LiveHubOverlay(ContentRow r)
         {
             int sep = r == null || r.Ref == null ? -1 : r.Ref.IndexOf(":/", StringComparison.Ordinal);

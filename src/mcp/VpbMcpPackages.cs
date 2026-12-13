@@ -126,6 +126,10 @@ namespace VPB
             }
         }
 
+        /// <summary>The toolkit runs one Job at a time for the whole plugin (VamMcpTools.StartJob).</summary>
+        internal const string OneJob = "One VPB job runs at a time (a Hub check, a load, a quality change): "
+            + "meanwhile check_packages, load_packages and tune_performance answer busy; call again once it ends.";
+
         internal static void Declare(Func<string, VamMcpTools.ToolBuilder> tool)
         {
             Check.Declare(tool(CheckTool)
@@ -134,10 +138,14 @@ namespace VPB
                     "Read where packages are and what VaM makes of them. status: up to 50 packages, each with its "
                     + "location (addon = AddonPackages, library = AllPackages loaded on demand, missing), scan "
                     + "whitelist exclusion, whether VaM has it registered now, a recent on-demand failure, locked, "
-                    + "hidden, dependents and missing dependencies. scene_packages: a scene's whole package closure "
-                    + "with each one's status, before a load. dependents: what needs a package. missing / outdated: "
-                    + "the library's missing dependencies, or installed packages with a newer Hub version, checked "
-                    + "against the Hub a page at a time (offset, limit). scan_whitelist: VPB's scan whitelist.")
+                    + "hidden, dependents and missing dependencies (anywhere in its graph, as VPB's load finds them). "
+                    + "A package outside the scan whitelist (scanExcluded) is skipped by VaM's startup scan and "
+                    + "registered on demand when a scene or plugin needs it, so registeredInVam false is normal "
+                    + "for it. scene_packages: a scene's whole package closure with each one's status, before a "
+                    + "load; missingCount covers the whole closure. dependents: what needs a package. missing / "
+                    + "outdated: the library's missing dependencies, or installed packages with a newer Hub version, "
+                    + "checked against the Hub a page at a time (offset, limit). scan_whitelist: VPB's scan "
+                    + "whitelist. " + OneJob)
                 .Read(), ArgType, ArgDescription, OutputSchemaOf(CheckTool));
             LoadPackages.Declare(tool(LoadTool)
                 .Title("Load or unload VaM packages and edit VPB's scan whitelist")
@@ -147,7 +155,7 @@ namespace VPB
                     + "package the open scene uses unless force. Both list every move ({package, from, to}), every "
                     + "skip with its reason, missing dependencies, and refresh VaM once. Whitelist modes save at once "
                     + "and say when VaM sees the change: an addition at the next refresh, a removal at the next "
-                    + "start. refresh: ask VPB to refresh VaM's packages.")
+                    + "start. refresh: ask VPB to refresh VaM's packages. " + OneJob)
                 .Mutate(), LoadArgType, LoadArgDescription, OutputSchemaOf(LoadTool));
         }
 
@@ -253,11 +261,11 @@ namespace VPB
             int missing = 0;
             for (int i = 0; i < all.Count; i++)
             {
-                // The probe runs once per package on this page; missingCount covers the page too.
+                // missingCount covers the whole closure (a cheap lookup each); the full status probe
+                // runs only for this page.
+                if (!VpbMcpPackageStatus.Installed(all[i])) missing++;
                 if (i < offset || i >= offset + limit) continue;
-                PackageStatus s = VpbMcpPackageStatus.Status(all[i]);
-                if (s.Location == "missing") missing++;
-                rows.Add(VpbMcpPackageStatus.StatusJson(s));
+                rows.Add(VpbMcpPackageStatus.StatusJson(VpbMcpPackageStatus.Status(all[i])));
             }
             var c = new JSONClass();
             c["scene"] = scene;

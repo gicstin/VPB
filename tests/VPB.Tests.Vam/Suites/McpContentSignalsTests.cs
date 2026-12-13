@@ -20,13 +20,21 @@ namespace VPB.Tests
         {
             private readonly Func<string, FileEntry> _entry;
             private readonly Func<string, string> _package;
+            private readonly Func<string, bool> _creator;
 
             public Known(string[] refs, string[] packages)
             {
                 _entry = VpbMcpContentSignals.ResolveEntry;
                 _package = VpbMcpContentSignals.ResolvePackagePath;
+                _creator = VpbMcpContentSignals.KnownCreator;
                 var r = new List<string>(refs);
                 var p = new List<string>(packages);
+                VpbMcpContentSignals.KnownCreator = delegate(string name)
+                {
+                    foreach (string s in r) if (s.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase)) return true;
+                    foreach (string s in p) if (s.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase)) return true;
+                    return false;
+                };
                 VpbMcpContentSignals.ResolveEntry = delegate(string itemRef)
                 {
                     if (!r.Contains(itemRef)) return null;
@@ -43,6 +51,7 @@ namespace VPB.Tests
             {
                 VpbMcpContentSignals.ResolveEntry = _entry;
                 VpbMcpContentSignals.ResolvePackagePath = _package;
+                VpbMcpContentSignals.KnownCreator = _creator;
             }
         }
 
@@ -108,11 +117,25 @@ namespace VPB.Tests
         public void Set_creator_rating_returns_previous_and_reads_back()
         {
             using (new TempInstall("mcpsignals"))
+            using (new Known(new string[0], new[] { Uid }))
             {
                 JSONNode r = Ok("{\"mode\":\"set_creator_rating\",\"creator\":\"Creator\",\"rating\":3}");
                 Assert.Equal(0, r["previous"].AsInt);
                 Assert.Equal(3, r["now"].AsInt);
                 Assert.Equal(3, CreatorRatingsManager.Instance.GetRating("Creator"));
+            }
+        }
+
+        [Fact]
+        public void Creator_rating_for_a_creator_with_no_package_is_refused()
+        {
+            using (new TempInstall("mcpsignals"))
+            using (new Known(new string[0], new[] { Uid }))
+            {
+                VamMcpTools.Result r = Call("{\"mode\":\"set_creator_rating\",\"creator\":\"Craetor\",\"rating\":4}");
+                Assert.Equal("error", r.Status);
+                Assert.Contains("no package", r.Message);
+                Assert.Equal(0, CreatorRatingsManager.Instance.GetRating("Craetor"));
             }
         }
 

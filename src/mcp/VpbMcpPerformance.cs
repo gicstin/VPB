@@ -148,7 +148,8 @@ namespace VPB
             + "persist:true a change lasts until the next scene load, when VPB goes back to its saved setting; "
             + "VPB's own config is written only with persist:true, but its global targets "
             + "write VaM's own preferences (render scale, MSAA, ...) whenever the mode applies. "
-            + "profile_next_load: turn VPB's scene-load phase profiler on or off for this session only.";
+            + "profile_next_load: turn VPB's scene-load phase profiler on or off for this session only. "
+            + VpbMcpPackages.OneJob;
 
         private static readonly VpbMcpModeTool Tune = new VpbMcpModeTool(TuneTool, new[]
         {

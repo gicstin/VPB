@@ -468,6 +468,75 @@ namespace VPB.Tests
         }
 
         [Fact]
+        public void Saved_filter_search_args_are_typed_so_newest_only_stays_a_boolean()
+        {
+            JSONNode schema = JSON.Parse(VpbMcpTagTools.OutputSchemaOf("find_content"));
+            JSONNode search = schema["properties"]["filters"]["items"]["properties"]["search"];
+            Assert.Equal("boolean", search["properties"]["newestOnly"]["type"].Value);
+            Assert.Equal("array", search["properties"]["tags"]["type"].Value);
+            Assert.Equal("string", search["properties"]["query"]["type"].Value);
+        }
+
+        [Fact]
+        public void Saved_filter_text_without_a_tab_is_named_unmapped_not_left_to_be_refused()
+        {
+            QuickFilterEntry f = Filter("reds anywhere", null, "red");
+            f.CategoryTitle = null;
+            f.SearchText = "dress";
+            JSONClass args = VpbMcpContentSearch.FilterToSearchArgs(f);
+            Assert.False(args["search"].AsObject.HasKey("query"));
+            Assert.Contains("dress", args["unmapped"][0].Value);
+            using (new FakeRows(Six()))
+                Assert.Equal("ok", VpbMcpContentSearch.Search(
+                    VpbMcpContentSearch.FromArgs(new VamMcpTools.Args((JSONClass)args["search"]))).Status);
+
+            QuickFilterEntry bare = Filter("everything", null);
+            bare.CategoryTitle = null;
+            JSONClass none = VpbMcpContentSearch.FilterToSearchArgs(bare);
+            Assert.Contains("gallery tab", none["unmapped"][0].Value);
+        }
+
+        [Fact]
+        public void Get_item_says_when_the_hub_data_pack_is_off()
+        {
+            const string reference = "Alice.A.1:/Saves/scene/a.json";
+            using (new TempInstall("mcpsearch"))
+            using (Tabs("Scenes"))
+            using (Item(r => r == reference ? Row(reference) : null))
+            using (new Swap<Func<bool>>(VpbMcpContentSources.DataPackOn, () => false, f => VpbMcpContentSources.DataPackOn = f))
+            {
+                JSONNode r = Find("{\"mode\":\"get_item\",\"item\":\"" + reference + "\"}");
+                Assert.Equal("off", r["dataPack"].Value);
+            }
+        }
+
+        [Fact]
+        public void Tags_only_search_sorts_by_name_and_says_versions_and_dates_do_not_apply()
+        {
+            using (new FakeRows(Six()))
+            {
+                JSONNode r = McpResultCheck.Ok(Call, VpbMcpTagTools.OutputSchemaOf, "find_content",
+                    "{\"mode\":\"search\",\"tags\":[\"red\"],\"hidden\":\"include\"}");
+                Assert.Equal(new List<string> { "a", "b", "f" }, Letters(r));
+                Assert.Contains("newestOnly", r["note"].Value);
+            }
+        }
+
+        [Fact]
+        public void Search_before_vpb_has_built_its_gallery_says_retry()
+        {
+            using (new FakeRows(null, "gallery_singleton_null"))
+                Assert.Contains("retry", Call("find_content", "{\"mode\":\"search\",\"category\":\"Scenes\"}").Message);
+        }
+
+        [Fact]
+        public void Search_in_a_tab_vpb_lacks_points_to_list_tags()
+        {
+            using (new FakeRows(null, "category_not_found"))
+                Assert.Contains("list_tags", Call("find_content", "{\"mode\":\"search\",\"category\":\"Scenes\"}").Message);
+        }
+
+        [Fact]
         public void Saved_filter_turns_into_runnable_search_args()
         {
             QuickFilterEntry f = Filter("Alice reds", "Alice", "red");

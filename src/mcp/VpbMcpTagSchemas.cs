@@ -50,6 +50,18 @@ namespace VPB
             }
         }
 
+        /// <summary>A saved filter as search arguments (<see cref="VpbMcpContentSearch.FilterToSearchArgs"/>),
+        /// typed so it can be passed straight back to search.</summary>
+        private static string SavedSearchSchema
+        {
+            get
+            {
+                return Obj("category", SchemaString, "query", SchemaString, "creator", SchemaString,
+                    "tags", StringList, "excludeTags", StringList, "hidden", SchemaString, "loaded", SchemaString,
+                    "newestOnly", SchemaBoolean, "used", SchemaString, "by", SchemaString);
+            }
+        }
+
         private static string HubSchema
         {
             get
@@ -120,8 +132,9 @@ namespace VPB
                         "name", SchemaString, "rating", SchemaInteger, "hidden", SchemaBoolean,
                         "useCount", SchemaInteger, "lastUsed", SchemaString, "date", SchemaString,
                         "loaded", SchemaBoolean, "installed", SchemaBoolean, "hub", HubSchema,
-                        "filters", Arr(Obj("name", SchemaString, "search", SchemaAny, "unmapped", StringList,
-                            "parts", Arr(Obj("name", SchemaString, "search", SchemaAny, "unmapped", StringList)))),
+                        "filters", Arr(Obj("name", SchemaString, "search", SavedSearchSchema, "unmapped", StringList,
+                            "parts", Arr(Obj("name", SchemaString, "search", SavedSearchSchema, "unmapped", StringList)))),
+                        "note", SchemaString,
                         "kind", SchemaString,
                         "tagCategories", Arr(Obj("id", SchemaInteger, "name", SchemaString, "color", SchemaString,
                             "tags", StringList)),

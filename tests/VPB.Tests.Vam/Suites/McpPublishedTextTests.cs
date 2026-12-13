@@ -40,6 +40,37 @@ namespace VPB.Tests
             return built;
         }
 
+        private static VamMcpTools.ToolBuilder Tool(string name)
+        {
+            foreach (VamMcpTools.ToolBuilder b in AllTools()) if (b.Name == name) return b;
+            throw new InvalidOperationException("no tool " + name);
+        }
+
+        // VPB registers a package outside the scan whitelist when a scene or plugin needs it
+        // (its CHANGELOG / en.md), so scanExcluded with registeredInVam false is the normal state.
+        [Fact]
+        public void Check_packages_says_scan_excluded_packages_still_load_on_demand()
+        {
+            Assert.Contains("on demand when a scene", Tool("check_packages").DescriptionText);
+        }
+
+        // The toolkit runs one Job at a time for the whole plugin; a call meanwhile answers busy.
+        [Theory]
+        [InlineData("check_packages")]
+        [InlineData("load_packages")]
+        [InlineData("tune_performance")]
+        public void Job_tools_say_a_running_job_makes_other_calls_busy(string tool)
+        {
+            Assert.Contains("busy", Tool(tool).DescriptionText);
+        }
+
+        [Fact]
+        public void History_kind_points_never_used_items_to_search()
+        {
+            foreach (VamMcpTools.ArgSpec arg in Tool("find_content").ArgList)
+                if (arg.Name == "kind") Assert.Contains("used 'never'", arg.Description);
+        }
+
         [Fact]
         public void Seven_tools_are_published()
         {

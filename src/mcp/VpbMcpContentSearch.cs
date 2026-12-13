@@ -63,7 +63,8 @@ namespace VPB
         internal static readonly string[] ByValues = { "date", "rating", "lastUsed", "useCount", "name", "hubRating", "hubDownloads" };
 
         // Reasons VPB gives while its index catches up; anything else will not fix itself.
-        private static readonly string[] TransientReasons = { "rebuild_running", "index_stale_or_empty_sig", "sqlite_unavailable" };
+        // gallery_singleton_null: VPB has not built its gallery yet (it does at startup).
+        private static readonly string[] TransientReasons = { "rebuild_running", "index_stale_or_empty_sig", "sqlite_unavailable", "gallery_singleton_null" };
 
         internal static ContentQuery FromArgs(VamMcpTools.Args a)
         {
@@ -123,12 +124,19 @@ namespace VPB
                     return VamMcpTools.Error("VPB's gallery index could not apply this search's filters (query, creator, "
                         + "newest-only) and fell back to the whole tab, so its rows would not be matches; none are "
                         + "returned. Try the search without 'query'. (" + reason + ")");
+                if (reason == "category_not_found")
+                    return VamMcpTools.Error("VPB has no gallery tab '" + q.Category + "'; find_content list_tags lists "
+                        + "the valid tabs. (" + reason + ")");
                 return VamMcpTools.Error("VPB could not list the category (" + reason + ")");
             }
 
+            // Tagged rows from every tab carry no index data: no dates, and every version is listed.
+            bool tagsOnly = string.IsNullOrEmpty(q.Category);
+            string by = tagsOnly && q.By == "date" ? "name" : q.By;
+
             var hits = new List<ContentRow>();
             foreach (ContentRow r in src.Rows) if (Passes(r, q)) hits.Add(r);
-            hits.Sort(Comparer(q.By));
+            hits.Sort(Comparer(by));
 
             bool packOn = src.DataPackOn;
             foreach (ContentRow r in src.Rows) if (r.DataPack != null) { packOn = true; break; }
@@ -143,6 +151,9 @@ namespace VPB
             c["has_more"].AsBool = q.Offset + q.Limit < hits.Count;
             c["truncated"].AsBool = src.Truncated;
             c["dataPack"] = packOn ? "on" : "off";
+            if (tagsOnly)
+                c["note"] = "A search by tags across every tab lists each tagged version (newestOnly does not apply) "
+                    + "and has no dates, so it sorts by name unless 'by' names another order.";
             return VamMcpTools.Ok(c);
         }
 
@@ -240,8 +251,16 @@ namespace VPB
         {
             var s = new JSONClass();
             var unmapped = new JSONArray();
-            if (!string.IsNullOrEmpty(f.CategoryTitle)) s["category"] = f.CategoryTitle;
-            if (!string.IsNullOrEmpty(f.SearchText)) s["query"] = f.SearchText;
+            // search refuses text without a tab, and a search with neither a tab nor user tags.
+            bool tab = !string.IsNullOrEmpty(f.CategoryTitle);
+            if (tab) s["category"] = f.CategoryTitle;
+            else if (f.UserTags == null || f.UserTags.Count == 0)
+                unmapped.Add("no gallery tab and no user tags: search needs one of them ('category' or 'tags')");
+            if (!string.IsNullOrEmpty(f.SearchText))
+            {
+                if (tab) s["query"] = f.SearchText;
+                else unmapped.Add("search text '" + f.SearchText + "' (search runs text in one gallery tab only)");
+            }
             if (!string.IsNullOrEmpty(f.Creator)) s["creator"] = f.Creator;
             if (f.UserTags != null && f.UserTags.Count > 0) s["tags"] = Strings(f.UserTags);
             if (f.ExcludedUserTags != null && f.ExcludedUserTags.Count > 0) s["excludeTags"] = Strings(f.ExcludedUserTags);

@@ -163,6 +163,8 @@ namespace VPB
                 if (kv.Key == "tags" || (kv.Key == "category" && kv.Value.Value.Length == 0)) continue;
                 c[kv.Key] = kv.Value;
             }
+            // Spec D5: a data pack the user has not enabled is reported, not left out.
+            c["dataPack"] = signals.HasKey("hub") || VpbMcpContentSources.DataPackOn() ? "on" : "off";
             return VamMcpTools.Ok(c);
         }
 

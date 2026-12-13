@@ -23,6 +23,15 @@ namespace VPB
             return p == null ? null : p.Path;
         };
 
+        /// <summary>Whether VPB has a package by this creator (the package name's first part).</summary>
+        internal static Func<string, bool> KnownCreator = delegate(string name)
+        {
+            foreach (VarPackageGroup g in FileManager.GetPackageGroups())
+                if (g != null && g.Name != null && g.Name.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            return false;
+        };
+
         /// <summary>
         /// Splits 'Creator.Package.N:/path' at the first ':/'. The package must be a concrete version
         /// (digits, never .latest) and the path non-empty. Anything else is refused before any write.
@@ -110,6 +119,10 @@ namespace VPB
             string creator = a.Str("creator");
             CreatorRatingsManager cm = CreatorRatingsManager.Instance;
             int previous = cm.GetRating(creator);
+            // An existing rating can always be changed or cleared; a new one needs a creator VPB has.
+            if (previous == 0 && !KnownCreator(creator))
+                return Bad("VPB has no package by creator '" + creator + "' (the package name's first part), so "
+                    + "a rating would match nothing; check the spelling.");
             cm.SetRating(creator, a.Int("rating"));
             JSONClass c = Change(Int(previous), Int(cm.GetRating(creator)), CreatorRatingChanged, null);
             c["creator"] = creator;
