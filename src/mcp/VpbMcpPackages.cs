@@ -42,6 +42,8 @@ namespace VPB
             J("missing", None, Page, a => new HubPageJob(a, false)),
             J("outdated", None, Page, a => new HubPageJob(a, true)),
             M("scan_whitelist", None, None, a => ScanWhitelist()),
+            M("delete_check", new[] { "packages" }, None, VpbMcpPackageDelete.CheckDelete),
+            M("deleted", None, Page, VpbMcpPackageDelete.ListDeleted),
         }, CheckArgs, ValueProblem);
 
         internal const string LoadTool = "load_packages";
@@ -131,16 +133,16 @@ namespace VPB
             + "meanwhile check_packages, load_packages and tune_performance answer busy; call again once it ends.";
 
         internal const string CheckDescription =
-            "Read where packages are and what VaM makes of them. status: up to 50 packages, each with "
+            "Read where packages are and what VaM makes of them. status: up to 50 packages, each: "
             + "location (addon = AddonPackages; library = AllPackages, loaded on demand; unscanned = in "
             + "AddonPackages, not yet scanned by VPB, until load_packages refresh; missing), scan whitelist "
-            + "exclusion, whether VaM registered it, a recent on-demand failure, locked, hidden, dependents, "
-            + "and missing dependencies in its graph, as VPB's load finds them. A scanExcluded "
-            + "package skips VaM's startup scan and is registered on demand when a scene or plugin needs it, "
-            + "so registeredInVam false is normal. scene_packages: a scene's package closure with each "
-            + "one's status (missingCount covers it all). dependents: what needs a package. missing / "
-            + "outdated: the library's missing dependencies, or packages with a newer Hub version, a Hub "
-            + "page at a time. scan_whitelist: VPB's whitelist. " + OneJob;
+            + "exclusion, VaM registration, recent on-demand failure, locked, hidden, auto-install, "
+            + "dependents and missing dependencies in its graph. A scanExcluded package is registered on "
+            + "demand when a scene needs it (registeredInVam false is normal). scene_packages: a scene's "
+            + "package closure, each with status (missingCount counts all). dependents: what needs a "
+            + "package. missing / outdated: missing dependencies or newer Hub versions, a page at a "
+            + "time. scan_whitelist: VPB's whitelist. delete_check: what delete_packages would do to "
+            + "each package, and why. deleted: DeletedPackages' files, for restore. " + OneJob;
 
         internal static void Declare(Func<string, VamMcpTools.ToolBuilder> tool)
         {
@@ -178,7 +180,7 @@ namespace VPB
         {
             switch (arg)
             {
-                case "packages": return "status: 1 to " + MaxStatus + " package ids ('Creator.Package.<version>').";
+                case "packages": return "status / delete_check: 1 to " + MaxStatus + " package ids ('Creator.Package.<version>').";
                 case "scene": return "scene_packages: a scene's address, 'Creator.Package.<version>:/Saves/scene/<file>.json'.";
                 case "package": return "dependents: a package id ('Creator.Package.<version>').";
                 case "offset": return "Where the page starts (default 0); a result with more carries 'nextOffset'.";
@@ -219,12 +221,12 @@ namespace VPB
             }
         }
 
-        private static int Offset(VamMcpTools.Args a) { return a.Has("offset") ? a.Int("offset") : 0; }
+        internal static int Offset(VamMcpTools.Args a) { return a.Has("offset") ? a.Int("offset") : 0; }
 
-        private static int Limit(VamMcpTools.Args a) { return a.Has("limit") ? a.Int("limit") : DefaultLimit; }
+        internal static int Limit(VamMcpTools.Args a) { return a.Has("limit") ? a.Int("limit") : DefaultLimit; }
 
         /// <summary>total, offset, limit and (when more remain) nextOffset.</summary>
-        private static void Paging(JSONClass c, int total, int offset, int limit)
+        internal static void Paging(JSONClass c, int total, int offset, int limit)
         {
             c["total"].AsInt = total;
             c["offset"].AsInt = offset;
@@ -442,10 +444,13 @@ namespace VPB
             }
             if (tool != CheckTool) return null;
             string status = VpbMcpTagTools.Obj("package", S, "location", S, "scanExcluded", B, "registeredInVam", B,
-                "onDemand", B, "recentFailure", B, "locked", B, "hidden", B, "dependents", I,
+                "onDemand", B, "recentFailure", B, "locked", B, "hidden", B, "autoInstall", B, "dependents", I,
                 "missingDependencies", VpbMcpTagTools.StringList);
             return VpbMcpTagTools.Obj(
                 "packages", VpbMcpTagTools.Arr(status),
+                "verdicts", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("package", S, "verdict", S, "reason", S,
+                    "warnings", VpbMcpTagTools.StringList, "dependents", I)),
+                "files", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("file", S, "package", S, "sizeBytes", I, "modified", S)),
                 "scene", S, "missingCount", I,
                 "package", S, "known", B, "dependents", VpbMcpTagTools.StringList,
                 "hub", S, "pending", B, "note", S, "scanned", I,

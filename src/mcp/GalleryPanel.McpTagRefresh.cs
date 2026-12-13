@@ -4,6 +4,12 @@ namespace VPB
 {
     public partial class GalleryPanel
     {
+        /// <summary>The list purge VPB's own delete does after moving packages away (PerformDeleteMove).</summary>
+        internal void McpAfterPackagesMoved(List<string> moved)
+        {
+            PurgeGalleryEntriesForMovedPackages(new HashSet<string>(moved, System.StringComparer.OrdinalIgnoreCase));
+        }
+
         internal void McpAfterTagCategoryChange()
         {
             AfterTagCategoryChange();

@@ -54,6 +54,15 @@ namespace VPB.Tests
             Assert.Contains("on demand when a scene", Tool("check_packages").DescriptionText);
         }
 
+        // The read tool previews a delete, so a user can allow it freely and keep delete_packages on ask.
+        [Fact]
+        public void Check_packages_names_its_delete_preview()
+        {
+            string d = Tool("check_packages").DescriptionText;
+            Assert.Contains("delete_check", d);
+            Assert.Contains("deleted", d);
+        }
+
         // The toolkit runs one Job at a time for the whole plugin; a call meanwhile answers busy.
         [Theory]
         [InlineData("check_packages")]

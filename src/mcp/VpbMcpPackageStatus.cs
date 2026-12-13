@@ -19,6 +19,8 @@ namespace VPB
         public bool RecentFailure;
         public bool Locked;
         public bool Hidden;
+        /// <summary>On VPB's AutoInstall list: moved into AddonPackages at the next VaM start.</summary>
+        public bool AutoInstall;
         public int Dependents;
         public List<string> MissingDependencies = new List<string>();
     }
@@ -158,6 +160,7 @@ namespace VPB
             }
             try { s.Locked = LockedPackagesManager.Instance != null && LockedPackagesManager.Instance.IsLocked(uid); } catch { }
             try { s.Hidden = VpbHideIndex.IsPackageHidden(uid); } catch { }
+            try { s.AutoInstall = FileEntry.AutoInstallLookup.Contains(uid); } catch { }
             HashSet<string> deps = LiveDependents(uid);
             s.Dependents = deps == null ? 0 : deps.Count;
             if (p != null) s.MissingDependencies = MissingInGraph(uid, LiveDependencyList, LiveResolve);
@@ -217,6 +220,7 @@ namespace VPB
             o["recentFailure"].AsBool = s.RecentFailure;
             o["locked"].AsBool = s.Locked;
             o["hidden"].AsBool = s.Hidden;
+            o["autoInstall"].AsBool = s.AutoInstall;
             o["dependents"].AsInt = s.Dependents;
             var missing = new JSONArray();
             if (s.MissingDependencies != null) foreach (string m in s.MissingDependencies) missing.Add(m);
