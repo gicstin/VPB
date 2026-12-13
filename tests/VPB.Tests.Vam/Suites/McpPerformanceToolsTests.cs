@@ -288,6 +288,16 @@ namespace VPB.Tests
             }
         }
 
+        // Live: with a ~460 ms stall once a second, successive snapshots read 32, 4, 32, 4 fps while
+        // vam_health averaged 18. VPB counts frames over half a second, so one reading is one window.
+        [Fact]
+        public void Measure_description_says_fps_is_one_half_second_window()
+        {
+            string d = VpbMcpPerformance.MeasureDescription;
+            Assert.Contains("half second", d);
+            Assert.DoesNotContain("the current frame rate", d);
+        }
+
         [Fact]
         public void Tune_description_says_an_unpersisted_set_lasts_until_the_next_scene_load()
         {

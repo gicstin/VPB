@@ -36,17 +36,21 @@ namespace VPB
             M("quality", None, None, a => VamMcpTools.Ok(QualityState())),
         }, None, null);
 
+        internal const string MeasureDescription =
+            "Read VPB's performance readings; nothing is changed. snapshot: memory (managed, Unity, process "
+            + "working set), VPB's image caches and queues, and fps: the frames VPB counted in its last half "
+            + "second, so one long frame drags a single reading down (vam_health's fps is a longer average); "
+            + "read it several times before trusting it. last_scene_load: the "
+            + "last finished scene load (its serial, total time, phases, frame times, memory change, and the "
+            + "phase profile when load profiling was on) and whether a load is running now; compare serials "
+            + "to tell a new load from an old one. quality: VPB's quality mode (on/off, step, the step table, "
+            + "what it applies to) and whether load profiling is on.";
+
         internal static void DeclareMeasure(Func<string, VamMcpTools.ToolBuilder> tool)
         {
             Measure.Declare(tool(MeasureTool)
                 .Title("Measure VaM performance as VPB sees it")
-                .Description(
-                    "Read VPB's performance readings; nothing is changed. snapshot: memory (managed, Unity, process "
-                    + "working set), VPB's image caches and queues, and the current frame rate. last_scene_load: the "
-                    + "last finished scene load (its serial, total time, phases, frame times, memory change, and the "
-                    + "phase profile when load profiling was on) and whether a load is running now; compare serials "
-                    + "to tell a new load from an old one. quality: VPB's quality mode (on/off, step, the step table, "
-                    + "what it applies to) and whether load profiling is on.")
+                .Description(MeasureDescription)
                 .Read(), a => VamMcpTools.ArgType.String, a => "", OutputSchemaOf(MeasureTool));
         }
 
