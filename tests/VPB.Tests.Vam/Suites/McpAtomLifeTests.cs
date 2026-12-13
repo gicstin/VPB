@@ -40,6 +40,44 @@ namespace VPB.Tests
         }
 
         [Fact]
+        public void Vams_atom_removed_event_ends_that_atoms_life()
+        {
+            var sc = Uninitialized<SuperController>();
+            var atom = Uninitialized<Atom>();
+            VpbMcpAtomLife.Controller = () => sc;
+            try
+            {
+                object before = VpbMcpAtomLife.TokenOf(atom);
+                Assert.NotNull(sc.onAtomRemovedHandlers);
+                sc.onAtomRemovedHandlers(atom);
+                Assert.NotSame(before, VpbMcpAtomLife.TokenOf(atom));
+            }
+            finally { VpbMcpAtomLife.Controller = () => SuperController.singleton; }
+        }
+
+        [Fact]
+        public void Vams_scene_loaded_event_ends_every_atoms_life()
+        {
+            var sc = Uninitialized<SuperController>();
+            var atom = Uninitialized<Atom>();
+            VpbMcpAtomLife.Controller = () => sc;
+            try
+            {
+                object before = VpbMcpAtomLife.TokenOf(atom);
+                Assert.NotNull(sc.onSceneLoadedHandlers);
+                sc.onSceneLoadedHandlers();
+                Assert.NotSame(before, VpbMcpAtomLife.TokenOf(atom));
+            }
+            finally { VpbMcpAtomLife.Controller = () => SuperController.singleton; }
+        }
+
+        private static T Uninitialized<T>()
+        {
+            // Unity objects cannot be constructed outside the engine; their event fields work without it.
+            return (T)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(T));
+        }
+
+        [Fact]
         public void No_atom_has_no_token()
         {
             Assert.Null(VpbMcpAtomLife.TokenOf(null));

@@ -12,6 +12,8 @@ namespace VPB
     {
         private static readonly Dictionary<object, object> s_Tokens = new Dictionary<object, object>();
         private static SuperController s_Hooked;
+        /// <summary>VaM's SuperController (a seam: tests hand in one whose events they fire).</summary>
+        internal static System.Func<SuperController> Controller = () => SuperController.singleton;
 
         internal static object TokenOf(object atom)
         {
@@ -39,8 +41,8 @@ namespace VPB
         private static void Hook()
         {
             SuperController sc;
-            try { sc = SuperController.singleton; } catch { return; }
-            if (sc == null || ReferenceEquals(sc, s_Hooked)) return;
+            try { sc = Controller(); } catch { return; }
+            if (ReferenceEquals(sc, null) || ReferenceEquals(sc, s_Hooked)) return;
             sc.onAtomRemovedHandlers -= OnAtomRemoved;
             sc.onAtomRemovedHandlers += OnAtomRemoved;
             sc.onSceneLoadedHandlers -= ForgetAll;
