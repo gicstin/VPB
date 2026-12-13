@@ -115,8 +115,9 @@ namespace VPB
                 if (excluded.Count > 0)
                 {
                     c["scanExcluded"] = excluded;
-                    notes.Add("VPB's scan whitelist keeps the packages in scanExcluded from VaM, so VaM did not register "
-                        + "them: whitelist_add_package each one (or whitelist_disable), then refresh.");
+                    notes.Add("The packages in scanExcluded are outside VPB's scan whitelist, so VaM's startup scan skips "
+                        + "them; VPB registers each on demand when a scene or plugin needs it. To see one in VaM's own "
+                        + "browsers now, whitelist_add_package it, then refresh.");
                 }
                 if (notes.Count > 0) c["note"] = string.Join(" ", notes.ToArray());
                 return VamMcpTools.Ok(c);

@@ -129,6 +129,9 @@ namespace VPB.Tests
                     JSONNode r = Ok("{\"mode\":\"load\",\"packages\":[\"A.Root.1\"]}");
                     Assert.Equal(new[] { "A.Root.1" }, new[] { r["scanExcluded"][0].Value });
                     Assert.Equal(1, r["scanExcluded"].Count);
+                    // VPB registers a scan-excluded package on demand when a scene or plugin needs it
+                    // (its CHANGELOG / en.md); whitelisting is only for seeing it in VaM's own browser now.
+                    Assert.Contains("on demand", r["note"].Value);
                     Assert.Contains("whitelist_add_package", r["note"].Value);
                 }
                 finally { VpbMcpPackageMoves.IsScanExcluded = was; }
