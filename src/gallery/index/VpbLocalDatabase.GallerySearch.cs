@@ -125,7 +125,7 @@ namespace VPB
         }
 
         private static void AppendGallerySearchQueryToWhere(
-            GalleryCategoryWhereContext ctx,
+            ref GalleryCategoryWhereContext ctx, // a struct: by value, the clause was written into a copy
             GallerySearchQuery query,
             string categoryTitle,
             bool everythingView)
