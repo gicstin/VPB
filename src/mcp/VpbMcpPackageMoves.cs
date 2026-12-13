@@ -14,63 +14,117 @@ namespace VPB
     {
         internal static Func<bool> RefreshInProgress = () => VamScanFilter.IsVamRefreshInProgress;
 
-        /// <summary>The packages the open scene needs (its closure); empty with no scene open.</summary>
+        /// <summary>
+        /// The packages the open scene needs: the saved scene's closure, plus what the scene as it is now
+        /// names (VaM's own save JSON), with their dependencies. The saved file alone misses what was
+        /// added since the last save, and everything in a scene never saved.
+        /// </summary>
         internal static Func<ICollection<string>> InUseByScene = delegate
         {
             string scene = VamHookPlugin.CurrentSceneSaveName;
-            if (string.IsNullOrEmpty(scene)) return new List<string>();
-            List<string> closure = VpbMcpPackageStatus.SceneClosure(scene);
-            return closure ?? new List<string>();
+            List<string> saved = string.IsNullOrEmpty(scene) ? null : VpbMcpPackageStatus.SceneClosure(scene);
+            return InUseIn(saved, LiveSceneJson());
         };
+
+        /// <summary>The open scene as VaM would save it; null when there is none.</summary>
+        internal static Func<string> LiveSceneJson = delegate
+        {
+            SuperController sc = SuperController.singleton;
+            if (sc == null) return null;
+            JSONClass j = sc.GetSaveJSON(null, true, true);
+            return j == null ? null : j.ToString();
+        };
+
+        /// <summary>The saved closure plus the packages the live scene JSON names and their dependencies.</summary>
+        internal static ICollection<string> InUseIn(ICollection<string> savedClosure, string liveSceneJson)
+        {
+            var all = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (savedClosure != null) foreach (string u in savedClosure) all.Add(u);
+            if (!string.IsNullOrEmpty(liveSceneJson))
+            {
+                var named = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                SceneLoadingUtils.CollectPackageUidsFromContent(liveSceneJson, named, null);
+                foreach (string u in named) VpbMcpPackageStatus.AddWithDependencies(u, all);
+            }
+            return new List<string>(all);
+        }
 
         internal static Action<string, List<string>> Refresh = delegate(string reason, List<string> moved)
         {
             FileManagerBridge.Refresh(reason, RefreshScope.InstallOnly, moved);
         };
 
-        internal static VamMcpTools.Result Load(VamMcpTools.Args a)
+        /// <summary>
+        /// load as a Job: VPB's install byte-copies each .var, so a call of up to 50 packages and their
+        /// dependencies in one frame froze VaM, and a hub that gave up first lost the move list the agent
+        /// needs to undo. One requested package (with its dependencies) per frame; ONE refresh at the end.
+        /// </summary>
+        internal static VamMcpTools.Job StartLoad(VamMcpTools.Args a)
         {
             if (RefreshInProgress())
-                return VamMcpTools.Error("VaM is refreshing its packages now; nothing was moved. Retry in a few seconds.");
-            bool withDeps = !a.Has("withDependencies") || a.Bool("withDependencies");
-            var moved = new JSONArray();
-            var skipped = new JSONArray();
-            var missing = new List<string>();
-            var movedUids = new List<string>();
-            foreach (JSONNode n in (JSONArray)a.Node("packages"))
+                return new VpbMcpModeTool.DoneJob(VamMcpTools.Error(
+                    "VaM is refreshing its packages now; nothing was moved. Retry in a few seconds."));
+            var uids = new List<string>();
+            foreach (JSONNode n in (JSONArray)a.Node("packages")) uids.Add(n.Value);
+            return new LoadJob(uids, !a.Has("withDependencies") || a.Bool("withDependencies"));
+        }
+
+        private sealed class LoadJob : VamMcpTools.Job
+        {
+            private readonly List<string> m_Uids;
+            private readonly bool m_WithDeps;
+            private readonly JSONArray m_Moved = new JSONArray();
+            private readonly JSONArray m_Skipped = new JSONArray();
+            private readonly List<string> m_Missing = new List<string>();
+            private readonly List<string> m_MovedUids = new List<string>();
+            private int m_Next;
+
+            public LoadJob(List<string> uids, bool withDeps) { m_Uids = uids; m_WithDeps = withDeps; }
+
+            public override int MaxSteps { get { return m_Uids.Count + 2; } }
+
+            public override VamMcpTools.Result Step()
             {
-                string uid = n.Value;
+                if (m_Next < m_Uids.Count)
+                {
+                    LoadOne(m_Uids[m_Next++]);
+                    if (m_Next < m_Uids.Count) return null;
+                }
+                JSONClass c = Done(m_Moved, m_Skipped, m_MovedUids, "load_packages load");
+                var miss = new JSONArray();
+                foreach (string m in m_Missing) miss.Add(m);
+                c["missingDependencies"] = miss;
+                if (m_WithDeps && Settings.Instance != null && Settings.Instance.LoadDependenciesWithPackage != null
+                    && !Settings.Instance.LoadDependenciesWithPackage.Value)
+                    c["note"] = "VPB's 'load dependencies with package' setting is off, so only the packages themselves moved.";
+                return VamMcpTools.Ok(c);
+            }
+
+            private void LoadOne(string uid)
+            {
                 VarPackage p = FileManager.GetPackage(uid, false);
-                if (p == null) { skipped.Add(Skip(uid, "not_found")); continue; }
+                if (p == null) { m_Skipped.Add(Skip(uid, "not_found")); return; }
                 var counts = new VarPackage.InstallLogCounts();
                 counts.Records = new List<VarPackage.InstallRecord>();
                 counts.MissingDependencies = new List<string>();
                 try
                 {
-                    if (withDeps) p.InstallRecursive(movedUids, counts);
-                    else p.InstallSelfForOperation(movedUids, counts);
+                    if (m_WithDeps) p.InstallRecursive(m_MovedUids, counts);
+                    else p.InstallSelfForOperation(m_MovedUids, counts);
                 }
                 catch (Exception e)
                 {
-                    skipped.Add(Skip(uid, "failed", e.Message));
+                    m_Skipped.Add(Skip(uid, "failed", e.Message));
                 }
                 foreach (VarPackage.InstallRecord r in counts.Records)
                 {
-                    if (r.Outcome == VarPackage.InstallOutcome.Moved) moved.Add(Move(r.Uid, r.From, r.To));
-                    else if (r.Uid == p.Uid) skipped.Add(Skip(r.Uid, Reason(r.Outcome)));
+                    if (r.Outcome == VarPackage.InstallOutcome.Moved) m_Moved.Add(Move(r.Uid, r.From, r.To));
+                    else if (r.Uid == p.Uid) m_Skipped.Add(Skip(r.Uid, Reason(r.Outcome)));
                     // A dependency already in AddonPackages is the normal case: not worth a skip line.
-                    else if (r.Outcome != VarPackage.InstallOutcome.AlreadyLoaded) skipped.Add(Skip(r.Uid, Reason(r.Outcome)));
+                    else if (r.Outcome != VarPackage.InstallOutcome.AlreadyLoaded) m_Skipped.Add(Skip(r.Uid, Reason(r.Outcome)));
                 }
-                foreach (string m in counts.MissingDependencies) if (!missing.Contains(m)) missing.Add(m);
+                foreach (string m in counts.MissingDependencies) if (!m_Missing.Contains(m)) m_Missing.Add(m);
             }
-            JSONClass c = Done(moved, skipped, movedUids, "load_packages load");
-            var miss = new JSONArray();
-            foreach (string m in missing) miss.Add(m);
-            c["missingDependencies"] = miss;
-            if (withDeps && Settings.Instance != null && Settings.Instance.LoadDependenciesWithPackage != null
-                && !Settings.Instance.LoadDependenciesWithPackage.Value)
-                c["note"] = "VPB's 'load dependencies with package' setting is off, so only the packages themselves moved.";
-            return VamMcpTools.Ok(c);
         }
 
         internal static VamMcpTools.Result Unload(VamMcpTools.Args a)

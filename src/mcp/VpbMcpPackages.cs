@@ -51,7 +51,8 @@ namespace VPB
 
         private static readonly VpbMcpModeTool LoadPackages = new VpbMcpModeTool(LoadTool, new[]
         {
-            M("load", new[] { "packages" }, new[] { "withDependencies" }, VpbMcpPackageMoves.Load),
+            new VpbMcpModeTool.Mode("load", new[] { "packages" }, new[] { "withDependencies" },
+                (Func<VamMcpTools.Args, VamMcpTools.Job>)VpbMcpPackageMoves.StartLoad),
             M("unload", new[] { "packages" }, new[] { "force" }, VpbMcpPackageMoves.Unload),
             M("whitelist_add_folder", new[] { "folder" }, None,
                 a => VpbMcpPackageMoves.Whitelist(w => w.AddFolder(a.Str("folder")), NextRefresh, null)),
@@ -70,6 +71,9 @@ namespace VPB
 
         /// <summary>One load_packages call (tests).</summary>
         internal static VamMcpTools.Result RunLoad(VamMcpTools.Args a) { return LoadPackages.Run(a); }
+
+        /// <summary>One load_packages call as the hub runs it, a frame per Step (tests).</summary>
+        internal static VamMcpTools.Job StartLoad(VamMcpTools.Args a) { return LoadPackages.StartJob(a); }
 
         private static int LoadArgType(string arg)
         {

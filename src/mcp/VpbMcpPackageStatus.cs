@@ -80,6 +80,17 @@ namespace VPB
             return s;
         }
 
+        /// <summary>VPB's recursive dependency read. NOTE: it clears the set it is given first.</summary>
+        internal static Func<string, HashSet<string>, bool> ReadDependencies = VpbLocalDatabase.TryReadRecursiveDependencyUids;
+
+        /// <summary>Adds the package and its recursive dependencies to <paramref name="into"/>.</summary>
+        internal static void AddWithDependencies(string uid, HashSet<string> into)
+        {
+            into.Add(uid);
+            var deps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try { if (ReadDependencies(uid, deps)) into.UnionWith(deps); } catch { }
+        }
+
         private static List<string> LiveSceneClosure(string sceneRef)
         {
             FileEntry entry = FileManager.GetFileEntry(sceneRef, true);
@@ -87,16 +98,8 @@ namespace VPB
             var all = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             HashSet<string> direct = SceneLoadingUtils.CollectReferencedPackageUids(entry); // includes the host package
             var owner = entry as VarFileEntry;
-            if (owner != null && owner.Package != null) all.Add(owner.Package.Uid);
-            if (direct != null)
-            {
-                foreach (string uid in direct)
-                {
-                    all.Add(uid);
-                    VpbLocalDatabase.TryReadRecursiveDependencyUids(uid, all);
-                }
-            }
-            if (owner != null && owner.Package != null) VpbLocalDatabase.TryReadRecursiveDependencyUids(owner.Package.Uid, all);
+            if (direct != null) foreach (string uid in direct) AddWithDependencies(uid, all);
+            if (owner != null && owner.Package != null) AddWithDependencies(owner.Package.Uid, all);
             return new List<string>(all);
         }
 

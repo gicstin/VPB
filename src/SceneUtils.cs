@@ -961,7 +961,7 @@ namespace VPB
             return result;
         }
 
-        static void CollectPackageUidsFromContent(string content, HashSet<string> result, HashSet<string> pluginHostUids)
+        internal static void CollectPackageUidsFromContent(string content, HashSet<string> result, HashSet<string> pluginHostUids)
         {
             if (string.IsNullOrEmpty(content) || result == null) return;
 

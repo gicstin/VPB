@@ -87,6 +87,32 @@ namespace VPB.Tests
             }
         }
 
+        // VPB's install byte-copies the .var: up to 50 packages and their dependencies in one frame froze
+        // VaM, and a hub that gave up first lost the move list the agent needs to undo. One requested
+        // package (with its dependencies) per frame; one refresh at the end.
+        [Fact]
+        public void Load_moves_one_requested_package_per_frame()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "One", 1);
+                box.Stage("A", "Two", 1);
+                VamMcpTools.Job job = VpbMcpPackages.StartLoad(new VamMcpTools.Args(
+                    (JSONClass)JSON.Parse("{\"mode\":\"load\",\"packages\":[\"A.One.1\",\"A.Two.1\"]}")));
+                Assert.Null(job.Step());
+                Assert.True(box.OnDisk("AddonPackages/A.One.1.var"));
+                Assert.False(box.OnDisk("AddonPackages/A.Two.1.var"));
+                Assert.Empty(box.Refreshes);
+                VamMcpTools.Result r = null;
+                for (int i = 1; i < job.MaxSteps && r == null; i++) r = job.Step();
+                Assert.NotNull(r);
+                Assert.Equal("ok", r.Status);
+                Assert.Equal(2, r.Content["moved"].Count);
+                Assert.True(box.OnDisk("AddonPackages/A.Two.1.var"));
+                Assert.Single(box.Refreshes);
+            }
+        }
+
         [Fact]
         public void Load_without_dependencies_moves_only_the_package()
         {
@@ -216,6 +242,64 @@ namespace VPB.Tests
                 Assert.True(box.Stage("U", "Back", 1, "AddonPackages").UninstallSelf(out u));
                 Assert.Equal(VarPackage.UninstallOutcome.Moved, u);
             }
+        }
+
+        // The saved scene file misses what was added since the last save (or everything, for a scene
+        // never saved); the open scene is what VaM has loaded.
+        [Fact]
+        public void A_package_only_the_open_scene_uses_counts_as_in_use()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "Saved", 1);
+                box.Stage("A", "Added", 1);
+                string live = "{\"atoms\":[{\"id\":\"Person\",\"storables\":[{\"id\":\"geometry\","
+                    + "\"clothing\":[{\"id\":\"A.Added.1:/Custom/Clothing/Female/A/Top/Top.vam\"}]}]}]}";
+                using (new ClearingDependencyReader("A.Added.1", "A.AddedDep.1"))
+                {
+                    ICollection<string> inUse = VpbMcpPackageMoves.InUseIn(new List<string> { "A.Saved.1" }, live);
+                    Assert.Contains("A.Saved.1", inUse);
+                    Assert.Contains("A.Added.1", inUse);
+                    Assert.Contains("A.AddedDep.1", inUse);
+                    Assert.Contains("A.Added.1", VpbMcpPackageMoves.InUseIn(null, live));
+                    Assert.Empty(VpbMcpPackageMoves.InUseIn(null, null));
+                }
+            }
+        }
+
+        // VPB's TryReadRecursiveDependencyUids CLEARS the set it is given: reading several packages'
+        // dependencies into one set kept only the last package's.
+        [Fact]
+        public void Dependencies_of_several_packages_add_up()
+        {
+            using (new ClearingDependencyReader("A.One.1", "A.OneDep.1", "A.Two.1", "A.TwoDep.1"))
+            {
+                var all = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                VpbMcpPackageStatus.AddWithDependencies("A.One.1", all);
+                VpbMcpPackageStatus.AddWithDependencies("A.Two.1", all);
+                Assert.Equal(new[] { "A.One.1", "A.OneDep.1", "A.Two.1", "A.TwoDep.1" },
+                    new SortedSet<string>(all, StringComparer.Ordinal));
+            }
+        }
+
+        /// <summary>Stands in for VPB's dependency read, which clears its output set first.</summary>
+        private sealed class ClearingDependencyReader : IDisposable
+        {
+            private readonly Func<string, HashSet<string>, bool> _read = VpbMcpPackageStatus.ReadDependencies;
+
+            /// <param name="pairs">package, dependency, package, dependency, ...</param>
+            public ClearingDependencyReader(params string[] pairs)
+            {
+                VpbMcpPackageStatus.ReadDependencies = (uid, into) =>
+                {
+                    into.Clear();
+                    for (int i = 0; i + 1 < pairs.Length; i += 2)
+                        if (pairs[i] == uid) into.Add(pairs[i + 1]);
+                    return true;
+                };
+            }
+
+            public void Dispose() { VpbMcpPackageStatus.ReadDependencies = _read; }
         }
 
         [Fact]
