@@ -33,6 +33,7 @@ namespace VPB
             VpbMcpPerformance.DeclareMeasure(tool);
             VpbMcpPerformance.DeclareTune(tool);
             VpbMcpCache.Declare(tool);
+            VpbMcpSettings.Declare(tool);
         }
 
         /// <summary>Advances a running Job tool by one step; VPB's Update() calls it every frame.</summary>
