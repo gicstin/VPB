@@ -190,7 +190,8 @@ namespace VPB
             var j = new SimpleJSON.JSONClass();
             var mem = new SimpleJSON.JSONClass();
             mem["managedHeapBytes"].AsDouble = s.managedHeap;
-            mem["monoHeapBytes"].AsDouble = s.monoHeap;
+            // A release player reads 0 here: absent, never a 0 that looks like a reading.
+            if (s.monoHeap > 0) mem["monoHeapBytes"].AsDouble = s.monoHeap;
             mem["unityAllocatedBytes"].AsDouble = s.allocHeap;
             if (s.processMemoryValid)
             {

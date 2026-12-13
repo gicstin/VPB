@@ -316,21 +316,30 @@ namespace VPB
         internal static string OutputSchemaOf(string tool)
         {
             const string S = VpbMcpTagTools.SchemaString, I = VpbMcpTagTools.SchemaInteger,
-                B = VpbMcpTagTools.SchemaBoolean, A = VpbMcpTagTools.SchemaAny;
+                B = VpbMcpTagTools.SchemaBoolean;
             const string N = "{\"type\":\"number\"}";
+            // Maps name their values' type: vam-mcp converts VPB's string-encoded numbers only where
+            // the schema types them (additionalProperties for a map with VPB's own keys).
+            const string NumMap = "{\"type\":\"object\",\"additionalProperties\":{\"type\":\"number\"}}";
+            const string BoolMap = "{\"type\":\"object\",\"additionalProperties\":{\"type\":\"boolean\"}}";
+            string steps = VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("step", I, "hairCurveDensity", N, "hairMultiplier", N,
+                "mirrorTextureSize", S, "vamQuality", S));
+            string profiling = VpbMcpTagTools.Obj("live", B, "saved", B);
             if (tool == MeasureTool)
                 return VpbMcpTagTools.Obj(
-                    "memory", A, "caches", A, "queues", A, "packages", I, "galleryPanels", I, "fps", N,
+                    "memory", NumMap, "caches", NumMap, "queues", NumMap, "packages", I, "galleryPanels", I, "fps", N,
                     "serial", I, "none", B, "inProgress", B, "scene", S, "totalMs", N,
-                    "phases", A, "frames", A, "profile", A,
-                    "enabled", B, "step", I, "sceneValuesSaved", B,
-                    "steps", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("step", I, "hairCurveDensity", N, "hairMultiplier", N,
-                        "mirrorTextureSize", S, "vamQuality", S)),
-                    "targets", A, "loadProfiling", VpbMcpTagTools.Obj("live", B, "saved", B));
+                    "phases", NumMap, "frames", NumMap,
+                    "profile", VpbMcpTagTools.Obj("totalMs", N, "phasesMs", NumMap, "slowFrames", I),
+                    "enabled", B, "step", I, "sceneValuesSaved", B, "steps", steps,
+                    "targets", BoolMap, "loadProfiling", profiling);
             if (tool == TuneTool)
             {
+                // previous / now: the quality state (set, off) or the profiler's {live, saved}.
+                string state = VpbMcpTagTools.Obj("enabled", B, "step", I, "sceneValuesSaved", B, "steps", steps,
+                    "targets", BoolMap, "loadProfiling", profiling, "live", B, "saved", B);
                 return VpbMcpTagTools.Obj(
-                    "changed", B, "previous", A, "now", A, "globalTargets", VpbMcpTagTools.StringList,
+                    "changed", B, "previous", state, "now", state, "globalTargets", VpbMcpTagTools.StringList,
                     "persisted", B, "pending", B, "warning", S, "note", S);
             }
             return null;

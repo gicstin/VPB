@@ -129,6 +129,54 @@ namespace VPB.Tests
         }
 
         [Fact]
+        public void Mono_heap_is_absent_when_unity_cannot_read_it()
+        {
+            // Release players return 0 from Profiler.GetMonoUsedSizeLong (seen live).
+            var s = new VpbPerfTelemetry.Snapshot();
+            s.valid = true;
+            s.managedHeap = 100;
+            JSONClass j = VpbPerfTelemetry.ToJson(s);
+            Assert.False(((JSONClass)j["memory"]).HasKey("monoHeapBytes"));
+            s.monoHeap = 7;
+            Assert.Equal(7, VpbPerfTelemetry.ToJson(s)["memory"]["monoHeapBytes"].AsInt);
+        }
+
+        private static string ValueType(JSONNode schema, params string[] path)
+        {
+            JSONNode n = schema;
+            foreach (string p in path) n = n["properties"][p];
+            return n["additionalProperties"]["type"].Value;
+        }
+
+        [Fact]
+        public void Measure_maps_declare_their_value_types_so_vam_mcp_returns_numbers()
+        {
+            // vam-mcp converts a plugin's string values only where the output schema types them
+            // (output_types.coerce, additionalProperties for a map); untyped, memory came back as "8292634624".
+            JSONNode m = JSON.Parse(VpbMcpPerformance.OutputSchemaOf(VpbMcpPerformance.MeasureTool));
+            foreach (string k in new[] { "memory", "caches", "queues", "phases", "frames" })
+                Assert.Equal("number", ValueType(m, k));
+            Assert.Equal("number", ValueType(m, "profile", "phasesMs"));
+            Assert.Equal("number", m["properties"]["profile"]["properties"]["totalMs"]["type"].Value);
+            Assert.Equal("integer", m["properties"]["profile"]["properties"]["slowFrames"]["type"].Value);
+            Assert.Equal("boolean", ValueType(m, "targets"));
+        }
+
+        [Fact]
+        public void Tune_previous_and_now_are_typed_like_the_quality_state()
+        {
+            JSONNode t = JSON.Parse(VpbMcpPerformance.OutputSchemaOf(VpbMcpPerformance.TuneTool));
+            foreach (string k in new[] { "previous", "now" })
+            {
+                JSONNode p = t["properties"][k]["properties"];
+                Assert.Equal("boolean", p["enabled"]["type"].Value);
+                Assert.Equal("integer", p["step"]["type"].Value);
+                Assert.Equal("boolean", ValueType(t, k, "targets"));
+                Assert.Equal("boolean", p["live"]["type"].Value);
+            }
+        }
+
+        [Fact]
         public void Quality_reports_step_table_of_ten()
         {
             JSONNode r = Ok("{\"mode\":\"quality\"}");
