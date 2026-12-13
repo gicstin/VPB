@@ -81,10 +81,12 @@ namespace VPB
             return row;
         }
 
+        /// <summary>VPB's own filter list (what its panel shows), the one save_filter and the other modes edit;
+        /// its database can lag it, since QuickFilterSettings.Save swallows a failed write.</summary>
         private static List<QuickFilterEntry> LiveSavedFilters()
         {
-            var list = new List<QuickFilterEntry>();
-            return VpbLocalDatabase.TryLoadFilterPresets(list) ? list : null;
+            QuickFilterSettings s = VpbMcpSavedFilters.Store();
+            return s == null || s.Filters == null ? null : new List<QuickFilterEntry>(s.Filters);
         }
 
         private static ContentSourceResult LiveHistory(GalleryHistoryFilterMode mode)

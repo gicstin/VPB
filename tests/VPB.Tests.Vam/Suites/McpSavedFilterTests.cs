@@ -334,6 +334,55 @@ namespace VPB.Tests
             Assert.Equal(4, _refreshes);
         }
 
+        // Review B M-1: QuickFilterSettings.Save swallows a failed database write, so VPB's panel (its
+        // in-memory list) and its database can differ; list_saved_filters must show what the panel shows.
+        [Fact]
+        public void List_saved_filters_shows_vpbs_own_list()
+        {
+            var f = new QuickFilterEntry();
+            f.Name = "Unsaved";
+            f.CategoryTitle = "Hair";
+            _store.Filters.Add(f); // in VPB's list, not in its database
+            JSONNode r = Ok(VpbMcpTagTools.FindTool, "{\"mode\":\"list_saved_filters\"}");
+            Assert.Equal(1, r["filters"].Count);
+            Assert.Equal("Unsaved", r["filters"][0]["name"].Value);
+        }
+
+        // Review B M-1: each change reads back what VPB would load at its next start.
+        [Theory]
+        [InlineData("{\"mode\":\"save_filter\",\"filter\":\"N\",\"search\":{\"category\":\"Hair\"}}")]
+        [InlineData("{\"mode\":\"rename_filter\",\"filter\":\"A\",\"newName\":\"N\"}")]
+        [InlineData("{\"mode\":\"pin_filter\",\"filter\":\"A\"}")]
+        [InlineData("{\"mode\":\"merge_filters\",\"filters\":[\"A\",\"B\"]}")]
+        public void A_change_vpbs_saved_copy_lacks_is_an_error(string json)
+        {
+            Save("A", "{\"category\":\"Hair\"}");
+            Save("B", "{\"category\":\"Scenes\"}");
+            VpbMcpSavedFilters.Persisted = () => new System.Collections.Generic.List<QuickFilterEntry>();
+            VamMcpTools.Result r = Call(VpbMcpTagTools.OrganiseTool, json);
+            Assert.Equal("error", r.Status);
+            Assert.Contains("restart", r.Message);
+        }
+
+        [Fact]
+        public void A_delete_vpbs_saved_copy_still_holds_is_an_error()
+        {
+            Save("A", "{\"category\":\"Hair\"}");
+            var kept = new QuickFilterEntry();
+            kept.Name = "A";
+            VpbMcpSavedFilters.Persisted = () => new System.Collections.Generic.List<QuickFilterEntry> { kept };
+            VamMcpTools.Result r = Call(VpbMcpTagTools.DeleteTool, "{\"mode\":\"delete_filter\",\"filter\":\"A\"}");
+            Assert.Equal("error", r.Status);
+            Assert.Contains("restart", r.Message);
+        }
+
+        [Fact]
+        public void The_saved_copy_seam_reads_what_vpb_loads_at_start()
+        {
+            Save("A", "{\"category\":\"Hair\"}");
+            Assert.Contains(VpbMcpSavedFilters.Persisted(), f => f.Name == "A");
+        }
+
         [Fact]
         public void Delete_filter_refuses_a_missing_filter()
         {

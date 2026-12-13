@@ -18,6 +18,8 @@ namespace VPB
         internal static Func<string, string> CategoryPathOf;
         /// <summary>VPB's open filter panels re-read the list (what its own UI does after each change).</summary>
         internal static Action RefreshPanels;
+        /// <summary>The filters VPB's saved copy holds: what its Load would give at the next start.</summary>
+        internal static Func<List<QuickFilterEntry>> Persisted;
 
         static VpbMcpSavedFilters() { ResetSeams(); }
 
@@ -25,6 +27,8 @@ namespace VPB
         {
             Store = () => QuickFilterSettings.Instance;
             RefreshPanels = GalleryPanel.RefreshOpenQuickFilterPanels;
+            // A fresh QuickFilterSettings runs VPB's own Load: its database, or quick_filters.json without one.
+            Persisted = () => new QuickFilterSettings().Filters;
             CategoryPathOf = title =>
             {
                 Gallery g = Gallery.singleton;
@@ -46,6 +50,29 @@ namespace VPB
             if (s == null || s.Filters == null) return null;
             foreach (QuickFilterEntry f in s.Filters) if (f != null && f.Name == name) return f;
             return null;
+        }
+
+        private static QuickFilterEntry Named(List<QuickFilterEntry> list, string name)
+        {
+            if (list == null) return null;
+            foreach (QuickFilterEntry f in list) if (f != null && f.Name == name) return f;
+            return null;
+        }
+
+        /// <summary>
+        /// Null when VPB's saved copy holds the change (kept), else the error to return. QuickFilterSettings.Save
+        /// swallows a failed write, so the in-memory list alone does not prove the change will survive a restart.
+        /// </summary>
+        private static VamMcpTools.Result NotKept(Func<List<QuickFilterEntry>, bool> kept, string lacks)
+        {
+            List<QuickFilterEntry> saved;
+            try { saved = Persisted(); }
+            catch (Exception) { saved = null; }
+            if (saved != null && kept(saved)) return null;
+            return VamMcpTools.Error("not saved: VPB's filter list has the change for this session, but its saved copy "
+                + "(its database, or quick_filters.json without one) " + (saved == null ? "could not be read" : lacks)
+                + ", so the change would be undone at VaM's next restart. find_content list_saved_filters shows the "
+                + "live list.");
         }
 
         private static VamMcpTools.Result Missing(string name)
@@ -196,6 +223,8 @@ namespace VPB
             e.Name = name;
             Store().AddFilter(e);
             RefreshPanels();
+            VamMcpTools.Result lost = NotKept(saved => Named(saved, name) != null, "lacks it");
+            if (lost != null) return lost;
             return VamMcpTools.Ok(Described(e));
         }
 
@@ -238,6 +267,12 @@ namespace VPB
             QuickFilterEntry merged = QuickFilterEntry.CreateMerged(name, leaves);
             Store().AddFilter(merged);
             RefreshPanels();
+            VamMcpTools.Result lost = NotKept(delegate(List<QuickFilterEntry> saved)
+            {
+                QuickFilterEntry f = Named(saved, name);
+                return f != null && f.IsMerged;
+            }, "lacks it");
+            if (lost != null) return lost;
             var c = new JSONClass();
             c["filter"] = merged.Name;
             var parts = new JSONArray();
@@ -260,6 +295,9 @@ namespace VPB
             if (to != name && Find(to) != null) return VamMcpTools.Error("a saved filter named '" + to + "' already exists");
             Store().RenameFilter(e, to);
             RefreshPanels();
+            VamMcpTools.Result lost = NotKept(saved => Named(saved, to) != null && (to == name || Named(saved, name) == null),
+                "still has the old name");
+            if (lost != null) return lost;
             var c = new JSONClass();
             c["filter"] = e.Name;
             c["before"] = name;
@@ -275,6 +313,13 @@ namespace VPB
             bool was = e.Pinned;
             Store().SetPinned(e, pinned);
             RefreshPanels();
+            string filterName = e.Name;
+            VamMcpTools.Result lost = NotKept(delegate(List<QuickFilterEntry> saved)
+            {
+                QuickFilterEntry f = Named(saved, filterName);
+                return f != null && f.Pinned == pinned;
+            }, "does not have the new pin state");
+            if (lost != null) return lost;
             var c = new JSONClass();
             c["filter"] = e.Name;
             c["previous"].AsBool = was;
@@ -306,6 +351,8 @@ namespace VPB
             Store().RemoveFilter(e);
             RefreshPanels();
             if (Find(name) != null) return VamMcpTools.Error("VPB kept the filter '" + name + "'");
+            VamMcpTools.Result lost = NotKept(saved => Named(saved, name) == null, "still holds it");
+            if (lost != null) return lost;
             c["gone"].AsBool = true;
             return VamMcpTools.Ok(c);
         }
