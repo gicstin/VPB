@@ -102,14 +102,16 @@ namespace VPB
             foreach (VpbLocalDatabase.Row r in raw)
             {
                 if (res.Rows.Count >= MaxRows) { res.Truncated = true; break; }
+                // No category: the history view (Recent, MostUsed...) is not a gallery tab, and history
+                // rows do not say which tab an item is in.
                 ContentRow row;
                 if (!string.IsNullOrEmpty(r.PackageUid) && !string.IsNullOrEmpty(r.InternalPath))
-                    row = NewRow(mode.ToString(), r.PackageUid, r.InternalPath);
+                    row = NewRow("", r.PackageUid, r.InternalPath);
                 else
                 {
                     // A loose (non-package) item: its usage key is its only address.
                     row = new ContentRow();
-                    row.Category = mode.ToString();
+                    row.Category = "";
                     row.Ref = r.ItemUsageKey ?? "";
                     row.Name = row.Ref.Substring(row.Ref.LastIndexOf('/') + 1);
                 }
@@ -260,13 +262,24 @@ namespace VPB
             catch { metrics = null; }
             res.DataPackOn = metrics != null;
 
+            Dictionary<string, int> looseRatings = null;
             for (int i = 0; i < res.Rows.Count; i++)
             {
                 ContentRow r = res.Rows[i];
                 int rating;
                 if (ratings != null && ratings.TryGetValue(r.Ref, out rating)) r.Rating = rating;
                 int sep = r.Ref.IndexOf(":/", StringComparison.Ordinal);
-                if (sep <= 0) continue; // a loose item: no package, no hide marker or Hub entry
+                if (sep <= 0)
+                {
+                    // A loose item: no package, no hide marker or Hub entry. Its ref is its lowercased usage
+                    // key, while VPB keys its rating by the path in its own case.
+                    if (r.Rating == 0 && ratings != null)
+                    {
+                        if (looseRatings == null) looseRatings = CaseInsensitive(ratings);
+                        if (looseRatings.TryGetValue(r.Ref, out rating)) r.Rating = rating;
+                    }
+                    continue;
+                }
                 string pkg = r.Ref.Substring(0, sep);
                 try { r.Hidden = IsHidden(pkg, r.Ref.Substring(sep + 2)); } catch { r.Hidden = false; }
                 VpbLocalDatabase.ItemUsage u;
@@ -277,6 +290,17 @@ namespace VPB
                 }
                 if (metrics != null) r.DataPack = HubFields(pkg, metrics);
             }
+        }
+
+        private static Dictionary<string, int> CaseInsensitive(Dictionary<string, int> ratings)
+        {
+            var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, int> kv in ratings)
+            {
+                int had;
+                if (!map.TryGetValue(kv.Key, out had) || kv.Value > had) map[kv.Key] = kv.Value;
+            }
+            return map;
         }
 
         // The Hub numbers every row needs for sorting: one dictionary read, no SQLite. The overlay

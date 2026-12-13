@@ -255,6 +255,25 @@ namespace VPB.Tests
             Assert.Equal(orders[0], orders[1]);
         }
 
+        // Review B M-11: a history row's 'category' was the history view's name (Recent, MostUsed), not a
+        // gallery tab, and a loose row's ref is its lowercased usage key, which the rating (keyed by the
+        // path in its own case) never matched.
+        [Fact]
+        public void Live_history_rows_name_no_view_as_a_tab_and_loose_rows_keep_their_rating()
+        {
+            using (new TempInstall("mcphistory"))
+            {
+                VpbLocalDatabase.TryRecordItemUse("saves/scene/loose.json", "scene");
+                RatingsManager.Instance.SetRating("Saves/scene/Loose.json", 4);
+                ContentSourceResult res = VpbMcpContentSources.History(GalleryHistoryFilterMode.Recent);
+                Assert.True(res.Ok, res.RejectReason);
+                ContentRow row = res.Rows.Find(r => r.Ref == "saves/scene/loose.json");
+                Assert.NotNull(row);
+                Assert.Equal("", row.Category);
+                Assert.Equal(4, row.Rating);
+            }
+        }
+
         // The cap is taken before filtering and sorting: a cap below the category's size makes a
         // rating, tag or "newest" search cover an arbitrary part of it. The user's Scenes tab is ~9,700.
         [Fact]
