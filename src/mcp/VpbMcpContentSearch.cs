@@ -219,6 +219,8 @@ namespace VPB
             string date = Iso(r.DateTicks);
             if (date != null) o["date"] = date;
             o["loaded"].AsBool = r.Loaded;
+            Action<ContentRow> overlay = VpbMcpContentSources.HubOverlay; // only rows being returned pay for it
+            if (overlay != null) overlay(r);
             if (r.DataPack != null) o["hub"] = r.DataPack;
             return o;
         }

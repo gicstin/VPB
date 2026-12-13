@@ -95,6 +95,72 @@ namespace VPB.Tests
             return list;
         }
 
+        // Records which rows the Hub overlay was read for, and gives each a hubType.
+        private sealed class CountingOverlay : IDisposable
+        {
+            private readonly Action<ContentRow> _previous;
+            public readonly List<string> Asked = new List<string>();
+
+            public CountingOverlay()
+            {
+                _previous = VpbMcpContentSources.HubOverlay;
+                VpbMcpContentSources.HubOverlay = delegate(ContentRow r)
+                {
+                    Asked.Add(r.Ref);
+                    if (r.DataPack == null) r.DataPack = new JSONClass();
+                    r.DataPack["hubType"] = "Looks";
+                };
+            }
+
+            public void Dispose() { VpbMcpContentSources.HubOverlay = _previous; }
+        }
+
+        private static List<ContentRow> Forty()
+        {
+            var rows = new List<ContentRow>();
+            for (int i = 0; i < 40; i++) rows.Add(Row("Pkg.P" + i + ".1:/Saves/scene/s.json", 0, false, i, i + 1, i + 1));
+            return rows;
+        }
+
+        // The overlay costs a SQLite connection per package: reading it for every candidate row froze
+        // VaM for ~5 s on a large library. Only the rows a call returns may pay for it.
+        [Fact]
+        public void Search_reads_the_hub_overlay_only_for_the_rows_it_returns()
+        {
+            using (new FakeRows(Forty()))
+            using (var overlay = new CountingOverlay())
+            {
+                JSONNode res = Search("\"limit\":5");
+                Assert.Equal(Refs(res), overlay.Asked);
+                Assert.Equal(5, overlay.Asked.Count);
+                foreach (JSONNode n in res["items"].AsArray) Assert.Equal("Looks", n["hub"]["hubType"].Value);
+            }
+        }
+
+        [Fact]
+        public void History_reads_the_hub_overlay_only_for_the_rows_it_returns()
+        {
+            Func<GalleryHistoryFilterMode, ContentSourceResult> previous = VpbMcpContentSources.History;
+            VpbMcpContentSources.History = delegate(GalleryHistoryFilterMode m)
+            {
+                var r = new ContentSourceResult();
+                r.Ok = true;
+                r.Rows = Forty();
+                return r;
+            };
+            try
+            {
+                using (var overlay = new CountingOverlay())
+                {
+                    JSONNode res = McpResultCheck.Ok(Call, VpbMcpTagTools.OutputSchemaOf, "find_content",
+                        "{\"mode\":\"history\",\"kind\":\"recent\",\"limit\":3}");
+                    Assert.Equal(Refs(res), overlay.Asked);
+                    Assert.Equal(3, overlay.Asked.Count);
+                }
+            }
+            finally { VpbMcpContentSources.History = previous; }
+        }
+
         [Fact]
         public void Search_filters_by_min_rating_hidden_used_and_creator()
         {

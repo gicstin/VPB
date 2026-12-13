@@ -27,6 +27,29 @@ namespace VPB
         /// <summary>One of VPB's history views, its rows carrying their use count and last use.</summary>
         internal static Func<GalleryHistoryFilterMode, ContentSourceResult> History = LiveHistory;
 
+        /// <summary>
+        /// Adds the Hub data pack's look overlay (subject, Hub type) to a row about to be returned.
+        /// It costs a SQLite connection per package, so it runs only for the rows a call returns,
+        /// never in <see cref="Join"/>: reading it for every candidate froze VaM for ~5 s per search
+        /// on a large library.
+        /// </summary>
+        internal static Action<ContentRow> HubOverlay = LiveHubOverlay;
+
+        private static void LiveHubOverlay(ContentRow r)
+        {
+            int sep = r == null || r.Ref == null ? -1 : r.Ref.IndexOf(":/", StringComparison.Ordinal);
+            if (sep <= 0) return; // a loose item: no package, no Hub entry
+            VpbLocalDatabase.DataPackLookOverlay overlay;
+            try { if (!VpbLocalDatabase.TryGetDataPackLookOverlay(r.Ref.Substring(0, sep), out overlay)) return; }
+            catch { return; }
+            bool subject = !string.IsNullOrEmpty(overlay.Subject);
+            bool hubType = !string.IsNullOrEmpty(overlay.HubTypeCategory);
+            if (!subject && !hubType) return;
+            if (r.DataPack == null) r.DataPack = new JSONClass();
+            if (subject) r.DataPack["subject"] = overlay.Subject;
+            if (hubType) r.DataPack["hubType"] = overlay.HubTypeCategory;
+        }
+
         private static ContentRow LiveItem(string reference)
         {
             VarFileEntry entry = FileManager.GetVarFileEntry(reference);
@@ -219,26 +242,15 @@ namespace VPB
             }
         }
 
+        // The Hub numbers every row needs for sorting: one dictionary read, no SQLite. The overlay
+        // (subject, Hub type) is added later by HubOverlay, for returned rows only.
         private static JSONClass HubFields(string pkg, Dictionary<string, VpbLocalDatabase.DataPackPackageMetrics> metrics)
         {
             VpbLocalDatabase.DataPackPackageMetrics m;
-            bool hasMetrics = metrics.TryGetValue(pkg, out m);
-            VpbLocalDatabase.DataPackLookOverlay overlay;
-            bool hasOverlay = false;
-            try { hasOverlay = VpbLocalDatabase.TryGetDataPackLookOverlay(pkg, out overlay); }
-            catch { overlay = new VpbLocalDatabase.DataPackLookOverlay(); }
-            if (!hasMetrics && !hasOverlay) return null;
+            if (!metrics.TryGetValue(pkg, out m)) return null;
             var o = new JSONClass();
-            if (hasMetrics)
-            {
-                o["rating"].AsFloat = m.RatingX100 / 100f;
-                o["downloads"].AsInt = m.Downloads;
-            }
-            if (hasOverlay)
-            {
-                if (!string.IsNullOrEmpty(overlay.Subject)) o["subject"] = overlay.Subject;
-                if (!string.IsNullOrEmpty(overlay.HubTypeCategory)) o["hubType"] = overlay.HubTypeCategory;
-            }
+            o["rating"].AsFloat = m.RatingX100 / 100f;
+            o["downloads"].AsInt = m.Downloads;
             return o;
         }
     }
