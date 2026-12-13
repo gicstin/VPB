@@ -40,6 +40,9 @@ namespace VPB
 
         private bool Fresh { get { return m_MaxAgeMs <= 0 || (m_ResultAge != null && m_ResultAge.ElapsedMilliseconds < m_MaxAgeMs); } }
 
+        /// <summary>Seconds since the kept result was made (0 when there is none).</summary>
+        internal int AgeSec { get { lock (m_Lock) return m_ResultAge == null ? 0 : (int)(m_ResultAge.ElapsedMilliseconds / 1000); } }
+
         /// <summary>The kept result, if any (a caller may edit it, e.g. drop what it moved).</summary>
         internal TResult Kept { get { lock (m_Lock) return m_Result; } }
 
@@ -132,10 +135,14 @@ namespace VPB
         private readonly string m_What;
         private readonly string m_PendingNote;
         private readonly int m_WaitMs;
+        private readonly Action<SimpleJSON.JSONClass> m_AddToPending;
         private Stopwatch m_Watch;
 
-        internal VpbMcpPollJob(PollFn poll, Func<T, VamMcpTools.Result> done, string what, string pendingNote, int waitMs)
+        /// <param name="addToPending">Adds live state (read each call, never kept) to a pending answer.</param>
+        internal VpbMcpPollJob(PollFn poll, Func<T, VamMcpTools.Result> done, string what, string pendingNote, int waitMs,
+            Action<SimpleJSON.JSONClass> addToPending = null)
         {
+            m_AddToPending = addToPending;
             m_Poll = poll;
             m_Done = done;
             m_What = what;
@@ -157,6 +164,7 @@ namespace VPB
             var c = new SimpleJSON.JSONClass();
             c["pending"].AsBool = true;
             c["note"] = m_PendingNote;
+            if (m_AddToPending != null) m_AddToPending(c);
             return VamMcpTools.Ok(c);
         }
     }

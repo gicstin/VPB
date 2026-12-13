@@ -143,14 +143,15 @@ namespace VPB
 
         // ---- The reading, in the background ----
         // Sizing the cache walks every file (and reads each .vamcachemeta): seconds on a big cache. The
-        // reading is kept for 30 s, and dropped at once when one of these tools changes the cache.
+        // reading is kept for 10 minutes (live: about 4 minutes to read a large cache), and dropped at
+        // once when one of these tools changes the cache; status says how old it is.
 
         internal static int WaitMs = 4000;
         private static long s_Generation;
         private static string s_Root;
 
         private static readonly VpbMcpBackground<Reading, Reading> s_Read = new VpbMcpBackground<Reading, Reading>(
-            "cache reading", Read, Finish, () => s_Generation, 30000);
+            "cache reading", Read, Finish, () => s_Generation, 600000);
 
         internal static void Reset()
         {
@@ -193,7 +194,8 @@ namespace VPB
 
         internal static VamMcpTools.Job StartStatus(VamMcpTools.Args a)
         {
-            return new VpbMcpPollJob<Reading>(Poll, Status, "VPB's cache reading", PendingNote, WaitMs);
+            return new VpbMcpPollJob<Reading>(Poll, Status, "VPB's cache reading", PendingNote, WaitMs,
+                c => c["work"] = Work());
         }
 
         internal static VamMcpTools.Job StartStale(VamMcpTools.Args a)
@@ -216,6 +218,7 @@ namespace VPB
             c["stale"] = stale;
             c["work"] = Work();
             c["compressDeletesOriginals"].AsBool = DeletesOriginals();
+            c["readAgoSec"].AsInt = s_Read.AgeSec;
             return VamMcpTools.Ok(c);
         }
 
@@ -414,7 +417,8 @@ namespace VPB
                 }
             if (deleted.Count > 0) Changed();
             c["freedBytes"].AsDouble = freed;
-            c["note"] = "Deleted for good; VaM and VPB rebuild a texture's cache when a scene next needs it.";
+            if (deleted.Count > 0)
+                c["note"] = "Deleted for good; VaM and VPB rebuild a texture's cache when a scene next needs it.";
             return VamMcpTools.Ok(c);
         }
 
@@ -523,8 +527,8 @@ namespace VPB
                     + "(unused " + GalleryPanel.StaleCacheDays + " days or more by VPB's usage log; a file serving an "
                     + "auto-install or 4-5 star package is never stale) and their size, and what VPB is doing to the "
                     + "cache now (caching, purging, compressing). stale: the stale files, paged, with the packages "
-                    + "each serves. Sizing walks every file, so a first call on a big cache can answer pending:true; "
-                    + "call again.")
+                    + "each serves. Sizing walks every file (minutes on a big cache), so a call can answer "
+                    + "pending:true with the work alone; the reading is kept up to 10 minutes (readAgoSec).")
                 .Read(), ArgType, ArgDescription, OutputSchemaOf(CheckTool));
             Textures.Declare(tool(TexturesTool)
                 .Title("Build VPB's texture cache for packages or scenes")
@@ -561,7 +565,7 @@ namespace VPB
                         "stale", VpbMcpTagTools.Obj("count", I, "bytes", I, "olderThanDays", I),
                         "work", VpbMcpTagTools.Obj("textures", B, "compression", VpbMcpTagTools.Obj("running", B,
                             "processed", I, "total", I, "skipped", I, "failed", I, "originalBytes", I, "compressedBytes", I)),
-                        "compressDeletesOriginals", B,
+                        "compressDeletesOriginals", B, "readAgoSec", I,
                         "files", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("file", S, "bytes", I, "lastUsed", S,
                             "packages", VpbMcpTagTools.StringList)),
                         "total", I, "offset", I, "limit", I, "nextOffset", I, "pending", B, "note", S);

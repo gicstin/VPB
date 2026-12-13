@@ -124,6 +124,33 @@ namespace VPB.Tests
         }
 
         [Fact]
+        public void Status_shows_running_work_even_while_the_read_is_pending()
+        {
+            VpbMcpWorker.Start = work => { };
+            VpbMcpCache.WaitMs = 0;
+            _texturesBusy = true;
+            JSONNode r = CheckCache("{\"mode\":\"status\"}");
+            Assert.True(r["pending"].AsBool);
+            Assert.True(r["work"]["textures"].AsBool);
+        }
+
+        [Fact]
+        public void Status_says_how_old_its_reading_is()
+        {
+            JSONNode r = CheckCache("{\"mode\":\"status\"}");
+            // Check the key first: reading a missing key through SimpleJSON's indexer adds it.
+            Assert.Contains("\"readAgoSec\"", r.ToString());
+            Assert.True(r["readAgoSec"].AsInt >= 0);
+        }
+
+        [Fact]
+        public void Purge_stale_that_deletes_nothing_does_not_say_it_deleted()
+        {
+            JSONNode r = Purge("{\"mode\":\"stale\",\"files\":[\"Cache/Textures/zzz.vamcache\"]}");
+            Assert.DoesNotContain("Deleted for good", r["note"].Value);
+        }
+
+        [Fact]
         public void Status_is_read_again_after_a_purge()
         {
             StageStale("a.vamcache", 100);
