@@ -319,6 +319,94 @@ namespace VPB.Tests
             }
         }
 
+        private static JSONNode Load(string json)
+        {
+            return McpResultCheck.Ok((t, j) => VpbMcpPackages.RunLoad(new VamMcpTools.Args((JSONClass)JSON.Parse(j))),
+                VpbMcpPackages.OutputSchemaOf, VpbMcpPackages.LoadTool, json);
+        }
+
+        private static bool Has(JSONNode list, string package)
+        {
+            foreach (JSONNode n in (JSONArray)list) if (n.Value == package) return true;
+            return false;
+        }
+
+        [Fact]
+        public void Lock_then_delete_is_blocked()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                JSONNode r = Load("{\"mode\":\"lock\",\"packages\":[\"A.P.1\"]}");
+                Assert.True(Has(r["updated"], "A.P.1"));
+                Assert.Equal("now", r["takesEffect"].Value);
+
+                JSONNode d = Delete("{\"mode\":\"delete\",\"packages\":[\"A.P.1\"],\"force\":true}");
+                Assert.Equal("locked", Row(d, "skipped", "A.P.1")["reason"].Value);
+                Assert.True(box.OnDisk("AddonPackages/A.P.1.var"));
+            }
+        }
+
+        [Fact]
+        public void Unlock_reverses_lock()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                Load("{\"mode\":\"lock\",\"packages\":[\"A.P.1\"]}");
+                JSONNode again = Load("{\"mode\":\"lock\",\"packages\":[\"A.P.1\"]}");
+                Assert.True(Has(again["unchanged"], "A.P.1"));
+
+                JSONNode r = Load("{\"mode\":\"unlock\",\"packages\":[\"A.P.1\"]}");
+                Assert.True(Has(r["updated"], "A.P.1"));
+                Assert.False(LockedPackagesManager.Instance.IsLocked("A.P.1"));
+            }
+        }
+
+        [Fact]
+        public void Lock_persists_to_vpbs_file()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                Load("{\"mode\":\"lock\",\"packages\":[\"A.P.1\"]}");
+                string file = box.Install.PathTo("Saves", "PluginData", "VPB", "locked_packages.json");
+                Assert.Contains("A.P.1", File.ReadAllText(file));
+            }
+        }
+
+        [Fact]
+        public void Auto_install_on_writes_both_lists_and_says_next_start()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1, "AllPackages");
+                JSONNode r = Load("{\"mode\":\"auto_install_on\",\"packages\":[\"A.P.1\"]}");
+                Assert.True(Has(r["updated"], "A.P.1"));
+                Assert.Equal("next_start", r["takesEffect"].Value);
+                Assert.Contains("A.P.1", FileEntry.AutoInstallLookup);
+                Assert.True(AutoLoadPackagesManager.Instance.IsAutoLoad("A.P.1"));
+                Assert.Contains("A.P.1", File.ReadAllText(box.Install.PathTo("Saves", "PluginData", "VPB", "autoload_packages.json")));
+            }
+        }
+
+        [Fact]
+        public void Auto_install_off_clears_both()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1, "AllPackages");
+                Load("{\"mode\":\"auto_install_on\",\"packages\":[\"A.P.1\"]}");
+                JSONNode r = Load("{\"mode\":\"auto_install_off\",\"packages\":[\"A.P.1\"]}");
+                Assert.True(Has(r["updated"], "A.P.1"));
+                Assert.DoesNotContain("A.P.1", FileEntry.AutoInstallLookup);
+                Assert.False(AutoLoadPackagesManager.Instance.IsAutoLoad("A.P.1"));
+
+                JSONNode again = Load("{\"mode\":\"auto_install_off\",\"packages\":[\"A.P.1\"]}");
+                Assert.True(Has(again["unchanged"], "A.P.1"));
+            }
+        }
+
         // The live status read calls into VaM (not reachable here); the live check covers the read itself.
         [Fact]
         public void Status_reports_auto_install()

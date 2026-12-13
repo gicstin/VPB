@@ -220,6 +220,55 @@ namespace VPB
             return VamMcpTools.Ok(c);
         }
 
+        /// <summary>lock / unlock in VPB's locked list (a locked package is never deleted); saved once.</summary>
+        internal static VamMcpTools.Result SetLocks(VamMcpTools.Args a, bool locked)
+        {
+            LockedPackagesManager m = LockedPackagesManager.Instance;
+            var changed = new List<string>();
+            var unchanged = new List<string>();
+            foreach (string uid in Unique((JSONArray)a.Node("packages")))
+            {
+                if (m.IsLocked(uid) == locked) { unchanged.Add(uid); continue; }
+                m.SetLocked(uid, locked, false);
+                changed.Add(uid);
+            }
+            if (changed.Count > 0) m.Save();
+            return Changes(changed, unchanged, "now");
+        }
+
+        /// <summary>
+        /// auto_install_on / off: VPB's AutoInstall and auto-load lists (and its scan whitelist when that is
+        /// on), as its toolbox does; VPB acts on them when VaM next starts. Saved once.
+        /// </summary>
+        internal static VamMcpTools.Result SetAutoInstall(VamMcpTools.Args a, bool on)
+        {
+            var changed = new List<string>();
+            var unchanged = new List<string>();
+            bool whitelistDirty = false;
+            foreach (string uid in Unique((JSONArray)a.Node("packages")))
+            {
+                GalleryPanel.AutoInstallStep step = GalleryPanel.SetPackageAutoInstall(uid, on);
+                if (step.ScanWhitelist) whitelistDirty = true;
+                (step.Any ? changed : unchanged).Add(uid);
+            }
+            if (changed.Count > 0) AutoLoadPackagesManager.Instance.Save();
+            if (whitelistDirty) ScanWhitelistManager.Instance.Save();
+            return Changes(changed, unchanged, "next_start");
+        }
+
+        private static VamMcpTools.Result Changes(List<string> changed, List<string> unchanged, string effective)
+        {
+            var c = new JSONClass();
+            var ch = new JSONArray();
+            foreach (string s in changed) ch.Add(s);
+            var un = new JSONArray();
+            foreach (string s in unchanged) un.Add(s);
+            c["updated"] = ch;
+            c["unchanged"] = un;
+            c["takesEffect"] = effective;
+            return VamMcpTools.Ok(c);
+        }
+
         /// <summary>The package is on disk where VaM or VPB finds it (VPB's own resolver).</summary>
         internal static Func<string, bool> Present = uid =>
         {

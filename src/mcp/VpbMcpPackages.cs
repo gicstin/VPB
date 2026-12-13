@@ -67,6 +67,10 @@ namespace VPB
             M("whitelist_enable", None, None, a => VpbMcpPackageMoves.SetEnabled(true)),
             M("whitelist_disable", None, None, a => VpbMcpPackageMoves.SetEnabled(false)),
             M("refresh", None, None, a => VpbMcpPackageMoves.RefreshNow()),
+            M("lock", new[] { "packages" }, None, a => VpbMcpPackageDelete.SetLocks(a, true)),
+            M("unlock", new[] { "packages" }, None, a => VpbMcpPackageDelete.SetLocks(a, false)),
+            M("auto_install_on", new[] { "packages" }, None, a => VpbMcpPackageDelete.SetAutoInstall(a, true)),
+            M("auto_install_off", new[] { "packages" }, None, a => VpbMcpPackageDelete.SetAutoInstall(a, false)),
         }, LoadArgs, LoadValueProblem);
 
         internal const string DeleteTool = "delete_packages";
@@ -132,7 +136,7 @@ namespace VPB
         {
             switch (arg)
             {
-                case "packages": return "load / unload: 1 to " + MaxMoves + " package ids ('Creator.Package.<version>').";
+                case "packages": return "load / unload / lock / unlock / auto_install_on / auto_install_off: 1 to " + MaxMoves + " package ids ('Creator.Package.<version>').";
                 case "withDependencies": return "load: also load every dependency (default true), as VPB's own load does.";
                 case "force": return "unload: also unload a package the open scene uses (default false: it is skipped).";
                 case "folder": return "whitelist_add_folder / whitelist_remove_folder: a folder under the VaM root, e.g. 'AddonPackages/Creator'.";
@@ -198,7 +202,9 @@ namespace VPB
                     + "package the open scene uses unless force. Both list every move ({package, from, to}), every "
                     + "skip with its reason, missing dependencies, and refresh VaM once. Whitelist modes save at once "
                     + "and say when VaM sees the change: an addition at the next refresh, a removal at the next "
-                    + "start. refresh: ask VPB to refresh VaM's packages. " + OneJob)
+                    + "start. refresh: ask VPB to refresh VaM's packages. lock / unlock: VPB's locked list (a locked "
+                    + "package is never deleted). auto_install_on / off: VPB moves the package into AddonPackages "
+                    + "when VaM next starts. Each lists updated and unchanged packages. " + OneJob)
                 .Mutate(), LoadArgType, LoadArgDescription, OutputSchemaOf(LoadTool));
             DeletePackages.Declare(tool(DeleteTool)
                 .Title("Delete VaM packages to DeletedPackages, or restore them")
@@ -491,7 +497,8 @@ namespace VPB
                     "missingDependencies", VpbMcpTagTools.StringList, "scanExcluded", VpbMcpTagTools.StringList,
                     "refreshed", B, "note", S,
                     "before", state, "after", state, "changed", B, "takesEffect", S,
-                    "scheduled", B, "ran", B);
+                    "scheduled", B, "ran", B,
+                    "updated", VpbMcpTagTools.StringList, "unchanged", VpbMcpTagTools.StringList);
             }
             if (tool == DeleteTool)
                 return VpbMcpTagTools.Obj(
