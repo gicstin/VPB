@@ -263,7 +263,7 @@ namespace VPB
                 var parts = new JSONArray();
                 foreach (QuickFilterEntry m in e.MergeMembers) parts.Add(Described(m));
                 c["parts"] = parts;
-                ((JSONArray)c["unmapped"]).Add("a merged filter: its parts are listed; save_filter saves one part each, not the merge");
+                ((JSONArray)c["unmapped"]).Add("a merged filter: its parts are listed; save_filter each part, then merge_filters them to rebuild it");
             }
             c["pinned"].AsBool = e.Pinned;
             Store().RemoveFilter(e);

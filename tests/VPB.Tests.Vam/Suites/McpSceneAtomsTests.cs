@@ -301,6 +301,42 @@ namespace VPB.Tests
         }
 
         [Fact]
+        public void A_long_list_of_references_keeps_the_remedy_within_what_the_hub_passes_on()
+        {
+            for (int i = 0; i < 30; i++)
+            {
+                _rows.Add(Row("GrabPoint with a long descriptive name " + i, null, true));
+                _needs.Add("GrabPoint with a long descriptive name " + i);
+            }
+            VamMcpTools.Result r = Import("\"mode\":\"import_atoms\"");
+            Assert.Equal("error", r.Status);
+            Assert.True(r.Message.Length <= 900, "message is " + r.Message.Length + " chars");
+            Assert.Contains("acceptSuggested", r.Message);
+            Assert.Contains("GrabPoint with a long descriptive name 0", r.Message);
+            Assert.Contains("more", r.Message);
+        }
+
+        [Fact]
+        public void Cuas_among_the_atoms_without_from_and_to_are_reported_skipped_not_imported()
+        {
+            VamMcpTools.Result r = Import("\"mode\":\"import_atoms\"");
+            Assert.Equal("ok", r.Status);
+            Assert.Equal(new[] { "Lamp", "Room" }, Sorted(r.Content["imported"]));
+            Assert.Equal(new[] { "Toy" }, Sorted(r.Content["skipped"]));
+            Assert.Contains("'from' and 'to'", r.Content["note"].Value);
+            Assert.Empty(new List<string>(Sorted(Import("\"mode\":\"import_atoms\",\"from\":\"Anna\",\"to\":\"Person\"").Content["skipped"])));
+        }
+
+        [Fact]
+        public void Only_cuas_without_from_and_to_is_refused_before_vpb_runs()
+        {
+            VamMcpTools.Result r = Import("\"mode\":\"import_atoms\",\"atoms\":[\"Toy\"]");
+            Assert.Equal("error", r.Status);
+            Assert.Contains("import_cuas", r.Message);
+            Assert.Empty(_atomImports);
+        }
+
+        [Fact]
         public void A_slow_import_answers_pending_after_30_seconds_and_still_records_what_it_added()
         {
             VamMcpTools.Job job = Start("{\"mode\":\"import_atoms\",\"scene\":\"" + Scene + "\"}");

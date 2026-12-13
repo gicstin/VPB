@@ -163,7 +163,13 @@ namespace VPB
             }
 
             var listed = new HashSet<string>(StringComparer.Ordinal);
-            foreach (SceneAtomImporter.SceneAtomEntry e in Enumerate(d.Scene, from)) if (!string.IsNullOrEmpty(e.Id)) listed.Add(e.Id);
+            var cuaIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (SceneAtomImporter.SceneAtomEntry e in Enumerate(d.Scene, from))
+            {
+                if (string.IsNullOrEmpty(e.Id)) continue;
+                listed.Add(e.Id);
+                if (e.Type == "CustomUnityAsset") cuaIds.Add(e.Id);
+            }
             var ids = new HashSet<string>(StringComparer.Ordinal);
             if (a.Has("atoms"))
             {
@@ -177,6 +183,11 @@ namespace VPB
             }
             else ids.UnionWith(listed);
             if (ids.Count == 0) return Done(VamMcpTools.Error("the scene has no atoms to import besides its people"));
+            // VPB's importer places CUAs only against a donor and a target person, and skips them (with a log
+            // line) otherwise.
+            if (to == null && cuaIds.IsSupersetOf(ids))
+                return Done(VamMcpTools.Error("VPB imports CUAs only with 'from' and 'to' (the donor person and the open "
+                    + "scene's person to place them on); give both, or use import_cuas; nothing was imported"));
 
             Dictionary<string, string> uidMap;
             Dictionary<string, Dictionary<string, string>> receivers;
@@ -192,11 +203,16 @@ namespace VPB
             };
             var r = new JSONClass();
             r["scene"] = a.Str("scene");
-            r["imported"] = Strings(ids);
+            var imported = new List<string>();
+            var skipped = new List<string>();
+            foreach (string id in ids) (to == null && cuaIds.Contains(id) ? skipped : imported).Add(id);
+            r["imported"] = Strings(imported);
+            r["skipped"] = Strings(skipped);
+            string also = skipped.Count > 0 ? " skipped: CUAs, which VPB imports only with 'from' and 'to' (or use import_cuas)." : "";
             var remapped = new JSONClass();
             if (uidMap != null) foreach (KeyValuePair<string, string> kv in uidMap) remapped[kv.Key] = kv.Value;
             r["remapped"] = remapped;
-            return Run(ImportAtoms(req), r);
+            return Run(ImportAtoms(req), r, also);
         }
 
         /// <summary>
@@ -286,22 +302,28 @@ namespace VPB
             return null;
         }
 
+        /// <summary>The hub passes on about 1000 characters of a plugin's error, so the remedy comes first and the
+        /// list stops at this many.</summary>
+        internal const int MaxListedRefs = 8;
+
         private static VamMcpTools.Result Undecided(List<SceneAtomImporter.BrokenUidRef> rows)
         {
-            var list = new JSONArray();
-            foreach (SceneAtomImporter.BrokenUidRef row in rows)
+            var sb = new System.Text.StringBuilder();
+            sb.Append("nothing was imported: ").Append(rows.Count).Append(" atom(s) the import refers to need a choice "
+                + "(VPB's Remap Atom UIDs dialog). Give remap {uid: a live atom id, 'create' (import it too; 'in donor' "
+                + "ones) or 'skip'}, or acceptSuggested true for the dialog's choices (suggested, else create, else "
+                + "skip). They are: ");
+            for (int i = 0; i < rows.Count && i < MaxListedRefs; i++)
             {
-                var c = new JSONClass();
-                c["uid"] = row.OriginalUid;
-                c["type"] = row.SourceType ?? "";
-                c["suggested"] = row.SuggestedLiveUid ?? "";
-                c["inDonor"].AsBool = row.CanCreateFromSource;
-                list.Add(c);
+                SceneAtomImporter.BrokenUidRef row = rows[i];
+                if (i > 0) sb.Append("; ");
+                sb.Append('\'').Append(row.OriginalUid).Append("' (").Append(row.SourceType ?? "?");
+                if (!string.IsNullOrEmpty(row.SuggestedLiveUid)) sb.Append(", suggested '").Append(row.SuggestedLiveUid).Append('\'');
+                if (row.CanCreateFromSource) sb.Append(", in donor");
+                sb.Append(')');
             }
-            return VamMcpTools.Error("the atoms refer to atoms VPB would ask about in its Remap Atom UIDs dialog: "
-                + list.ToString() + ". Give remap {uid: a live atom id, 'create' (import it too, when inDonor) or "
-                + "'skip'}, or acceptSuggested true for the dialog's choices (suggested, else create, else skip); "
-                + "nothing was imported");
+            if (rows.Count > MaxListedRefs) sb.Append("; and ").Append(rows.Count - MaxListedRefs).Append(" more");
+            return VamMcpTools.Error(sb.ToString());
         }
 
         private static Dictionary<string, Dictionary<string, string>> Merge(
@@ -367,7 +389,7 @@ namespace VPB
             r["from"] = from;
             r["to"] = to;
             r["imported"] = Strings(ids != null ? (IEnumerable<string>)ids : linked);
-            return Run(ImportCuas(req), r);
+            return Run(ImportCuas(req), r, "");
         }
 
         // ---- running and the record ----
@@ -378,10 +400,10 @@ namespace VPB
             return Busy();
         }
 
-        private static VamMcpTools.Job Run(IEnumerator import, JSONClass answer)
+        private static VamMcpTools.Job Run(IEnumerator import, JSONClass answer, string also)
         {
             HashSet<string> before = LiveUids();
-            var job = new WaitJob(answer);
+            var job = new WaitJob(answer, also);
             lock (s_Lock) { s_Running = true; s_Last = null; }
             RunCoroutine(Track(import, before, job));
             return job;
@@ -437,7 +459,9 @@ namespace VPB
             private List<Added> m_Added;
             private string m_Failed;
 
-            internal WaitJob(JSONClass answer) { m_Answer = answer; }
+            private readonly string m_Also;
+
+            internal WaitJob(JSONClass answer, string also) { m_Answer = answer; m_Also = also; }
 
             internal void Finished(List<Added> added, string failed) { lock (s_Lock) { m_Added = added; m_Failed = failed; } }
 
@@ -453,19 +477,19 @@ namespace VPB
                     var list = new List<string>();
                     foreach (Added x in added) list.Add(x.Uid);
                     m_Answer["added"] = Strings(list);
-                    m_Answer["note"] = "VPB's import finished; undo_atoms removes the atoms it added.";
+                    m_Answer["note"] = "VPB's import finished; undo_atoms removes the atoms it added." + m_Also;
                     if (failed != null)
                     {
                         m_Answer["failed"] = failed;
                         m_Answer["note"] = "VPB's import stopped with an error (failed; VaM's log has more). added lists "
-                            + "what it made before that; undo_atoms removes them.";
+                            + "what it made before that; undo_atoms removes them." + m_Also;
                     }
                     return VamMcpTools.Ok(m_Answer);
                 }
                 if (VpbMcpWorker.Clock() - m_Start < PendingAfterMs) return null;
                 m_Answer["pending"].AsBool = true;
                 m_Answer["note"] = "VPB is still importing (it spawns one atom a frame and waits for the person to settle); "
-                    + "undo_atoms works once it finishes.";
+                    + "undo_atoms works once it finishes." + m_Also;
                 return VamMcpTools.Ok(m_Answer);
             }
         }

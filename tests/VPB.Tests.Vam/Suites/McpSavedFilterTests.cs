@@ -206,6 +206,16 @@ namespace VPB.Tests
         }
 
         [Fact]
+        public void Deleting_a_merged_filter_says_merge_filters_rebuilds_it()
+        {
+            Save("A", "{\"category\":\"Hair\"}");
+            Save("B", "{\"category\":\"Scenes\"}");
+            Merge("\"filters\":[\"A\",\"B\"]");
+            JSONNode r = Ok(VpbMcpTagTools.DeleteTool, "{\"mode\":\"delete_filter\",\"filter\":\"A + B\"}");
+            Assert.Contains("merge_filters", r["unmapped"][0].Value);
+        }
+
+        [Fact]
         public void Merge_filters_names_the_merge_as_vpbs_panel_does()
         {
             Save("A", "{\"category\":\"Hair\"}");
