@@ -495,6 +495,41 @@ namespace VPB.Tests
             }
         }
 
+        private static List<string> Unmapped(JSONClass args)
+        {
+            var list = new List<string>();
+            foreach (JSONNode n in args["unmapped"].AsArray) list.Add(n.Value);
+            return list;
+        }
+
+        // Review B I-2: VPB's four tag modes (UserTagAvailMode). Untagged-only (2) and tagged-only (3) are
+        // exclusive presence browses that ignore the include/exclude tags (IsUserTagIncludeExcludeFilterArmed).
+        [Theory]
+        [InlineData(0, null)]
+        [InlineData(1, null)]
+        [InlineData(2, "untagged items only")]
+        [InlineData(3, "tagged items only")]
+        public void Saved_filter_tag_modes_map_or_are_named(int mode, string named)
+        {
+            QuickFilterEntry f = Filter("m", null, "red");
+            f.ExcludedUserTags = new List<string> { "blue" };
+            f.UserTagAvailFilterMode = mode;
+            JSONClass args = VpbMcpContentSearch.FilterToSearchArgs(f);
+            JSONClass search = args["search"].AsObject;
+            List<string> unmapped = Unmapped(args);
+            if (named == null)
+            {
+                Assert.Equal("red", search["tags"][0].Value);
+                Assert.Equal("blue", search["excludeTags"][0].Value);
+                Assert.Empty(unmapped);
+                return;
+            }
+            Assert.False(search.HasKey("tags"), "VPB ignores the tags in this mode, so search must not filter by them");
+            Assert.False(search.HasKey("excludeTags"), "VPB ignores the excluded tags in this mode");
+            Assert.Contains(named, unmapped);
+            Assert.Contains(unmapped, u => u.Contains("red") && u.Contains("blue") && u.Contains("ignore"));
+        }
+
         [Fact]
         public void The_tag_match_seam_reads_vpbs_own_setting()
         {

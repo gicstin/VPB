@@ -257,10 +257,15 @@ namespace VPB
         {
             var s = new JSONClass();
             var unmapped = new JSONArray();
+            // Untagged-only (2) and tagged-only (3) are exclusive browses: VPB ignores the filter's
+            // include/exclude tags in them (GalleryPanel.IsUserTagIncludeExcludeFilterArmed).
+            bool presence = f.UserTagAvailFilterMode == 2 || f.UserTagAvailFilterMode == 3;
+            JSONArray include = presence ? new JSONArray() : Strings(f.UserTags);
+            JSONArray exclude = presence ? new JSONArray() : Strings(f.ExcludedUserTags);
             // search refuses text without a tab, and a search with neither a tab nor user tags.
             bool tab = !string.IsNullOrEmpty(f.CategoryTitle);
             if (tab) s["category"] = f.CategoryTitle;
-            else if (f.UserTags == null || f.UserTags.Count == 0)
+            else if (include.Count == 0)
                 unmapped.Add("no gallery tab and no user tags: search needs one of them ('category' or 'tags')");
             if (!string.IsNullOrEmpty(f.SearchText))
             {
@@ -268,17 +273,23 @@ namespace VPB
                 else unmapped.Add("search text '" + f.SearchText + "' (search runs text in one gallery tab only)");
             }
             if (!string.IsNullOrEmpty(f.Creator)) s["creator"] = f.Creator;
-            if (f.UserTags != null && f.UserTags.Count > 0)
+            if (include.Count > 0)
             {
-                JSONArray tags = Strings(f.UserTags);
-                s["tags"] = tags;
+                s["tags"] = include;
                 // VPB has no per-filter AND/OR: its grid combines the tags by one global setting.
-                if (tags.Count >= 2) s["match"] = TagMatch();
+                if (include.Count >= 2) s["match"] = TagMatch();
             }
-            if (f.ExcludedUserTags != null && f.ExcludedUserTags.Count > 0) s["excludeTags"] = Strings(f.ExcludedUserTags);
+            if (exclude.Count > 0) s["excludeTags"] = exclude;
             if (f.Tags != null && f.Tags.Count > 0)
                 unmapped.Add("VaM content tags (" + string.Join(", ", f.Tags.ToArray()) + "): search filters user tags only");
-            if (f.UserTagAvailFilterMode == 2) unmapped.Add("untagged items only");
+            if (presence)
+            {
+                unmapped.Add(f.UserTagAvailFilterMode == 2 ? "untagged items only" : "tagged items only");
+                JSONArray ignored = Strings(f.UserTags);
+                foreach (JSONNode n in Strings(f.ExcludedUserTags)) ignored.Add("not " + n.Value);
+                if (ignored.Count > 0)
+                    unmapped.Add("user tags (" + Joined(ignored) + "): VPB ignores them in this mode");
+            }
 
             switch (f.BrowseHiddenMode)
             {
@@ -351,8 +362,16 @@ namespace VPB
         private static JSONArray Strings(List<string> items)
         {
             var a = new JSONArray();
+            if (items == null) return a;
             foreach (string s in items) if (!string.IsNullOrEmpty(s)) a.Add(s);
             return a;
+        }
+
+        private static string Joined(JSONArray items)
+        {
+            var parts = new List<string>();
+            foreach (JSONNode n in items) parts.Add(n.Value);
+            return string.Join(", ", parts.ToArray());
         }
 
         internal static VamMcpTools.Result ListSavedFilters()
