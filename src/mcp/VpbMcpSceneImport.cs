@@ -28,7 +28,7 @@ namespace VPB
         internal static Func<string, Donor> ReadScene;
         internal static Func<string, string> AtomType;
         internal static Func<string, Action> CaptureUndo;
-        /// <summary>The live object behind an atom name, so an undo never lands on a different atom of that name.</summary>
+        /// <summary>A token for the atom's current life (VpbMcpAtomLife: VaM pools atoms), so an undo never lands on a different atom of that name.</summary>
         internal static Func<string, object> AtomIdentity;
         /// <summary>Applies one part from a fresh donor preset (VaM's .NET has no six-argument Action).</summary>
         internal delegate void ApplyPart(VpbResourceType type, JSONClass preset, Donor donor, string from, string to, bool merge);
@@ -55,7 +55,7 @@ namespace VPB
         internal static void ResetSeams()
         {
             s_Undo.Clear();
-            AtomIdentity = uid => FindAtom(uid);
+            AtomIdentity = uid => VpbMcpAtomLife.TokenOf(FindAtom(uid));
             ReadScene = scene =>
             {
                 FileEntry e = null;
