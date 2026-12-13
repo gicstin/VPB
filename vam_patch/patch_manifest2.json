@@ -1,7 +1,7 @@
 {
     "ManifestVersion":  2,
-    "Version":  "0.32.920",
-    "BuiltUtc":  "2026-12-10T16:43:52Z",
+    "Version":  "0.32.921",
+    "BuiltUtc":  "2026-12-13T22:51:37Z",
     "Schema":  15,
     "Files":  [
                   {
@@ -157,7 +157,7 @@
                   {
                       "RelativePath":  "BepInEx/patchers/VPB.Patcher.dll",
                       "IsDirectory":  false,
-                      "Sha1":  "cd75e5927f46ddbacbbae202400e11332d79dd86",
+                      "Sha1":  "25baf1ac73655a4530d0e7eb6c8dec7333c9de16",
                       "Size":  23552
                   },
                   {
@@ -175,7 +175,7 @@
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/VPB.dll",
                       "IsDirectory":  false,
-                      "Sha1":  "cff0fcbec2a50d50dfff135f2fc8800e83a1ca51",
+                      "Sha1":  "49e529d77ad04679e2438db8c99a69f9172e7d14",
                       "Size":  6338048
                   },
                   {
