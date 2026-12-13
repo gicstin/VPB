@@ -158,9 +158,10 @@ namespace VPB
                 long ms = (DateTime.UtcNow.Ticks - failed) / TimeSpan.TicksPerMillisecond;
                 s.RecentFailure = ms >= 0 && ms < VamOnDemandLoader.FailedRetryCooldownMs;
             }
-            try { s.Locked = LockedPackagesManager.Instance != null && LockedPackagesManager.Instance.IsLocked(uid); } catch { }
+            string key = p != null && !string.IsNullOrEmpty(p.Uid) ? p.Uid : uid; // VPB's lists are case-sensitive
+            try { s.Locked = LockedPackagesManager.Instance != null && LockedPackagesManager.Instance.IsLocked(key); } catch { }
             try { s.Hidden = VpbHideIndex.IsPackageHidden(uid); } catch { }
-            try { s.AutoInstall = FileEntry.AutoInstallLookup.Contains(uid); } catch { }
+            try { s.AutoInstall = FileEntry.AutoInstallLookup.Contains(key); } catch { }
             HashSet<string> deps = LiveDependents(uid);
             s.Dependents = deps == null ? 0 : deps.Count;
             if (p != null) s.MissingDependencies = MissingInGraph(uid, LiveDependencyList, LiveResolve);

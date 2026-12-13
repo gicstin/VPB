@@ -407,6 +407,143 @@ namespace VPB.Tests
             }
         }
 
+        // Final review C1: VPB's dependency resolver falls back to the newest version, so a missing
+        // version must never stand in for an installed one (and dodge that one's lock).
+        [Fact]
+        public void Delete_never_falls_back_to_another_version()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 5);
+                LockedPackagesManager.Instance.SetLocked("A.P.5", true);
+                JSONNode r = Delete("{\"mode\":\"delete\",\"packages\":[\"A.P.1\"],\"force\":true}");
+                Assert.Empty((JSONArray)r["moved"]);
+                Assert.Equal(VpbMcpPackageDelete.NotInstalledReason, Row(r, "skipped", "A.P.1")["reason"].Value);
+                Assert.True(box.OnDisk("AddonPackages/A.P.5.var"));
+
+                JSONNode c = Check("{\"mode\":\"delete_check\",\"packages\":[\"A.P.1\"]}");
+                Assert.Equal("blocked", Verdict(c, "A.P.1")["verdict"].Value);
+            }
+        }
+
+        [Theory]
+        [InlineData("A.P.latest")]
+        [InlineData("A.P.min1")]
+        [InlineData("AddonPackages/A.P.1.var")]
+        [InlineData("../AddonPackages/A.P.1")]
+        public void Delete_takes_only_an_exact_package_id(string id)
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                JSONNode r = Delete("{\"mode\":\"delete\",\"packages\":[\"" + id + "\"]}");
+                Assert.Empty((JSONArray)r["moved"]);
+                Assert.True(box.OnDisk("AddonPackages/A.P.1.var"));
+            }
+        }
+
+        // Final review C1 / I2: VPB's locked list is case-sensitive; the MCP uses the package's own uid.
+        [Fact]
+        public void A_case_differing_id_meets_the_lock()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                LockedPackagesManager.Instance.SetLocked("A.P.1", true);
+                JSONNode r = Delete("{\"mode\":\"delete\",\"packages\":[\"a.p.1\"],\"force\":true}");
+                Assert.Empty((JSONArray)r["moved"]);
+                Assert.Equal("locked", Row(r, "skipped", "A.P.1")["reason"].Value);
+                Assert.True(box.OnDisk("AddonPackages/A.P.1.var"));
+            }
+        }
+
+        [Fact]
+        public void Lock_stores_the_packages_own_uid()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                JSONNode r = Load("{\"mode\":\"lock\",\"packages\":[\"a.p.1\"]}");
+                Assert.True(Has(r["updated"], "A.P.1"));
+                Assert.True(LockedPackagesManager.Instance.IsLocked("A.P.1"));
+            }
+        }
+
+        // Final review I3: an id that is not installed is reported, not counted as changed or unchanged.
+        [Fact]
+        public void Lock_and_auto_install_report_an_unknown_id()
+        {
+            using (var box = new Sandbox())
+            {
+                JSONNode r = Load("{\"mode\":\"lock\",\"packages\":[\"A.Typo.1\"]}");
+                Assert.True(Has(r["notFound"], "A.Typo.1"));
+                Assert.False(LockedPackagesManager.Instance.IsLocked("A.Typo.1"));
+
+                JSONNode a = Load("{\"mode\":\"auto_install_on\",\"packages\":[\"A.Typo.1\"]}");
+                Assert.True(Has(a["notFound"], "A.Typo.1"));
+                Assert.Empty((JSONArray)a["unchanged"]);
+            }
+        }
+
+        // An entry left for a package whose file is gone can still be cleared.
+        [Fact]
+        public void Unlock_clears_a_lock_on_a_package_no_longer_installed()
+        {
+            using (var box = new Sandbox())
+            {
+                LockedPackagesManager.Instance.SetLocked("A.Gone.1", true);
+                JSONNode r = Load("{\"mode\":\"unlock\",\"packages\":[\"A.Gone.1\"]}");
+                Assert.True(Has(r["updated"], "A.Gone.1"));
+                Assert.False(LockedPackagesManager.Instance.IsLocked("A.Gone.1"));
+            }
+        }
+
+        // Final review I1: an old version restores while a newer one is installed (VPB's OldVersions).
+        [Fact]
+        public void Restore_an_old_version_while_a_newer_one_is_installed()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 5);
+                box.Deleted("A.P.1.var", "OldVersions");
+                JSONNode r = Delete("{\"mode\":\"restore\",\"files\":[\"DeletedPackages/OldVersions/A.P.1.var\"]}");
+                Assert.Equal("AllPackages/A.P.1.var", Row(r, "moved", "A.P.1")["to"].Value);
+                Assert.True(box.OnDisk("AllPackages/A.P.1.var"));
+                Assert.True(box.OnDisk("AddonPackages/A.P.5.var"));
+            }
+        }
+
+        // Final review M2: Windows' *.var pattern also matches a longer extension such as .varbak.
+        [Fact]
+        public void Deleted_lists_only_dot_var_files()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Deleted("A.P.1.var");
+                box.Deleted("A.Q.1.varbak");
+                JSONNode r = Check("{\"mode\":\"deleted\"}");
+                Assert.Equal(1, ((JSONArray)r["files"]).Count);
+            }
+        }
+
+        // Final review M1: the timestamp does not follow the culture's time separator.
+        [Fact]
+        public void Deleted_modified_is_iso_whatever_the_culture()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Deleted("A.P.1.var");
+                var before = System.Threading.Thread.CurrentThread.CurrentCulture;
+                try
+                {
+                    System.Threading.Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("fi-FI");
+                    JSONNode r = Check("{\"mode\":\"deleted\"}");
+                    Assert.Matches(@"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", r["files"][0]["modified"].Value);
+                }
+                finally { System.Threading.Thread.CurrentThread.CurrentCulture = before; }
+            }
+        }
+
         // The live status read calls into VaM (not reachable here); the live check covers the read itself.
         [Fact]
         public void Status_reports_auto_install()

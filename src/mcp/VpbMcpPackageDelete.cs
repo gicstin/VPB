@@ -15,6 +15,7 @@ namespace VPB
     internal static class VpbMcpPackageDelete
     {
         internal const string InUseReason = "the open scene uses it; delete skips it unless force";
+        internal const string NotInstalledReason = "not installed: give an exact installed id, 'Creator.Package.<version>'";
 
         /// <summary>The open scene's own package (VPB's record of it).</summary>
         internal static Func<string> CurrentScenePackage = () => VamHookPlugin.CurrentScenePackageUid;
@@ -24,11 +25,42 @@ namespace VPB
 
         private static readonly Regex ClashStamp = new Regex(@"__\d{8}_\d{6}$");
 
-        /// <summary>VPB's verdict for each package, with the open-scene rule delete applies.</summary>
-        internal static List<GalleryPanel.DeleteVerdict> Classify(IEnumerable<string> uids)
+        private static readonly Regex ExactId = new Regex(@"^[^\\/.:]+\.[^\\/.:]+\.\d+$");
+
+        /// <summary>
+        /// The installed package's own uid for an exact id ('Creator.Package.<version>', any case), or
+        /// null. Never VPB's dependency resolver: that falls back to another version and takes .latest,
+        /// .minN and paths, so a missing id would stand in for (and skip the lock of) a different file.
+        /// </summary>
+        internal static string ExactUid(string id)
         {
+            if (string.IsNullOrEmpty(id) || !ExactId.IsMatch(id)) return null;
+            VarPackage p = null;
+            try { p = FileManager.GetPackage(id, false); } catch { }
+            if (p == null || !string.Equals(p.Uid, id, StringComparison.OrdinalIgnoreCase)) return null;
+            return p.Uid;
+        }
+
+        /// <summary>The verdicts for the exact ids, and the ids that are not installed packages.</summary>
+        internal static List<GalleryPanel.DeleteVerdict> Classify(JSONArray ids, List<string> notInstalled)
+        {
+            var uids = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string id in Unique(ids))
+            {
+                string uid = ExactUid(id);
+                if (uid == null) notInstalled.Add(id);
+                else if (seen.Add(uid)) uids.Add(uid);
+            }
             var inUse = new HashSet<string>(VpbMcpPackageMoves.InUseByScene() ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
-            return GalleryPanel.ClassifyForDelete(uids, CurrentScenePackage(), inUse, true);
+            List<GalleryPanel.DeleteVerdict> verdicts = GalleryPanel.ClassifyForDelete(uids, CurrentScenePackage(), inUse, true);
+            // VPB's path resolver can still redirect an exact id (its force-latest setting): refuse a
+            // move whose file is not the package named.
+            foreach (GalleryPanel.DeleteVerdict v in verdicts)
+                if (v.Blocked == null && !string.IsNullOrEmpty(v.Path)
+                    && !string.Equals(Path.GetFileNameWithoutExtension(v.Path), v.Package, StringComparison.OrdinalIgnoreCase))
+                    v.Blocked = "resolves to another file (" + v.Path.Replace('\\', '/') + ")";
+            return verdicts;
         }
 
         internal static bool InUse(GalleryPanel.DeleteVerdict v) { return v.LoadedScene || v.UsedByScene; }
@@ -46,7 +78,19 @@ namespace VPB
         internal static VamMcpTools.Result CheckDelete(VamMcpTools.Args a)
         {
             var rows = new JSONArray();
-            foreach (GalleryPanel.DeleteVerdict v in Classify(Unique((JSONArray)a.Node("packages"))))
+            var notInstalled = new List<string>();
+            List<GalleryPanel.DeleteVerdict> verdicts = Classify((JSONArray)a.Node("packages"), notInstalled);
+            foreach (string id in notInstalled)
+            {
+                var o = new JSONClass();
+                o["package"] = id;
+                o["verdict"] = "blocked";
+                o["reason"] = NotInstalledReason;
+                o["warnings"] = new JSONArray();
+                o["dependents"].AsInt = 0;
+                rows.Add(o);
+            }
+            foreach (GalleryPanel.DeleteVerdict v in verdicts)
             {
                 var o = new JSONClass();
                 o["package"] = v.Package;
@@ -92,7 +136,8 @@ namespace VPB
             var files = new List<FileInfo>();
             if (Directory.Exists(root))
                 foreach (string f in Directory.GetFiles(root, "*.var", SearchOption.AllDirectories))
-                    files.Add(new FileInfo(f));
+                    if (f.EndsWith(".var", StringComparison.OrdinalIgnoreCase))
+                        files.Add(new FileInfo(f));
             files.Sort((x, y) =>
             {
                 int t = y.LastWriteTimeUtc.CompareTo(x.LastWriteTimeUtc);
@@ -107,7 +152,7 @@ namespace VPB
                 o["file"] = Relative(vamRoot, files[i].FullName);
                 o["package"] = PackageOfFile(files[i].Name);
                 o["sizeBytes"].AsInt = (int)Math.Min(files[i].Length, int.MaxValue);
-                o["modified"] = files[i].LastWriteTimeUtc.ToString("yyyy-MM-ddTHH:mm:ssZ");
+                o["modified"] = files[i].LastWriteTimeUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
                 rows.Add(o);
             }
             var c = new JSONClass();
@@ -133,7 +178,10 @@ namespace VPB
             var skipped = new JSONArray();
             var warned = new JSONArray();
             var movedUids = new List<string>();
-            foreach (GalleryPanel.DeleteVerdict v in Classify(Unique((JSONArray)a.Node("packages"))))
+            var notInstalled = new List<string>();
+            List<GalleryPanel.DeleteVerdict> verdicts = Classify((JSONArray)a.Node("packages"), notInstalled);
+            foreach (string id in notInstalled) skipped.Add(Skip(id, null, NotInstalledReason));
+            foreach (GalleryPanel.DeleteVerdict v in verdicts)
             {
                 if (v.Blocked != null) { skipped.Add(Skip(v.Package, null, v.Blocked)); continue; }
                 if (InUse(v) && !force) { skipped.Add(Skip(v.Package, null, InUseReason)); continue; }
@@ -216,7 +264,7 @@ namespace VPB
             c["skipped"] = skipped;
             c["refreshed"].AsBool = moved.Count > 0;
             if (moved.Count > 0)
-                c["note"] = "Restored to AllPackages (VPB's library, loaded on demand); load_packages load puts a package in AddonPackages.";
+                c["note"] = "Restored to AllPackages (VPB's library, loaded on demand); load_packages load puts a package in AddonPackages. check_packages status can read missing for a few calls while VPB's scan runs.";
             return VamMcpTools.Ok(c);
         }
 
@@ -226,14 +274,20 @@ namespace VPB
             LockedPackagesManager m = LockedPackagesManager.Instance;
             var changed = new List<string>();
             var unchanged = new List<string>();
-            foreach (string uid in Unique((JSONArray)a.Node("packages")))
+            var notFound = new List<string>();
+            foreach (string id in Unique((JSONArray)a.Node("packages")))
             {
+                // VPB's list is case-sensitive and keyed by the package's own uid. unlock also clears an
+                // entry left for a package that is no longer installed.
+                string uid = ExactUid(id);
+                if (uid == null && !locked && m.IsLocked(id)) uid = id;
+                if (uid == null) { notFound.Add(id); continue; }
                 if (m.IsLocked(uid) == locked) { unchanged.Add(uid); continue; }
                 m.SetLocked(uid, locked, false);
                 changed.Add(uid);
             }
             if (changed.Count > 0) m.Save();
-            return Changes(changed, unchanged, "now");
+            return Changes(changed, unchanged, notFound, "now");
         }
 
         /// <summary>
@@ -244,36 +298,51 @@ namespace VPB
         {
             var changed = new List<string>();
             var unchanged = new List<string>();
+            var notFound = new List<string>();
             bool whitelistDirty = false;
-            foreach (string uid in Unique((JSONArray)a.Node("packages")))
+            foreach (string id in Unique((JSONArray)a.Node("packages")))
             {
+                string uid = ExactUid(id);
+                if (uid == null) { notFound.Add(id); continue; }
                 GalleryPanel.AutoInstallStep step = GalleryPanel.SetPackageAutoInstall(uid, on);
                 if (step.ScanWhitelist) whitelistDirty = true;
                 (step.Any ? changed : unchanged).Add(uid);
             }
             if (changed.Count > 0) AutoLoadPackagesManager.Instance.Save();
             if (whitelistDirty) ScanWhitelistManager.Instance.Save();
-            return Changes(changed, unchanged, "next_start");
+            return Changes(changed, unchanged, notFound, "next_start");
         }
 
-        private static VamMcpTools.Result Changes(List<string> changed, List<string> unchanged, string effective)
+        private static VamMcpTools.Result Changes(List<string> changed, List<string> unchanged, List<string> notFound, string effective)
         {
             var c = new JSONClass();
-            var ch = new JSONArray();
-            foreach (string s in changed) ch.Add(s);
-            var un = new JSONArray();
-            foreach (string s in unchanged) un.Add(s);
-            c["updated"] = ch;
-            c["unchanged"] = un;
+            c["updated"] = Strings(changed);
+            c["unchanged"] = Strings(unchanged);
+            c["notFound"] = Strings(notFound);
             c["takesEffect"] = effective;
             return VamMcpTools.Ok(c);
         }
 
-        /// <summary>The package is on disk where VaM or VPB finds it (VPB's own resolver).</summary>
+        private static JSONArray Strings(List<string> items)
+        {
+            var a = new JSONArray();
+            foreach (string s in items) a.Add(s);
+            return a;
+        }
+
+        /// <summary>
+        /// This exact package is installed: its file is in AddonPackages or AllPackages, or VPB has it
+        /// registered at a path that exists. Another version of it does not count.
+        /// </summary>
         internal static Func<string, bool> Present = uid =>
         {
-            string p = GalleryPanel.ResolveVarPathForUid(uid);
-            return !string.IsNullOrEmpty(p) && File.Exists(p);
+            string root = Directory.GetCurrentDirectory();
+            if (File.Exists(Path.Combine(Path.Combine(root, "AddonPackages"), uid + ".var"))) return true;
+            if (File.Exists(Path.Combine(Path.Combine(root, "AllPackages"), uid + ".var"))) return true;
+            if (ExactUid(uid) == null) return false;
+            VarPackage p = null;
+            try { p = FileManager.GetPackage(uid, false); } catch { }
+            return p != null && !string.IsNullOrEmpty(p.Path) && File.Exists(p.Path);
         };
 
         private static JSONClass Skip(string package, string file, string reason)

@@ -498,7 +498,8 @@ namespace VPB
                     "refreshed", B, "note", S,
                     "before", state, "after", state, "changed", B, "takesEffect", S,
                     "scheduled", B, "ran", B,
-                    "updated", VpbMcpTagTools.StringList, "unchanged", VpbMcpTagTools.StringList);
+                    "updated", VpbMcpTagTools.StringList, "unchanged", VpbMcpTagTools.StringList,
+                    "notFound", VpbMcpTagTools.StringList);
             }
             if (tool == DeleteTool)
                 return VpbMcpTagTools.Obj(
