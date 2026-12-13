@@ -16,12 +16,15 @@ namespace VPB
         internal static Func<QuickFilterSettings> Store;
         /// <summary>A gallery tab's path from its title (VPB applies a filter's tab by path), or null.</summary>
         internal static Func<string, string> CategoryPathOf;
+        /// <summary>VPB's open filter panels re-read the list (what its own UI does after each change).</summary>
+        internal static Action RefreshPanels;
 
         static VpbMcpSavedFilters() { ResetSeams(); }
 
         internal static void ResetSeams()
         {
             Store = () => QuickFilterSettings.Instance;
+            RefreshPanels = GalleryPanel.RefreshOpenQuickFilterPanels;
             CategoryPathOf = title =>
             {
                 Gallery g = Gallery.singleton;
@@ -170,6 +173,7 @@ namespace VPB
             if (e == null) return VamMcpTools.Error(problem);
             e.Name = name;
             Store().AddFilter(e);
+            RefreshPanels();
             return VamMcpTools.Ok(Described(e));
         }
 
@@ -182,6 +186,7 @@ namespace VPB
             if (to.Length == 0) return VamMcpTools.Error("'newName' must not be empty");
             if (to != name && Find(to) != null) return VamMcpTools.Error("a saved filter named '" + to + "' already exists");
             Store().RenameFilter(e, to);
+            RefreshPanels();
             var c = new JSONClass();
             c["filter"] = e.Name;
             c["before"] = name;
@@ -196,6 +201,7 @@ namespace VPB
             if (e == null) return Missing(name);
             bool was = e.Pinned;
             Store().SetPinned(e, pinned);
+            RefreshPanels();
             var c = new JSONClass();
             c["filter"] = e.Name;
             c["previous"].AsBool = was;
@@ -218,6 +224,7 @@ namespace VPB
             }
             c["pinned"].AsBool = e.Pinned;
             Store().RemoveFilter(e);
+            RefreshPanels();
             if (Find(name) != null) return VamMcpTools.Error("VPB kept the filter '" + name + "'");
             c["gone"].AsBool = true;
             return VamMcpTools.Ok(c);

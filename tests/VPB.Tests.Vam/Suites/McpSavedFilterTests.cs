@@ -16,12 +16,14 @@ namespace VPB.Tests
     {
         private readonly TempInstall _install = new TempInstall("filters");
         private readonly QuickFilterSettings _store;
+        private int _refreshes;
 
         public McpSavedFilterTests(VamFixture vam)
         {
             _store = new QuickFilterSettings();
             _store.Filters.Clear();
             VpbMcpSavedFilters.Store = () => _store;
+            VpbMcpSavedFilters.RefreshPanels = () => _refreshes++;
             VpbMcpSavedFilters.CategoryPathOf = title => title == "Hair" ? "Custom/Hair" : title == "Scenes" ? "Saves/scene" : null;
         }
 
@@ -167,6 +169,24 @@ namespace VPB.Tests
             Assert.True(r["gone"].AsBool);
             Save("Blondes", r["search"].ToString());
             Assert.Equal(before, VpbMcpContentSearch.FilterToSearchArgs(Named("Blondes"))["search"].ToString());
+        }
+
+        [Fact]
+        public void Each_change_refreshes_vpbs_open_filter_panels_once()
+        {
+            // Review W2 minor 13: VPB's own UI calls Refresh after every AddFilter, rename, pin and remove;
+            // without it an open filter panel shows the old list.
+            Save("A", "{\"category\":\"Hair\"}");
+            Assert.Equal(1, _refreshes);
+            Ok(VpbMcpTagTools.OrganiseTool, "{\"mode\":\"rename_filter\",\"filter\":\"A\",\"newName\":\"B\"}");
+            Assert.Equal(2, _refreshes);
+            Ok(VpbMcpTagTools.OrganiseTool, "{\"mode\":\"pin_filter\",\"filter\":\"B\"}");
+            Assert.Equal(3, _refreshes);
+            Ok(VpbMcpTagTools.DeleteTool, "{\"mode\":\"delete_filter\",\"filter\":\"B\"}");
+            Assert.Equal(4, _refreshes);
+            Assert.Equal("error", VpbMcpTagTools.Run(VpbMcpTagTools.DeleteTool,
+                new VamMcpToolkit.VamMcpTools.Args((JSONClass)JSON.Parse("{\"mode\":\"delete_filter\",\"filter\":\"B\"}"))).Status);
+            Assert.Equal(4, _refreshes);
         }
 
         [Fact]

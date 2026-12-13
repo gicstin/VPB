@@ -25,7 +25,15 @@ namespace VPB
             public string HostUid;
         }
 
-        internal static Func<string, Donor> ReadScene;
+        /// <summary>A donor scene's text, read on the main thread (VaM's file entries), parsed later on a worker.</summary>
+        internal sealed class RawDonor
+        {
+            public string Text;
+            public FileEntry Entry;
+            public string HostUid;
+        }
+
+        internal static Func<string, RawDonor> ReadRaw;
         internal static Func<string, string> AtomType;
         internal static Func<string, Action> CaptureUndo;
         /// <summary>A token for the atom's current life (VpbMcpAtomLife: VaM pools atoms), so an undo never lands on a different atom of that name.</summary>
@@ -56,21 +64,17 @@ namespace VPB
         {
             s_Undo.Clear();
             AtomIdentity = uid => VpbMcpAtomLife.TokenOf(FindAtom(uid));
-            ReadScene = scene =>
+            ReadRaw = scene =>
             {
                 FileEntry e = null;
                 try { e = FileManager.GetFileEntry(scene, true); } catch { e = null; }
                 if (e == null) return null;
-                JSONClass parsed = null;
-                using (FileEntryStreamReader r = e.OpenStreamReader())
-                {
-                    JSONNode n = JSON.Parse(r.ReadToEnd());
-                    parsed = n == null ? null : n.AsObject;
-                }
-                if (parsed == null) return null;
+                string text;
+                using (FileEntryStreamReader r = e.OpenStreamReader()) text = r.ReadToEnd();
                 VarFileEntry v = e as VarFileEntry;
-                return new Donor { Scene = parsed, Entry = e, HostUid = v != null && v.Package != null ? v.Package.Uid : null };
+                return new RawDonor { Text = text, Entry = e, HostUid = v != null && v.Package != null ? v.Package.Uid : null };
             };
+
             AtomType = uid =>
             {
                 Atom a = FindAtom(uid);
@@ -81,15 +85,7 @@ namespace VPB
             {
                 VPBConfig c = VPBConfig.Instance;
                 GalleryPanel.ApplyImportSlice(type, preset, donor.Entry, FindAtom(to), donor.HostUid,
-                    new GalleryPanel.ImportSliceOptions
-                    {
-                        // Appearance follows the user's VPB clothing setting, as the sidebar's Import does.
-                        AppearanceMode = VpbImportSource.SidebarClothingMode(false,
-                            c != null ? c.AppearanceClothingApplyMode : "replace"),
-                        MergeClothingOrHair = merge,
-                        SourceAtomId = from,
-                        SuppressScale = c != null && c.SuppressAppearanceScaleChange,
-                    });
+                    SliceOptions(from, merge, c != null && c.SuppressAppearanceScaleChange));
             };
             StartPose = (to, apply) =>
             {
@@ -104,6 +100,21 @@ namespace VPB
         internal static JSONClass DonorPreset(JSONClass scene, string from)
         {
             return VpbImportSource.Clone(VpbImportSource.Preset(scene, VpbImportSourceKind.Scene, from));
+        }
+
+        /// <summary>The import sidebar's options as it stands untouched, with the caller's donor and merge choice.
+        /// Appearance follows the user's VPB clothing setting, as the sidebar's Import does.</summary>
+        internal static GalleryPanel.ImportSliceOptions SliceOptions(string from, bool merge, bool suppressScale)
+        {
+            VPBConfig c = VPBConfig.Instance;
+            return new GalleryPanel.ImportSliceOptions
+            {
+                AppearanceMode = VpbImportSource.SidebarClothingMode(false,
+                    c != null ? c.AppearanceClothingApplyMode : "replace"),
+                MergeClothingOrHair = merge,
+                SourceAtomId = from,
+                SuppressScale = suppressScale,
+            };
         }
 
         private static IEnumerator PoseWhenSettled(string to, Action apply)
@@ -161,22 +172,69 @@ namespace VPB
             return string.IsNullOrEmpty(id) ? "Person_" + i : id;
         }
 
-        private static Donor Read(string scene, out VamMcpTools.Result error)
+        private static VamMcpTools.Result Unreadable(string scene)
         {
-            error = null;
-            Donor d = null;
-            try { d = ReadScene(scene); } catch { d = null; }
-            if (d == null || d.Scene == null)
-                error = VamMcpTools.Error("VPB cannot read the scene '" + scene + "': give 'Saves/scene/<name>.json' or "
-                    + "'Creator.Package.<version>:/Saves/scene/<name>.json', as find_content returns it");
-            return d;
+            return VamMcpTools.Error("VPB cannot read the scene '" + scene + "': give 'Saves/scene/<name>.json' or "
+                + "'Creator.Package.<version>:/Saves/scene/<name>.json', as find_content returns it");
         }
 
-        private static VamMcpTools.Result PeopleIn(VamMcpTools.Args a)
+        /// <summary>
+        /// Reads the donor scene's text on the main thread (VaM's file entries) and parses it on a worker, as
+        /// VPB's import sidebar does (ImportSceneJsonLoadRoutine), then runs the mode's work on the main thread.
+        /// </summary>
+        private sealed class DonorJob : VamMcpTools.Job
         {
-            VamMcpTools.Result error;
-            Donor d = Read(a.Str("scene"), out error);
-            if (error != null) return error;
+            internal const long MaxParseMs = 60000;
+            private readonly string m_Scene;
+            private readonly Func<Donor, VamMcpTools.Result> m_Then;
+            private readonly object m_Lock = new object();
+            private RawDonor m_Raw;
+            private bool m_Started, m_Parsed;
+            private JSONClass m_Json;
+            private long m_StartMs;
+
+            internal DonorJob(string scene, Func<Donor, VamMcpTools.Result> then) { m_Scene = scene; m_Then = then; }
+
+            public override int MaxSteps { get { return int.MaxValue; } }
+
+            public override VamMcpTools.Result Step()
+            {
+                if (!m_Started)
+                {
+                    m_Started = true;
+                    try { m_Raw = ReadRaw(m_Scene); } catch { m_Raw = null; }
+                    if (m_Raw == null || string.IsNullOrEmpty(m_Raw.Text)) return Unreadable(m_Scene);
+                    m_StartMs = VpbMcpWorker.Clock();
+                    string text = m_Raw.Text;
+                    VpbMcpWorker.Start(() =>
+                    {
+                        JSONClass json = null;
+                        try { JSONNode n = JSON.Parse(text); json = n == null ? null : n.AsObject; }
+                        catch { json = null; }
+                        lock (m_Lock) { m_Json = json; m_Parsed = true; }
+                    });
+                }
+                bool parsed;
+                JSONClass scene;
+                lock (m_Lock) { parsed = m_Parsed; scene = m_Json; }
+                if (!parsed)
+                {
+                    if (VpbMcpWorker.Clock() - m_StartMs > MaxParseMs)
+                        return VamMcpTools.Error("VPB took over " + (MaxParseMs / 1000) + " s to parse the scene '" + m_Scene + "'; nothing was changed");
+                    return null;
+                }
+                if (scene == null) return Unreadable(m_Scene);
+                return m_Then(new Donor { Scene = scene, Entry = m_Raw.Entry, HostUid = m_Raw.HostUid });
+            }
+        }
+
+        private static VamMcpTools.Job PeopleStart(VamMcpTools.Args a)
+        {
+            return new DonorJob(a.Str("scene"), d => PeopleIn(a, d));
+        }
+
+        private static VamMcpTools.Result PeopleIn(VamMcpTools.Args a, Donor d)
+        {
             var list = new JSONArray();
             foreach (string p in People(d.Scene)) list.Add(p);
             var r = new JSONClass();
@@ -193,10 +251,16 @@ namespace VPB
             return null;
         }
 
-        private static VamMcpTools.Result Import(VamMcpTools.Args a)
+        private static VamMcpTools.Job ImportStart(VamMcpTools.Args a)
         {
-            string scene = a.Str("scene"), from = a.Str("from"), to = a.Str("to");
-            var wanted = new HashSet<string>(StringComparer.Ordinal);
+            // Refuse a bad call before reading a large scene.
+            VamMcpTools.Result error = WantedParts(a, new HashSet<string>(StringComparer.Ordinal)) ?? Person(a.Str("to"));
+            if (error != null) return new VpbMcpModeTool.DoneJob(error);
+            return new DonorJob(a.Str("scene"), d => Import(a, d));
+        }
+
+        private static VamMcpTools.Result WantedParts(VamMcpTools.Args a, HashSet<string> wanted)
+        {
             foreach (JSONNode n in (JSONArray)a.Node("parts"))
             {
                 if (Array.IndexOf(Parts, n.Value) < 0)
@@ -204,9 +268,15 @@ namespace VPB
                         + "); other atoms and linked CUAs stay in VPB's import sidebar");
                 wanted.Add(n.Value);
             }
-            VamMcpTools.Result error = Person(to);
-            if (error != null) return error;
-            Donor d = Read(scene, out error);
+            return null;
+        }
+
+        private static VamMcpTools.Result Import(VamMcpTools.Args a, Donor d)
+        {
+            string scene = a.Str("scene"), from = a.Str("from"), to = a.Str("to");
+            var wanted = new HashSet<string>(StringComparer.Ordinal);
+            // Checked again: the person may have gone while the scene was parsed.
+            VamMcpTools.Result error = WantedParts(a, wanted) ?? Person(to);
             if (error != null) return error;
             if (!People(d.Scene).Contains(from))
                 return VamMcpTools.Error("the scene has no Person '" + from + "' (import_from_scene people lists them)");
@@ -278,12 +348,15 @@ namespace VPB
 
         private static readonly VpbMcpModeTool Modes = new VpbMcpModeTool(Tool, new[]
         {
-            new VpbMcpModeTool.Mode("people", new[] { "scene" }, new string[0], PeopleIn),
-            new VpbMcpModeTool.Mode("import", new[] { "scene", "from", "to", "parts" }, new[] { "mergeClothingAndHair" }, Import),
+            new VpbMcpModeTool.Mode("people", new[] { "scene" }, new string[0], (Func<VamMcpTools.Args, VamMcpTools.Job>)PeopleStart),
+            new VpbMcpModeTool.Mode("import", new[] { "scene", "from", "to", "parts" }, new[] { "mergeClothingAndHair" },
+                (Func<VamMcpTools.Args, VamMcpTools.Job>)ImportStart),
             new VpbMcpModeTool.Mode("undo", new[] { "to" }, new string[0], Undo),
         }, new[] { "scene", "from", "to", "parts", "mergeClothingAndHair" }, ValueProblem);
 
-        internal static VamMcpTools.Result Run(VamMcpTools.Args a) { return Modes.Run(a); }
+        internal static VamMcpTools.Result Run(VamMcpTools.Args a) { return Modes.RunToEnd(a); }
+
+        internal static VamMcpTools.Job Start(VamMcpTools.Args a) { return Modes.StartJob(a); }
 
         private static string ValueProblem(string arg, VamMcpTools.Args a)
         {

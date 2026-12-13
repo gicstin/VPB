@@ -26,7 +26,10 @@ namespace VPB
         private Stopwatch m_Watch;
 
         private readonly long m_MaxAgeMs;
-        private Stopwatch m_ResultAge;
+        private long m_ResultAtMs;
+        private bool m_HasResultAt;
+        // Bumped by Reset: a worker started before it never publishes.
+        private int m_Generation;
 
         /// <param name="maxAgeMs">0: kept while the key holds; otherwise also redone once older than this.</param>
         internal VpbMcpBackground(string name, Func<TWork> work, Func<TWork, TResult> finish, Func<long> key, long maxAgeMs = 0)
@@ -38,10 +41,10 @@ namespace VPB
             m_MaxAgeMs = maxAgeMs;
         }
 
-        private bool Fresh { get { return m_MaxAgeMs <= 0 || (m_ResultAge != null && m_ResultAge.ElapsedMilliseconds < m_MaxAgeMs); } }
+        private bool Fresh { get { return m_MaxAgeMs <= 0 || (m_HasResultAt && VpbMcpWorker.Clock() - m_ResultAtMs < m_MaxAgeMs); } }
 
         /// <summary>Seconds since the kept result was made (0 when there is none).</summary>
-        internal int AgeSec { get { lock (m_Lock) return m_ResultAge == null ? 0 : (int)(m_ResultAge.ElapsedMilliseconds / 1000); } }
+        internal int AgeSec { get { lock (m_Lock) return m_HasResultAt ? (int)((VpbMcpWorker.Clock() - m_ResultAtMs) / 1000) : 0; } }
 
         /// <summary>The kept result, if any (a caller may edit it, e.g. drop what it moved).</summary>
         internal TResult Kept { get { lock (m_Lock) return m_Result; } }
@@ -57,6 +60,8 @@ namespace VPB
                 m_Result = null;
                 m_StartKey = long.MinValue;
                 m_ResultKey = long.MinValue;
+                m_HasResultAt = false;
+                m_Generation++;
             }
         }
 
@@ -67,11 +72,13 @@ namespace VPB
         internal TResult Poll(out string error)
         {
             long now = m_Key();
+            int generation;
             lock (m_Lock)
             {
                 TResult ready = TakeFinished(now, out error);
                 if (ready != null || error != null) return ready;
                 if (m_Running) return null;
+                generation = m_Generation;
                 m_Running = true;
                 m_StartKey = now;
                 m_Watch = Stopwatch.StartNew();
@@ -84,7 +91,7 @@ namespace VPB
                 catch (Exception ex) { err = ex.Message; }
                 lock (m_Lock)
                 {
-                    if (!m_Running) return; // Reset while it ran
+                    if (!m_Running || generation != m_Generation) return; // Reset while it ran
                     m_Done = done;
                     m_Error = err;
                     m_Running = false;
@@ -111,7 +118,8 @@ namespace VPB
             if (m_StartKey != now) return null; // the key changed while it ran: the caller starts another
             m_Result = m_Finish(done);
             m_ResultKey = now;
-            m_ResultAge = Stopwatch.StartNew();
+            m_ResultAtMs = VpbMcpWorker.Clock();
+            m_HasResultAt = true;
             LogUtil.LogWarning("[VPB] MCP " + m_Name + " done in " + (m_Watch != null ? m_Watch.ElapsedMilliseconds : 0)
                 + " ms (off the main thread)");
             return m_Result;
@@ -123,6 +131,9 @@ namespace VPB
     {
         internal static readonly Action<Action> Pool = work => System.Threading.ThreadPool.QueueUserWorkItem(_ => work());
         internal static Action<Action> Start = Pool;
+        /// <summary>Milliseconds on a monotonic clock (a seam: tests move it).</summary>
+        internal static readonly Func<long> Monotonic = () => Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency;
+        internal static Func<long> Clock = Monotonic;
     }
 
     /// <summary>A job that polls a background read until it is ready or WaitMs passes, then answers pending.</summary>

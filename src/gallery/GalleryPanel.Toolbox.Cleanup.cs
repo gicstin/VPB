@@ -775,6 +775,14 @@ namespace VPB
         /// <summary>One var file scan at a time (the hash cache and diag counters are shared).</summary>
         private static readonly object s_VarFileScanLock = new object();
 
+        /// <summary>True while a var file scan runs (e.g. an MCP tool's, on a worker thread).</summary>
+        internal static bool IsVarCleanupScanRunning()
+        {
+            if (!System.Threading.Monitor.TryEnter(s_VarFileScanLock)) return true;
+            System.Threading.Monitor.Exit(s_VarFileScanLock);
+            return false;
+        }
+
         /// <summary>
         /// Duplicate, OldVersion and bad-name Damaged from the .var files in AllPackages and AddonPackages.
         /// File system and hashing only, so it is safe on a worker thread; it can take long on a big
@@ -1360,6 +1368,13 @@ namespace VPB
             var sw = Stopwatch.StartNew();
 
             bool loadedFromCache = TryLoadCleanupCandidatesFromCache(testMode);
+            if (!loadedFromCache && IsVarCleanupScanRunning())
+            {
+                // Another scan (an MCP tool's, on a worker) holds the scan lock; waiting for it here
+                // would freeze VaM until it finishes.
+                ShowTemporaryStatus("A package scan is already running; try again when it finishes.", 3f);
+                return;
+            }
             if (!loadedFromCache)
             {
                 cleanupCandidatesAll.Clear();

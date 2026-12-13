@@ -29,9 +29,8 @@ namespace VPB.Tests
 
         public McpSceneImportTests(VamFixture vam)
         {
-            VpbMcpSceneImport.ReadScene = scene => scene == Scene
-                ? new VpbMcpSceneImport.Donor { Scene = (JSONClass)JSON.Parse(SceneJson) }
-                : null;
+            VpbMcpWorker.Start = work => work();
+            VpbMcpSceneImport.ReadRaw = scene => scene == Scene ? new VpbMcpSceneImport.RawDonor { Text = SceneJson } : null;
             VpbMcpSceneImport.AtomType = uid => uid == "Person" ? "Person" : uid == "Cube" ? "Cube" : null;
             VpbMcpSceneImport.CaptureUndo = uid => { _capturedFirst = _applied.Count == 0; return () => _undone++; };
             VpbMcpSceneImport.Apply = (type, preset, donor, from, to, merge) =>
@@ -82,6 +81,8 @@ namespace VPB.Tests
 
         public void Dispose()
         {
+            VpbMcpWorker.Start = VpbMcpWorker.Pool;
+            VpbMcpWorker.Clock = VpbMcpWorker.Monotonic;
             VpbMcpSceneImport.ResetSeams();
         }
 
@@ -156,6 +157,77 @@ namespace VPB.Tests
             Assert.Equal("error", r.Status);
             Assert.Contains(named, r.Message);
             Assert.Empty(_applied);
+        }
+
+        [Fact]
+        public void A_part_is_applied_with_the_sidebars_defaults_and_the_callers_choices()
+        {
+            // What the sidebar applies with its options untouched, plus from / merge / VPB's scale setting.
+            GalleryPanel.ImportSliceOptions o = VpbMcpSceneImport.SliceOptions("Base", true, true);
+            Assert.Equal("Base", o.SourceAtomId);
+            Assert.True(o.MergeClothingOrHair);
+            Assert.True(o.SuppressScale);
+            Assert.Null(o.PluginKeys);              // every plugin of the donor
+            Assert.Null(o.DeleteTargetCUAs);        // the target's CUAs are kept
+            Assert.False(o.ClearExistingPlugins);
+            Assert.False(o.SuppressClothingLoad);
+            Assert.True(o.OnlySuppressRealClothing);
+
+            GalleryPanel.ImportSliceOptions replace = VpbMcpSceneImport.SliceOptions("Girl", false, false);
+            Assert.Equal("Girl", replace.SourceAtomId);
+            Assert.False(replace.MergeClothingOrHair);
+            Assert.False(replace.SuppressScale);
+        }
+
+        [Fact]
+        public void The_donor_scene_is_parsed_on_a_worker_not_on_vams_main_thread()
+        {
+            // Review W2 minor 11: a multi-MB scene parsed in one call stalls VaM; VPB's sidebar parses it on a
+            // thread-pool worker, so the tool does too and answers once it is parsed.
+            var held = new List<Action>();
+            VpbMcpWorker.Start = work => held.Add(work);
+            VamMcpTools.Job job = VpbMcpSceneImport.Start(Args("{\"mode\":\"people\",\"scene\":\"" + Scene + "\"}"));
+            Assert.Null(job.Step());
+            Assert.Single(held);
+            held[0]();
+            VamMcpTools.Result r = job.Step();
+            Assert.Equal("ok", r.Status);
+            Assert.Contains("Anna", r.Content["people"].ToString());
+        }
+
+        [Fact]
+        public void An_import_applies_nothing_until_the_donor_is_parsed()
+        {
+            var held = new List<Action>();
+            VpbMcpWorker.Start = work => held.Add(work);
+            VamMcpTools.Job job = VpbMcpSceneImport.Start(Args("{\"mode\":\"import\",\"scene\":\"" + Scene
+                + "\",\"from\":\"Anna\",\"to\":\"Person\",\"parts\":[\"hair\"]}"));
+            Assert.Null(job.Step());
+            Assert.Empty(_applied);
+            held[0]();
+            Assert.Equal("ok", job.Step().Status);
+            Assert.Equal(new[] { "Hair" }, _applied.ToArray());
+        }
+
+        [Fact]
+        public void A_scene_that_takes_over_a_minute_to_parse_is_given_up_without_a_change()
+        {
+            long now = 1000;
+            VpbMcpWorker.Clock = () => now;
+            VpbMcpWorker.Start = work => { };
+            VamMcpTools.Job job = VpbMcpSceneImport.Start(Args("{\"mode\":\"import\",\"scene\":\"" + Scene
+                + "\",\"from\":\"Anna\",\"to\":\"Person\",\"parts\":[\"hair\"]}"));
+            Assert.Null(job.Step());
+            now += 60001;
+            VamMcpTools.Result r = job.Step();
+            Assert.Equal("error", r.Status);
+            Assert.Contains("nothing was changed", r.Message);
+            Assert.Empty(_applied);
+        }
+
+        private static VamMcpTools.Args Args(string json)
+        {
+            return new VamMcpTools.Args((JSONClass)JSON.Parse(json));
         }
 
         [Fact]

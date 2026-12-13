@@ -24,6 +24,8 @@ namespace VPB.Tests
         private bool _texturesBusy;
         private ImageLoadingMgr.ZstdStats _compression = new ImageLoadingMgr.ZstdStats();
         private int _compressStarts;
+        private long _now = 5000000;
+        private bool _compressionStarts = true;
         private int _cancels;
         private int _reads;
 
@@ -33,6 +35,7 @@ namespace VPB.Tests
             Directory.CreateDirectory(_cacheDir);
             VpbMcpCache.Reset();
             VpbMcpWorker.Start = work => work();
+            VpbMcpWorker.Clock = () => _now;
             VpbMcpCache.CacheRoot = () => _cacheDir;
             VpbMcpCache.ReadSizes = () => { _reads++; return new VpbMcpCache.Sizes { NativeBytes = 3000, ZstdBytes = 1000, Compressible = 4 }; };
             VpbMcpCache.ReadStale = () => new List<VpbMcpCache.StaleFile>(_stale);
@@ -52,7 +55,11 @@ namespace VPB.Tests
                 _batches.Add((purge ? "purge:" : "build:") + string.Join(",", scenes.ToArray()) + "|" + string.Join(",", packages.ToArray()));
                 return null;
             };
-            VpbMcpCache.StartCompression = () => _compressStarts++;
+            VpbMcpCache.StartCompression = () =>
+            {
+                _compressStarts++;
+                if (_compressionStarts) _compression = new ImageLoadingMgr.ZstdStats { IsRunning = true };
+            };
             VpbMcpCache.CancelWork = () => _cancels++;
         }
 
@@ -78,6 +85,7 @@ namespace VPB.Tests
         public void Dispose()
         {
             VpbMcpWorker.Start = VpbMcpWorker.Pool;
+            VpbMcpWorker.Clock = VpbMcpWorker.Monotonic;
             VpbMcpCache.ResetSeams();
             VpbMcpCache.Reset();
             _install.Dispose();
@@ -163,10 +171,13 @@ namespace VPB.Tests
         [Fact]
         public void Status_says_how_old_its_reading_is()
         {
+            CheckCache("{\"mode\":\"status\"}");
+            _now += 125000;
             JSONNode r = CheckCache("{\"mode\":\"status\"}");
             // Check the key first: reading a missing key through SimpleJSON's indexer adds it.
             Assert.Contains("\"readAgoSec\"", r.ToString());
-            Assert.True(r["readAgoSec"].AsInt >= 0);
+            Assert.Equal(125, r["readAgoSec"].AsInt);
+            Assert.Equal(1, _reads);
         }
 
         [Fact]
@@ -226,11 +237,23 @@ namespace VPB.Tests
         }
 
         [Fact]
-        public void Cancel_stops_vpbs_cache_work()
+        public void Cancel_stops_vpbs_running_cache_work()
         {
+            _texturesBusy = true;
             JSONNode r = Textures("{\"mode\":\"cancel\"}");
             Assert.Equal(1, _cancels);
+            Assert.True(r["wasRunning"].AsBool);
+        }
+
+        [Fact]
+        public void Cancel_with_nothing_running_cancels_nothing()
+        {
+            // Review W2 minor 9: VPB's own cancel acts on the active job only; with none, a cancel
+            // would still kill VPB's on-demand zstd writer processes.
+            JSONNode r = Textures("{\"mode\":\"cancel\"}");
+            Assert.Equal(0, _cancels);
             Assert.False(r["wasRunning"].AsBool);
+            Assert.Contains("nothing", r["note"].Value);
         }
 
         // ---- purge_cache ----
@@ -353,6 +376,17 @@ namespace VPB.Tests
             Assert.True(r["started"].AsBool);
             Assert.True(r["deletesOriginals"].AsBool);
             Assert.Equal(1, _compressStarts);
+        }
+
+        [Fact]
+        public void Compress_says_so_when_vpb_did_not_start()
+        {
+            // Review W2 minor 8: VPB returns silently when its image manager is not up or VaM's cache
+            // folder is missing; started must come from VPB's own stats, not be assumed.
+            _compressionStarts = false;
+            VamMcpTools.Result r = CallPurge("{\"mode\":\"compress\"}");
+            Assert.Equal("error", r.Status);
+            Assert.Contains("did not start", r.Message);
         }
 
         [Fact]

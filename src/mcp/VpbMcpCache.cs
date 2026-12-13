@@ -110,11 +110,9 @@ namespace VPB
             };
             StartTextureBatch = StartVpbBatch;
             StartCompression = GalleryPanel.GalleryTriggerBulkZstdCompression;
-            CancelWork = () =>
-            {
-                NativeTextureOnDemandCache.RequestCancel();
-                if (ImageLoadingMgr.singleton != null) ImageLoadingMgr.singleton.CancelBulkOperation();
-            };
+            // VPB's own cancel (its progress overlay's button): the bulk compression when that runs,
+            // otherwise the texture caching or purge.
+            CancelWork = VpbProgressService.RequestCancelActiveJob;
         }
 
         private static List<StaleFile> ReadStaleFromUsageLog()
@@ -366,10 +364,15 @@ namespace VPB
         {
             var z = Compression();
             bool was = TexturesBusy() || (z != null && z.IsRunning);
-            CancelWork();
-            Changed();
             var c = new JSONClass();
             c["wasRunning"].AsBool = was;
+            if (!was)
+            {
+                c["note"] = "VPB has nothing running to cancel; nothing was changed.";
+                return VamMcpTools.Ok(c);
+            }
+            CancelWork();
+            Changed();
             c["note"] = "VPB stops after the file it is on; check_cache status shows when work ends.";
             return VamMcpTools.Ok(c);
         }
@@ -473,7 +476,14 @@ namespace VPB
         {
             string busy = BusyProblem();
             if (busy != null) return VamMcpTools.Error(busy);
+            // VPB returns without a word when its image manager is not up or VaM's cache folder is
+            // missing; a start replaces its stats object, so that is the evidence it started.
+            ImageLoadingMgr.ZstdStats before = Compression();
             StartCompression();
+            ImageLoadingMgr.ZstdStats after = Compression();
+            if (after == null || ReferenceEquals(after, before))
+                return VamMcpTools.Error("VPB did not start compressing (its image loader is not ready, or VaM's "
+                    + "texture cache folder is missing; VaM's log says which); nothing was changed");
             Changed();
             var c = new JSONClass();
             bool deletes = DeletesOriginals();

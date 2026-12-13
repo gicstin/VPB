@@ -282,6 +282,31 @@ namespace VPB.Tests
         }
 
         [Fact]
+        public void The_toolbox_can_tell_a_package_scan_is_already_running()
+        {
+            // Review W2 minor 10: the toolbox scans on VaM's main thread; while an MCP worker holds the
+            // scan lock it must say so rather than block VaM until the worker finishes.
+            var field = typeof(GalleryPanel).GetField("s_VarFileScanLock",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            Assert.NotNull(field);
+            object scanLock = field.GetValue(null);
+            Assert.False(GalleryPanel.IsVarCleanupScanRunning());
+            using (var held = new System.Threading.ManualResetEvent(false))
+            using (var release = new System.Threading.ManualResetEvent(false))
+            {
+                var t = new System.Threading.Thread(() =>
+                {
+                    lock (scanLock) { held.Set(); release.WaitOne(); }
+                });
+                t.Start();
+                held.WaitOne();
+                try { Assert.True(GalleryPanel.IsVarCleanupScanRunning()); }
+                finally { release.Set(); t.Join(); }
+            }
+            Assert.False(GalleryPanel.IsVarCleanupScanRunning());
+        }
+
+        [Fact]
         public void Cleanup_apply_answers_busy_during_a_refresh()
         {
             using (var box = new McpPackageDeleteTests.Sandbox())
