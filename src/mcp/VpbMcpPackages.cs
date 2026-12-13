@@ -44,6 +44,7 @@ namespace VPB
             M("scan_whitelist", None, None, a => ScanWhitelist()),
             M("delete_check", new[] { "packages" }, None, VpbMcpPackageDelete.CheckDelete),
             M("deleted", None, Page, VpbMcpPackageDelete.ListDeleted),
+            M("cleanup", None, Page, VpbMcpPackageCleanup.List),
         }, CheckArgs, ValueProblem);
 
         internal const string LoadTool = "load_packages";
@@ -80,6 +81,7 @@ namespace VPB
         {
             M("delete", new[] { "packages" }, new[] { "force" }, VpbMcpPackageDelete.Delete),
             M("restore", new[] { "files" }, None, VpbMcpPackageDelete.Restore),
+            M("cleanup", new[] { "files" }, None, VpbMcpPackageCleanup.Apply),
         }, DeleteArgs, DeleteValueProblem);
 
         /// <summary>One delete_packages call (tests).</summary>
@@ -96,7 +98,7 @@ namespace VPB
             {
                 case "packages": return "delete: 1 to " + MaxMoves + " package ids ('Creator.Package.<version>').";
                 case "force": return "delete: also delete a package the open scene uses (default false: it is skipped). A locked package is never deleted.";
-                case "files": return "restore: 1 to " + MaxMoves + " files from check_packages deleted ('DeletedPackages/<file>.var').";
+                case "files": return "restore / cleanup: 1 to " + MaxMoves + " files as check_packages deleted / cleanup list them ('Folder/<file>.var').";
                 default: return "";
             }
         }
@@ -181,12 +183,12 @@ namespace VPB
             + "location (addon = AddonPackages; library = AllPackages, loaded on demand; unscanned = in "
             + "AddonPackages, not yet scanned by VPB, until load_packages refresh; missing), scan whitelist "
             + "exclusion, VaM registration, recent on-demand failure, locked, hidden, auto-install, "
-            + "dependents and missing dependencies in its graph. A scanExcluded package is registered on "
-            + "demand when a scene needs it (registeredInVam false is normal). scene_packages: a scene's "
-            + "package closure, each with status (missingCount counts all). dependents: what needs a "
-            + "package. missing / outdated: missing dependencies or newer Hub versions, a page at a "
-            + "time. scan_whitelist: VPB's whitelist. delete_check: what delete_packages would do to "
-            + "each package, and why. deleted: DeletedPackages' files, for restore. " + OneJob;
+            + "dependents and missing dependencies in its graph. scanExcluded packages register on demand when a scene needs them "
+            + "(registeredInVam false is normal). scene_packages: a scene's package closure with "
+            + "status (missingCount counts all). dependents: what needs a package. missing / outdated: "
+            + "missing dependencies or newer Hub versions. scan_whitelist: VPB's whitelist. "
+            + "delete_check: delete_packages' verdict per package. deleted: DeletedPackages' files. "
+            + "cleanup: VPB's cleanup scan (duplicate, old, damaged). " + OneJob;
 
         internal static void Declare(Func<string, VamMcpTools.ToolBuilder> tool)
         {
@@ -215,7 +217,8 @@ namespace VPB
                     + "to}), with every skip's reason and warnings (dependents, auto-install). check_packages "
                     + "delete_check shows the same verdicts without moving anything. restore: files from "
                     + "check_packages deleted go back to AllPackages (VPB's library); a package already installed is "
-                    + "skipped, never overwritten."),
+                    + "skipped, never overwritten. cleanup: files check_packages cleanup lists move to "
+                    + "DeletedPackages/<kind> with VPB's cleanup mover; a locked or Exclude-tagged file is skipped."),
                 DeleteArgType, DeleteArgDescription, OutputSchemaOf(DeleteTool));
         }
 
@@ -516,6 +519,9 @@ namespace VPB
                 "verdicts", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("package", S, "verdict", S, "reason", S,
                     "warnings", VpbMcpTagTools.StringList, "dependents", I)),
                 "files", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("file", S, "package", S, "sizeBytes", I, "modified", S)), "unreadable", VpbMcpTagTools.StringList,
+                "candidates", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("file", S, "package", S, "kinds", VpbMcpTagTools.StringList,
+                    "reasons", VpbMcpTagTools.StringList, "locked", B, "excluded", B, "keep", S)),
+                "counts", VpbMcpTagTools.Obj("duplicate", I, "old_version", I, "damaged", I),
                 "scene", S, "missingCount", I,
                 "package", S, "known", B, "dependents", VpbMcpTagTools.StringList,
                 "hub", S, "pending", B, "note", S, "scanned", I,

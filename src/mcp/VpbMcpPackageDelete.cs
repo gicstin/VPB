@@ -452,7 +452,7 @@ namespace VPB
             return p != null && !string.IsNullOrEmpty(p.Path) && File.Exists(p.Path);
         };
 
-        private static JSONClass Skip(string package, string file, string reason)
+        internal static JSONClass Skip(string package, string file, string reason)
         {
             var o = new JSONClass();
             if (package != null) o["package"] = package;
@@ -461,10 +461,10 @@ namespace VPB
             return o;
         }
 
-        private static JSONClass Move(string package, string from, string to)
+        internal static JSONClass Move(string package, string from, string to)
         {
             var o = new JSONClass();
-            o["package"] = package;
+            if (package != null) o["package"] = package;
             o["from"] = from;
             o["to"] = to;
             return o;
