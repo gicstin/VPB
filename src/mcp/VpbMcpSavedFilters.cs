@@ -64,6 +64,14 @@ namespace VPB
                     problem = "a saved filter cannot hold '" + kv.Key + "' (it holds " + string.Join(", ", Holdable) + ")";
                     return null;
                 }
+            // The nested object skips the tool's own argument checks: apply search's rules for the tag lists.
+            var asArgs = new VamMcpTools.Args(s);
+            foreach (string key in new[] { "tags", "excludeTags" })
+            {
+                if (!Has(s, key)) continue;
+                problem = VpbMcpTagTools.ValueProblem(key, asArgs);
+                if (problem != null) return null;
+            }
             var e = new QuickFilterEntry();
             string category = Str(s, "category");
             List<string> tags = Lower(s, "tags");
@@ -279,14 +287,21 @@ namespace VPB
             string name = a.Str("filter");
             QuickFilterEntry e = Find(name);
             if (e == null) return Missing(name);
-            JSONClass c = Described(e);
+            JSONClass c;
             if (e.IsMerged)
             {
+                // Its own tab is only its first member's (CreateMerged), so as a 'search' it would rebuild a
+                // plain one-tab filter; it is its parts, as list_saved_filters shows it.
+                c = new JSONClass();
+                c["filter"] = e.Name ?? "";
                 var parts = new JSONArray();
                 foreach (QuickFilterEntry m in e.MergeMembers) parts.Add(Described(m));
                 c["parts"] = parts;
-                ((JSONArray)c["unmapped"]).Add("a merged filter: its parts are listed; save_filter each part, then merge_filters them to rebuild it");
+                var unmapped = new JSONArray();
+                unmapped.Add("a merged filter: its parts are listed; save_filter each part, then merge_filters them to rebuild it");
+                c["unmapped"] = unmapped;
             }
+            else c = Described(e);
             c["pinned"].AsBool = e.Pinned;
             Store().RemoveFilter(e);
             RefreshPanels();

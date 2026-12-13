@@ -230,7 +230,7 @@ namespace VPB
             }
         }
 
-        private static string ValueProblem(string arg, VamMcpTools.Args a)
+        internal static string ValueProblem(string arg, VamMcpTools.Args a)
         {
             switch (arg)
             {

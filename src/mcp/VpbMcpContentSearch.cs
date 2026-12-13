@@ -332,6 +332,10 @@ namespace VPB
                         + (by == "name" ? " A to Z)" : " highest first)"));
                 }
             }
+            // VPB restores a filter's tab only when it has one (GalleryPanel.QuickFilter).
+            if (!tab && include.Count > 0)
+                unmapped.Add("no gallery tab: VPB applies this filter in the tab that is open; search reads every "
+                    + "tab's tagged items");
 
             var o = new JSONClass();
             o["search"] = s;

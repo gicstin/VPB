@@ -121,6 +121,11 @@ namespace VPB.Tests
         [InlineData("{\"category\":\"Nowhere\"}", "Nowhere")]
         [InlineData("{\"query\":\"x\"}", "category")]
         [InlineData("{}", "category")]
+        // Review B M-5: the nested search bypassed the tool's own checks, so these saved with no tags.
+        [InlineData("{\"category\":\"Hair\",\"tags\":\"red\"}", "'tags'")]
+        [InlineData("{\"category\":\"Hair\",\"tags\":[{}]}", "'tags'")]
+        [InlineData("{\"category\":\"Hair\",\"excludeTags\":[\"\"]}", "'excludeTags'")]
+        [InlineData("{\"category\":\"Hair\",\"tags\":[\"1\",\"2\",\"3\",\"4\",\"5\",\"6\",\"7\",\"8\",\"9\"]}", "'tags'")]
         public void Save_filter_refuses_what_a_vpb_filter_cannot_hold(string search, string named)
         {
             VamMcpTools.Result r = Call(VpbMcpTagTools.OrganiseTool, "{\"mode\":\"save_filter\",\"filter\":\"F\",\"search\":" + search + "}");
@@ -254,6 +259,10 @@ namespace VPB.Tests
             Merge("\"filters\":[\"A\",\"B\"]");
             JSONNode r = Ok(VpbMcpTagTools.DeleteTool, "{\"mode\":\"delete_filter\",\"filter\":\"A + B\"}");
             Assert.Contains("merge_filters", r["unmapped"][0].Value);
+            // Review B M-8: the merged entry's own tab is its first member's; as a 'search' it would
+            // rebuild a plain one-tab filter.
+            Assert.False(((JSONClass)r).HasKey("search"), "a merged filter is its parts, not one search");
+            Assert.Equal(2, r["parts"].Count);
         }
 
         [Fact]

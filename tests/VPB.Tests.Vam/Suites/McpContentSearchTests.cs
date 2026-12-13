@@ -530,6 +530,17 @@ namespace VPB.Tests
             Assert.Contains(unmapped, u => u.Contains("red") && u.Contains("blue") && u.Contains("ignore"));
         }
 
+        // Review B M-4: VPB restores a filter's tab only when it has one (GalleryPanel.QuickFilter); a filter
+        // without one runs in whichever tab is open, while search reads every tab's tagged items.
+        [Fact]
+        public void Saved_filter_without_a_tab_says_vpb_runs_it_in_the_open_tab()
+        {
+            QuickFilterEntry f = Filter("reds", null, "red");
+            f.CategoryTitle = null;
+            Assert.Contains(Unmapped(VpbMcpContentSearch.FilterToSearchArgs(f)), u => u.Contains("tab that is open"));
+            Assert.Empty(Unmapped(VpbMcpContentSearch.FilterToSearchArgs(Filter("reds in scenes", null, "red"))));
+        }
+
         [Fact]
         public void The_tag_match_seam_reads_vpbs_own_setting()
         {
