@@ -71,6 +71,23 @@ namespace VPB.Tests
                 if (arg.Name == "kind") Assert.Contains("used 'never'", arg.Description);
         }
 
+        // vam-mcp's manifest.MAX_TEXT_LEN: a longer title or description is cut, not refused. Seen live
+        // 2026-12-13: check_packages' description lost its last sentence, mid-word.
+        private const int MaxTextLength = 1024;
+
+        [Fact]
+        public void Every_published_text_fits_vam_mcps_length_limit()
+        {
+            foreach (VamMcpTools.ToolBuilder b in AllTools())
+            {
+                var texts = new List<string> { b.TitleText, b.DescriptionText };
+                foreach (VamMcpTools.ArgSpec arg in b.ArgList) texts.Add(arg.Description);
+                foreach (string text in texts)
+                    Assert.True(text == null || text.Length <= MaxTextLength,
+                        b.Name + " publishes " + (text == null ? 0 : text.Length) + " characters: " + text);
+            }
+        }
+
         [Fact]
         public void Seven_tools_are_published()
         {
