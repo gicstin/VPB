@@ -171,6 +171,75 @@ namespace VPB.Tests
             Assert.Equal(before, VpbMcpContentSearch.FilterToSearchArgs(Named("Blondes"))["search"].ToString());
         }
 
+        private JSONNode Merge(string args)
+        {
+            return Ok(VpbMcpTagTools.OrganiseTool, "{\"mode\":\"merge_filters\"," + args + "}");
+        }
+
+        private static VamMcpTools.Result MergeCall(string args)
+        {
+            return VpbMcpTagTools.Run(VpbMcpTagTools.OrganiseTool,
+                new VamMcpTools.Args((JSONClass)JSON.Parse("{\"mode\":\"merge_filters\"," + args + "}")));
+        }
+
+        private QuickFilterEntry Stored(string name)
+        {
+            foreach (QuickFilterEntry f in _store.Filters) if (f.Name == name) return f;
+            return null;
+        }
+
+        [Fact]
+        public void Merge_filters_makes_one_vpb_merged_filter_from_saved_ones_and_keeps_them()
+        {
+            Save("Blonde hair", "{\"category\":\"Hair\",\"query\":\"blonde\"}");
+            Save("Top scenes", "{\"category\":\"Scenes\",\"by\":\"rating\"}");
+            JSONNode r = Merge("\"filters\":[\"Blonde hair\",\"Top scenes\"],\"filter\":\"Mix\"");
+            Assert.Equal("Mix", r["filter"].Value);
+            Assert.Equal(2, r["parts"].Count);
+            QuickFilterEntry m = Stored("Mix");
+            Assert.True(m.IsMerged);
+            Assert.Equal(2, m.MergeMembers.Count);
+            Assert.Equal("Custom/Hair", m.CategoryPath);   // seeded from the first member, as VPB's panel does
+            Assert.NotNull(Stored("Blonde hair"));
+            Assert.NotNull(Stored("Top scenes"));
+            Assert.Equal(3, _store.Filters.Count);
+        }
+
+        [Fact]
+        public void Merge_filters_names_the_merge_as_vpbs_panel_does()
+        {
+            Save("A", "{\"category\":\"Hair\"}");
+            Save("B", "{\"category\":\"Scenes\"}");
+            Assert.Equal("A + B", Merge("\"filters\":[\"A\",\"B\"]")["filter"].Value);
+            Assert.True(Stored("A + B").IsMerged);
+        }
+
+        [Fact]
+        public void Merge_filters_flattens_a_merged_source_and_caps_at_vpbs_six()
+        {
+            for (int i = 1; i <= 7; i++) Save("F" + i, "{\"category\":\"Hair\"}");
+            Merge("\"filters\":[\"F1\",\"F2\",\"F3\"],\"filter\":\"Three\"");
+            JSONNode r = Merge("\"filters\":[\"Three\",\"F4\",\"F5\",\"F6\",\"F7\"],\"filter\":\"All\"");
+            Assert.Equal(6, Stored("All").MergeMembers.Count);
+            Assert.True(r["capped"].AsBool);
+            foreach (QuickFilterEntry leaf in Stored("All").MergeMembers) Assert.False(leaf.IsMerged);
+        }
+
+        [Fact]
+        public void Merge_filters_refuses_fewer_than_two_a_missing_one_or_a_taken_name()
+        {
+            Save("A", "{\"category\":\"Hair\"}");
+            Save("B", "{\"category\":\"Scenes\"}");
+            Assert.Equal("error", MergeCall("\"filters\":[\"A\"]").Status);
+            Assert.Equal("error", MergeCall("\"filters\":[\"A\",\"A\"]").Status);
+            VamMcpTools.Result missing = MergeCall("\"filters\":[\"A\",\"Nope\"]");
+            Assert.Equal("error", missing.Status);
+            Assert.Contains("Nope", missing.Message);
+            Assert.Equal("error", MergeCall("\"filters\":[\"A\",\"B\"],\"filter\":\"A\"").Status);
+            Assert.Equal(2, _store.Filters.Count);
+            Assert.Equal(2, _refreshes);
+        }
+
         [Fact]
         public void Each_change_refreshes_vpbs_open_filter_panels_once()
         {

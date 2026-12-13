@@ -177,6 +177,49 @@ namespace VPB
             return VamMcpTools.Ok(Described(e));
         }
 
+        /// <summary>
+        /// The quick-filter panel's Merge without its UI: the sources' leaves (a merged source adds its own,
+        /// VPB keeps at most QuickFiltersMergeMaxMembers), VPB's "A + B" name, VPB's merged entry.
+        /// </summary>
+        internal static VamMcpTools.Result Merge(VamMcpTools.Args a)
+        {
+            var sources = new List<QuickFilterEntry>();
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            var from = new JSONArray();
+            foreach (JSONNode n in (JSONArray)a.Node("filters"))
+            {
+                if (!names.Add(n.Value)) return VamMcpTools.Error("'" + n.Value + "' is named twice in 'filters'");
+                QuickFilterEntry e = Find(n.Value);
+                if (e == null) return Missing(n.Value);
+                sources.Add(e);
+                from.Add(n.Value);
+            }
+            int max = GalleryUiDesignTokens.QuickFiltersMergeMaxMembers;
+            int all = 0;
+            foreach (QuickFilterEntry e in sources) all += e.IsMerged ? e.MergeMembers.Count : 1;
+            var leaves = new List<QuickFilterEntry>();
+            foreach (QuickFilterEntry e in sources) QuickFilterEntry.CollectMergeLeaves(e, leaves, max);
+            if (leaves.Count < 2) return VamMcpTools.Error("a merged filter needs 2 or more members; these give " + leaves.Count);
+            string name = a.Has("filter") ? a.Str("filter").Trim() : QuickFiltersUI.BuildMergeNameFromSelection(sources);
+            if (Find(name) != null)
+                return VamMcpTools.Error("a saved filter named '" + name + "' already exists (give 'filter' a new name)");
+            QuickFilterEntry merged = QuickFilterEntry.CreateMerged(name, leaves);
+            Store().AddFilter(merged);
+            RefreshPanels();
+            var c = new JSONClass();
+            c["filter"] = merged.Name;
+            var parts = new JSONArray();
+            foreach (QuickFilterEntry m in merged.MergeMembers) parts.Add(Described(m));
+            c["parts"] = parts;
+            c["from"] = from;
+            c["capped"].AsBool = all > leaves.Count;
+            c["note"] = "VPB's panel shows it as one button: a click shows what any member matches; its dice picks one item "
+                + "per member in order. Members are copies, so later edits to a source do not reach it; to change "
+                + "its members, delete_filter it and merge again."
+                + (all > leaves.Count ? " VPB keeps at most " + max + " members; the rest were left out." : "");
+            return VamMcpTools.Ok(c);
+        }
+
         internal static VamMcpTools.Result Rename(VamMcpTools.Args a)
         {
             string name = a.Str("filter");

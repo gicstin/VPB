@@ -36,6 +36,9 @@ namespace VPB.Tests
                 _harmony = new Harmony("vpb.tests.headless");
 
                 PatchPrefix(typeof(VPBLogSource), "Log", new[] { typeof(LogLevel), typeof(object), typeof(bool) }, nameof(CaptureLogPrefix));
+                // Unity's ColorUtility.TryParseHtmlString is a native (ECall) Harmony cannot patch; VPB's saved
+                // filters parse their colours through this wrapper of it.
+                PatchPrefix(typeof(QuickFilterEntry), "HexToColor", new[] { typeof(string) }, nameof(HexToColorPrefix));
 
                 VpbSqlite3.SetGameInstallRootForNativeDll(TestEnvironment.VaMPath);
             }
@@ -169,6 +172,23 @@ namespace VPB.Tests
         public static bool CaptureLogPrefix(LogLevel level, object data)
         {
             lock (Gate) Captured.Add(level + " | " + data);
+            return false;
+        }
+
+        /// <summary>#RRGGBB or #RRGGBBAA, what VPB writes (ColorUtility.ToHtmlStringRGBA); else white, as VPB.</summary>
+        public static bool HexToColorPrefix(string hex, ref UnityEngine.Color __result)
+        {
+            __result = UnityEngine.Color.white;
+            string h = hex ?? "";
+            if (h.Length != 7 && h.Length != 9 || h[0] != '#') return false;
+            var v = new float[4] { 1f, 1f, 1f, 1f };
+            for (int i = 0; i < (h.Length - 1) / 2; i++)
+            {
+                int b;
+                if (!int.TryParse(h.Substring(1 + 2 * i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out b)) return false;
+                v[i] = b / 255f;
+            }
+            __result = new UnityEngine.Color(v[0], v[1], v[2], v[3]);
             return false;
         }
 

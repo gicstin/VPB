@@ -29,7 +29,7 @@ namespace VPB
 
         private static readonly string[] SearchArgs = { "query", "category", "tags", "match", "excludeTags", "creator", "minRating", "hidden", "loaded", "newestOnly", "used", "by", "offset", "limit" };
         private static readonly string[] FindArgs = { "item", "query", "category", "tags", "match", "excludeTags", "creator", "minRating", "hidden", "loaded", "newestOnly", "used", "by", "offset", "limit", "kind" };
-        private static readonly string[] OrganiseArgs = { "item", "category", "tags", "tag", "newName", "tagCategory", "color", "rating", "creator", "package", "filter", "search" };
+        private static readonly string[] OrganiseArgs = { "item", "category", "tags", "tag", "newName", "tagCategory", "color", "rating", "creator", "package", "filter", "search", "filters" };
         private static readonly string[] DeleteArgs = { "tag", "tagCategory", "tags", "into", "filter" };
 
         private static readonly VpbMcpModeTool Find = new VpbMcpModeTool(FindTool, new[]
@@ -58,6 +58,7 @@ namespace VPB
             M("unhide", None, new[] { "item", "package" }, a => VpbMcpContentSignals.Hide(a, false)),
             M("record_use", new[] { "item" }, None, VpbMcpContentSignals.RecordUse),
             M("save_filter", new[] { "filter", "search" }, None, VpbMcpSavedFilters.Save),
+            M("merge_filters", new[] { "filters" }, new[] { "filter" }, VpbMcpSavedFilters.Merge),
             M("rename_filter", new[] { "filter", "newName" }, None, VpbMcpSavedFilters.Rename),
             M("pin_filter", new[] { "filter" }, None, a => VpbMcpSavedFilters.Pin(a, true)),
             M("unpin_filter", new[] { "filter" }, None, a => VpbMcpSavedFilters.Pin(a, false)),
@@ -102,7 +103,7 @@ namespace VPB
                     + "record_use write what VPB's gallery writes and return { previous, now }. record_use counts a "
                     + "use in VPB's history; vam-mcp's own wear and apply tools do not record use themselves. "
                     + "save_filter / rename_filter / pin_filter / unpin_filter: VPB's saved filters, from search "
-                    + "arguments (it lists back the same).")
+                    + "arguments (it lists back the same). merge_filters: one merged filter from 2-6 saved ones.")
                 .Mutate(), ArgTypeOf, ArgDescription, OutputSchemaOf(OrganiseTool));
 
             Delete.Declare(tool(DeleteTool)
@@ -132,6 +133,7 @@ namespace VPB
             switch (arg)
             {
                 case "tags":
+                case "filters":
                 case "excludeTags": return VamMcpTools.ArgType.Array;
                 case "offset":
                 case "limit":
@@ -176,7 +178,11 @@ namespace VPB
                 case "into":
                     return "The tag to merge into: created if missing; it keeps its own tag category.";
                 case "filter":
-                    return "A saved filter's name, exactly as find_content list_saved_filters lists it (save_filter: the new name).";
+                    return "A saved filter's name, exactly as find_content list_saved_filters lists it (save_filter, "
+                        + "merge_filters: the new name; merge_filters defaults to VPB's 'A + B').";
+                case "filters":
+                    return "merge_filters: 2 or more saved filter names. A merged one adds its members; VPB keeps at "
+                        + "most 6. Members are copies: later edits to a source do not reach the merge.";
                 case "search":
                     return "save_filter: find_content search arguments the filter holds: category, query, creator, "
                         + "tags, excludeTags, hidden, loaded, newestOnly, used ('any' or 'never') and by (not "
@@ -272,6 +278,15 @@ namespace VPB
                     return string.IsNullOrEmpty((a.Str(arg) ?? "").Trim()) ? "'" + arg + "' must not be empty" : null;
                 case "search":
                     return a.Node(arg) is JSONClass ? null : "'search' must be an object of search arguments";
+                case "filters":
+                    {
+                        JSONArray list = a.Node(arg) as JSONArray;
+                        if (list == null || list.Count < 2) return "'filters' must name 2 or more saved filters";
+                        foreach (JSONNode n in list)
+                            if (n == null || n is JSONClass || n is JSONArray || string.IsNullOrEmpty(n.Value))
+                                return "'filters' must hold only saved filter names";
+                        return null;
+                    }
                 case "tagCategory":
                     {
                         int len = (a.Str(arg) ?? "").Length;

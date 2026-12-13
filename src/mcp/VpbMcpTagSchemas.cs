@@ -178,7 +178,9 @@ namespace VPB
                         "note", SchemaString,
                         "tags", Arr(Obj("tag", SchemaString, "before", SchemaString, "after", SchemaString)),
                         "changed", StringList,
-                        "filter", SchemaString, "search", SavedSearchSchema, "unmapped", StringList);
+                        "filter", SchemaString, "search", SavedSearchSchema, "unmapped", StringList,
+                        "parts", Arr(Obj("filter", SchemaString, "search", SavedSearchSchema, "unmapped", StringList)),
+                        "from", StringList, "capped", SchemaBoolean);
                 default:
                     return Join(
                         new[]
