@@ -288,6 +288,7 @@
     <Compile Include="src\mcp\VpbMcpPackageCleanup.cs" />
     <Compile Include="src\mcp\VpbMcpBackground.cs" />
     <Compile Include="src\mcp\VpbMcpCache.cs" />
+    <Compile Include="src\mcp\VpbMcpSavedFilters.cs" />
     <Compile Include="src\mcp\VpbMcpPerformance.cs" />
     <Compile Include="src\mcp\VpbMcpPackages.cs" />
     <Compile Include="src\mcp\VpbMcpPackageStatus.cs" />

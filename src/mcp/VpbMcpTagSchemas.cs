@@ -177,7 +177,8 @@ namespace VPB
                         "colorNotApplied", SchemaString,
                         "note", SchemaString,
                         "tags", Arr(Obj("tag", SchemaString, "before", SchemaString, "after", SchemaString)),
-                        "changed", StringList);
+                        "changed", StringList,
+                        "filter", SchemaString, "search", SavedSearchSchema, "unmapped", StringList);
                 default:
                     return Join(
                         new[]
@@ -203,6 +204,9 @@ namespace VPB
                             "notRemoved", StringList,
                             "intoItemsAfter", SchemaInteger,
                             "itemsNotMoved", SchemaInteger,
+                            "filter", SchemaString, "search", SavedSearchSchema, "unmapped", StringList,
+                            "parts", Arr(Obj("filter", SchemaString, "search", SavedSearchSchema, "unmapped", StringList)),
+                            "pinned", SchemaBoolean, "gone", SchemaBoolean,
                         },
                         ItemBlock);
             }

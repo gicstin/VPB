@@ -29,8 +29,8 @@ namespace VPB
 
         private static readonly string[] SearchArgs = { "query", "category", "tags", "match", "excludeTags", "creator", "minRating", "hidden", "loaded", "newestOnly", "used", "by", "offset", "limit" };
         private static readonly string[] FindArgs = { "item", "query", "category", "tags", "match", "excludeTags", "creator", "minRating", "hidden", "loaded", "newestOnly", "used", "by", "offset", "limit", "kind" };
-        private static readonly string[] OrganiseArgs = { "item", "category", "tags", "tag", "newName", "tagCategory", "color", "rating", "creator", "package" };
-        private static readonly string[] DeleteArgs = { "tag", "tagCategory", "tags", "into" };
+        private static readonly string[] OrganiseArgs = { "item", "category", "tags", "tag", "newName", "tagCategory", "color", "rating", "creator", "package", "filter", "search" };
+        private static readonly string[] DeleteArgs = { "tag", "tagCategory", "tags", "into", "filter" };
 
         private static readonly VpbMcpModeTool Find = new VpbMcpModeTool(FindTool, new[]
         {
@@ -57,6 +57,10 @@ namespace VPB
             M("hide", None, new[] { "item", "package" }, a => VpbMcpContentSignals.Hide(a, true)),
             M("unhide", None, new[] { "item", "package" }, a => VpbMcpContentSignals.Hide(a, false)),
             M("record_use", new[] { "item" }, None, VpbMcpContentSignals.RecordUse),
+            M("save_filter", new[] { "filter", "search" }, None, VpbMcpSavedFilters.Save),
+            M("rename_filter", new[] { "filter", "newName" }, None, VpbMcpSavedFilters.Rename),
+            M("pin_filter", new[] { "filter" }, None, a => VpbMcpSavedFilters.Pin(a, true)),
+            M("unpin_filter", new[] { "filter" }, None, a => VpbMcpSavedFilters.Pin(a, false)),
         }, OrganiseArgs, ValueProblem);
 
         private static readonly VpbMcpModeTool Delete = new VpbMcpModeTool(DeleteTool, new[]
@@ -64,6 +68,7 @@ namespace VPB
             M("delete_tag", new[] { "tag" }, None, DeleteTag),
             M("delete_tag_category", new[] { "tagCategory" }, None, DeleteTagCategory),
             M("merge_tags", new[] { "tags", "into" }, None, MergeTags),
+            M("delete_filter", new[] { "filter" }, None, VpbMcpSavedFilters.Delete),
         }, DeleteArgs, ValueProblem);
 
         internal static void Declare(VamMcpTools tools)
@@ -95,7 +100,9 @@ namespace VPB
                     + "onto an existing tag (a merge). Tag categories: create, rename, recolour, set or clear "
                     + "a tag's. set_rating / set_creator_rating, hide / unhide (an item or a whole package) and "
                     + "record_use write what VPB's gallery writes and return { previous, now }. record_use counts a "
-                    + "use in VPB's history; vam-mcp's own wear and apply tools do not record use themselves.")
+                    + "use in VPB's history; vam-mcp's own wear and apply tools do not record use themselves. "
+                    + "save_filter / rename_filter / pin_filter / unpin_filter: VPB's saved filters, from search "
+                    + "arguments (it lists back the same).")
                 .Mutate(), ArgTypeOf, ArgDescription, OutputSchemaOf(OrganiseTool));
 
             Delete.Declare(tool(DeleteTool)
@@ -104,7 +111,8 @@ namespace VPB
                     "Remove VPB tags or tag categories for good; your MCP client asks you first (its own "
                     + "permission). delete_tag: a tag and every item link. delete_tag_category: a category "
                     + "(its tags stay, with none). merge_tags: tags into another, deleting them. Each returns "
-                    + "what rebuilds it (category, colour, items; capped) and reads back that it is gone."),
+                    + "what rebuilds it (category, colour, items; capped) and reads back that it is gone. "
+                    + "delete_filter: a saved filter; returns the search that save_filter rebuilds it from."),
                 ArgTypeOf, ArgDescription, OutputSchemaOf(DeleteTool));
         }
 
@@ -130,6 +138,7 @@ namespace VPB
                 case "minRating":
                 case "rating": return VamMcpTools.ArgType.Integer;
                 case "newestOnly": return VamMcpTools.ArgType.Boolean;
+                case "search": return VamMcpTools.ArgType.Object;
                 default: return VamMcpTools.ArgType.String;
             }
         }
@@ -166,6 +175,12 @@ namespace VPB
                         + DefaultCategoryColor + "); set_tag_category_color: the new colour.";
                 case "into":
                     return "The tag to merge into: created if missing; it keeps its own tag category.";
+                case "filter":
+                    return "A saved filter's name, exactly as find_content list_saved_filters lists it (save_filter: the new name).";
+                case "search":
+                    return "save_filter: find_content search arguments the filter holds: category, query, creator, "
+                        + "tags, excludeTags, hidden, loaded, newestOnly, used ('any' or 'never') and by (not "
+                        + "'lastUsed'); a list_saved_filters 'search' as listed.";
                 case "match":
                     return "search: 'all' (default) for items carrying ALL the tags, or 'any' for ANY of them.";
                 case "offset":
@@ -253,7 +268,10 @@ namespace VPB
                 case "tag":
                 case "newName":
                 case "into":
-                    return string.IsNullOrEmpty(a.Str(arg)) ? "'" + arg + "' must not be empty" : null;
+                case "filter":
+                    return string.IsNullOrEmpty((a.Str(arg) ?? "").Trim()) ? "'" + arg + "' must not be empty" : null;
+                case "search":
+                    return a.Node(arg) is JSONClass ? null : "'search' must be an object of search arguments";
                 case "tagCategory":
                     {
                         int len = (a.Str(arg) ?? "").Length;
