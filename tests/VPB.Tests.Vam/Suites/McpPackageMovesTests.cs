@@ -18,9 +18,11 @@ namespace VPB.Tests
             public readonly TempInstall Install = new TempInstall("mcpmoves");
             public readonly VamLibrary Library;
             public readonly List<List<string>> Refreshes = new List<List<string>>();
+            public readonly List<string> FullRefreshes = new List<string>();
             private readonly Func<bool> _busy = VpbMcpPackageMoves.RefreshInProgress;
             private readonly Func<ICollection<string>> _inUse = VpbMcpPackageMoves.InUseByScene;
             private readonly Action<string, List<string>> _refresh = VpbMcpPackageMoves.Refresh;
+            private readonly Action<string> _fullRefresh = VpbMcpPackageMoves.FullRefresh;
 
             public Sandbox()
             {
@@ -29,6 +31,7 @@ namespace VPB.Tests
                 VpbMcpPackageMoves.RefreshInProgress = () => false;
                 VpbMcpPackageMoves.InUseByScene = () => new List<string>();
                 VpbMcpPackageMoves.Refresh = (reason, moved) => Refreshes.Add(new List<string>(moved));
+                VpbMcpPackageMoves.FullRefresh = reason => FullRefreshes.Add(reason);
             }
 
             /// <summary>A real .var in AllPackages (or AddonPackages), registered with VPB's FileManager.</summary>
@@ -48,6 +51,7 @@ namespace VPB.Tests
                 VpbMcpPackageMoves.RefreshInProgress = _busy;
                 VpbMcpPackageMoves.InUseByScene = _inUse;
                 VpbMcpPackageMoves.Refresh = _refresh;
+                VpbMcpPackageMoves.FullRefresh = _fullRefresh;
                 ScanWhitelistManager.Reload();
                 Library.Dispose();
                 Install.Dispose();
@@ -214,6 +218,21 @@ namespace VPB.Tests
             }
         }
 
+        // A package written to AddonPackages from outside VPB (vam-mcp's installer, a copy by hand) is
+        // not in VPB's index until VPB scans: refresh must run the scan the gallery's own Refresh
+        // button runs, not the move-only sync, which takes in nothing it was not handed.
+        [Fact]
+        public void Refresh_runs_vpbs_full_scan_like_the_gallery_button()
+        {
+            using (var box = new Sandbox())
+            {
+                JSONNode r = Ok("{\"mode\":\"refresh\"}");
+                Assert.Single(box.FullRefreshes);
+                Assert.Empty(box.Refreshes);
+                Assert.True(r["scheduled"].AsBool);
+            }
+        }
+
         [Fact]
         public void Load_refused_while_vam_refreshes()
         {
@@ -373,17 +392,6 @@ namespace VPB.Tests
                 Ok("{\"mode\":\"whitelist_add_folder\",\"folder\":\"AddonPackages/Kept\"}");
                 ScanWhitelistManager.Reload();
                 Assert.Contains("AddonPackages/Kept", ScanWhitelistManager.Instance.GetWhitelistedFolders());
-            }
-        }
-
-        [Fact]
-        public void Refresh_reports_it_was_scheduled()
-        {
-            using (var box = new Sandbox())
-            {
-                JSONNode r = Ok("{\"mode\":\"refresh\"}");
-                Assert.True(r["scheduled"].AsBool);
-                Assert.Single(box.Refreshes);
             }
         }
     }

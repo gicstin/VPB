@@ -85,6 +85,25 @@ namespace VPB.Tests
             Assert.Equal(new List<string> { "C.Gone.latest", "D.Gone.1" }, missing);
         }
 
+        // Live: a package vam-mcp's installer had just written to AddonPackages read "missing",
+        // because VPB had not scanned it yet. On disk but not in VPB's index is its own state.
+        [Fact]
+        public void A_var_in_addonpackages_that_vpb_has_not_scanned_is_unscanned_not_missing()
+        {
+            Assert.Equal("addon", VpbMcpPackageStatus.LocationOf("AddonPackages/A/A.P.1.var", false));
+            Assert.Equal("library", VpbMcpPackageStatus.LocationOf("AllPackages/A.P.1.var", false));
+            Assert.Equal("unscanned", VpbMcpPackageStatus.LocationOf(null, true));
+            Assert.Equal("missing", VpbMcpPackageStatus.LocationOf(null, false));
+        }
+
+        [Fact]
+        public void Check_description_says_unscanned_clears_with_a_refresh()
+        {
+            string d = VpbMcpPackages.CheckDescription;
+            Assert.Contains("unscanned", d);
+            Assert.Contains("load_packages refresh", d);
+        }
+
         private static PackageStatus Where(string uid)
         {
             var s = new PackageStatus { Package = uid, MissingDependencies = new List<string>() };

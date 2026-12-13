@@ -193,9 +193,17 @@ namespace VPB
             return c;
         }
 
+        /// <summary>
+        /// The scan VPB's gallery Refresh button runs (GalleryPanel.Actions): VPB re-reads every .var, so a
+        /// package written from outside VPB enters its index. The move refresh above only syncs the
+        /// packages it is handed, so it takes in nothing new.
+        /// </summary>
+        internal static Action<string> FullRefresh = reason =>
+            FileManagerBridge.Refresh(reason, RefreshScope.Both, init: true);
+
         internal static VamMcpTools.Result RefreshNow()
         {
-            Refresh("load_packages refresh", new List<string>());
+            FullRefresh("load_packages refresh");
             var c = new JSONClass();
             c["scheduled"].AsBool = true;
             // VPB coalesces refreshes; the native one runs on a later frame, not inside this call.

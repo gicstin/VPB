@@ -8,7 +8,10 @@ namespace VPB
     internal sealed class PackageStatus
     {
         public string Package;
-        /// <summary>addon (AddonPackages, VaM scans it), library (AllPackages, loaded on demand) or missing.</summary>
+        /// <summary>
+        /// addon (AddonPackages, VaM scans it), library (AllPackages, loaded on demand), unscanned (a .var in
+        /// AddonPackages that VPB has not scanned yet) or missing.
+        /// </summary>
         public string Location;
         public bool ScanExcluded;
         public bool RegisteredInVam;
@@ -40,8 +43,26 @@ namespace VPB
         /// <summary>Each installed package group with its newest installed version, by name.</summary>
         internal static Func<List<KeyValuePair<string, int>>> InstalledGroups = LiveInstalledGroups;
 
-        /// <summary>Whether VPB has the package at all (status location is not missing).</summary>
-        internal static Func<string, bool> Installed = uid => FileManager.GetPackage(uid, false) != null;
+        /// <summary>Whether the package is on disk at all (status location is not missing).</summary>
+        internal static Func<string, bool> Installed = uid => FileManager.GetPackage(uid, false) != null || InAddonFolder(uid);
+
+        /// <summary>
+        /// Whether a .var for the package sits directly in AddonPackages, where vam-mcp's installer (or a
+        /// copy by hand) writes it. VPB's index only takes such a file in at its next full scan.
+        /// </summary>
+        internal static Func<string, bool> InAddonFolder = uid =>
+            !string.IsNullOrEmpty(uid) && System.IO.File.Exists(System.IO.Path.Combine("AddonPackages", uid + ".var"));
+
+        /// <summary>
+        /// addon or library from the path VPB indexed; with no indexed path, unscanned when the file is in
+        /// AddonPackages anyway, else missing.
+        /// </summary>
+        internal static string LocationOf(string indexedPath, bool inAddonFolder)
+        {
+            if (indexedPath == null) return inAddonFolder ? "unscanned" : "missing";
+            return indexedPath.Replace('\\', '/').StartsWith("AddonPackages/", StringComparison.OrdinalIgnoreCase)
+                ? "addon" : "library";
+        }
 
         /// <summary>
         /// Every dependency reference in the package's graph that resolves to no installed package, read the
@@ -124,8 +145,7 @@ namespace VPB
             s.Package = uid;
             VarPackage p = FileManager.GetPackage(uid, false);
             string path = p == null ? null : (p.Path ?? "").Replace('\\', '/');
-            s.Location = p == null ? "missing"
-                : path.StartsWith("AddonPackages/", StringComparison.OrdinalIgnoreCase) ? "addon" : "library";
+            s.Location = LocationOf(path, p == null && InAddonFolder(uid));
             try { s.ScanExcluded = p != null && ScanWhitelistManager.Instance.IsPackageScanExcluded(uid, path); } catch { }
             s.RegisteredInVam = VamOnDemandLoader.IsUidAlreadyRegisteredInVam(uid);
             OnDemandSnapshot snap = Snapshot();
