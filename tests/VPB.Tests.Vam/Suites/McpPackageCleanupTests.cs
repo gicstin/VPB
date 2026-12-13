@@ -266,6 +266,22 @@ namespace VPB.Tests
         }
 
         [Fact]
+        public void Cleanup_apply_never_moves_a_file_excluded_after_the_scan()
+        {
+            // Review W2 #6: the scan is kept until VaM's packages refresh; an Exclude tag added in VPB's
+            // cleanup view since must still hold.
+            using (var box = new McpPackageDeleteTests.Sandbox())
+            {
+                StageLibrary(box);
+                Assert.False(Row(Check("{\"mode\":\"cleanup\"}"), "candidates", "file", "AddonPackages/A.Old.1.var")["excluded"].AsBool);
+                VpbLocalDatabase.TryAddCleanupExcludes(new List<string> { "A.Old.1" });
+                JSONNode r = Delete("{\"mode\":\"cleanup\",\"files\":[\"AddonPackages/A.Old.1.var\"]}");
+                Assert.Contains("Exclude", Row(r, "skipped", "file", "AddonPackages/A.Old.1.var")["reason"].Value);
+                Assert.True(box.OnDisk("AddonPackages/A.Old.1.var"));
+            }
+        }
+
+        [Fact]
         public void Cleanup_apply_answers_busy_during_a_refresh()
         {
             using (var box = new McpPackageDeleteTests.Sandbox())

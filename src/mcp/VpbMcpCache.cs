@@ -52,6 +52,9 @@ namespace VPB
         internal static Func<List<StaleFile>> ReadStale;
         /// <summary>Main thread: VPB keeps a stale file serving an auto-install or 4-5 star package.</summary>
         internal static Func<List<string>, bool> Exempt;
+        /// <summary>Main thread, at purge time: the cache paths VPB's usage log calls stale now, with their packages
+        /// (one database query, no file walk).</summary>
+        internal static Func<Dictionary<string, List<string>>> StaleNow;
         internal static Func<bool> TexturesBusy;
         internal static Func<ImageLoadingMgr.ZstdStats> Compression;
         internal static Func<bool> DeletesOriginals;
@@ -80,7 +83,23 @@ namespace VPB
             };
             ReadStale = ReadStaleFromUsageLog;
             Exempt = GalleryPanel.IsStaleCacheExempt;
-            TexturesBusy = () => NativeTextureOnDemandCache.IsOnDemandBusy;
+            StaleNow = () =>
+            {
+                var rows = new List<VpbLocalDatabase.CacheUsageRow>();
+                var pkgs = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+                VpbLocalDatabase.TryGetStaleCacheItemsWithPackages(
+                    DateTime.UtcNow.AddDays(-GalleryPanel.StaleCacheDays).ToBinary(), rows, pkgs);
+                var now = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var row in rows)
+                {
+                    if (string.IsNullOrEmpty(row.CachePath)) continue;
+                    List<string> uids;
+                    pkgs.TryGetValue(row.CachePath, out uids);
+                    now[row.CachePath] = uids ?? new List<string>();
+                }
+                return now;
+            };
+            TexturesBusy = () => NativeTextureOnDemandCache.IsOnDemandBusy || NativeTextureOnDemandCache.IsBatchJobActive;
             Compression = () => ImageLoadingMgr.singleton != null ? ImageLoadingMgr.singleton.CurrentZstdStats : null;
             DeletesOriginals = () => Settings.Instance != null && Settings.Instance.DeleteOriginalCacheAfterCompression.Value;
             PackageFile = id =>
@@ -147,6 +166,7 @@ namespace VPB
         // once when one of these tools changes the cache; status says how old it is.
 
         internal static int WaitMs = 4000;
+        internal const int MaxPurge = 500;
         private static long s_Generation;
         private static string s_Root;
 
@@ -398,6 +418,11 @@ namespace VPB
                 foreach (var kv in byFile) targets.Add(new KeyValuePair<string, StaleFile>(kv.Key, kv.Value));
 
             long freed = 0;
+            int remaining = 0;
+            // The reading can be minutes old: a file VPB used since, or a package rated or set to auto-install
+            // since, is kept. One query, then a file, its meta and a row per delete on the main thread, so
+            // each call deletes at most MaxPurge files.
+            Dictionary<string, List<string>> now = null;
             using (var usage = new VpbLocalDatabase.CacheUsageDeleteSession())
                 foreach (var t in targets)
                 {
@@ -406,6 +431,15 @@ namespace VPB
                     string file = FileOf(f.Path);
                     // The usage log is VPB's database: never trust it to point inside the cache.
                     if (!Under(s_Root, f.Path)) { skipped.Add(FileSkip(file, "outside VaM's texture cache folder")); continue; }
+                    if (deleted.Count >= MaxPurge) { remaining++; continue; }
+                    if (now == null) now = StaleNow();
+                    List<string> uidsNow;
+                    if (!now.TryGetValue(f.Path, out uidsNow))
+                    { skipped.Add(FileSkip(file, "used since the reading (VPB's usage log), so not stale any more")); r.Stale.Remove(f); continue; }
+                    if (Exempt(uidsNow))
+                    { skipped.Add(FileSkip(file, "VPB keeps it now: a package it serves is rated 4-5 stars or set to auto-install")); r.Stale.Remove(f); continue; }
+                    if (!File.Exists(f.Path))
+                    { skipped.Add(FileSkip(file, "already gone")); r.Stale.Remove(f); continue; }
                     string fail;
                     if (!GalleryPanel.DeleteStaleCacheFile(f.Path, usage, out fail)) { skipped.Add(FileSkip(file, fail)); continue; }
                     var o = new JSONClass();
@@ -417,6 +451,11 @@ namespace VPB
                 }
             if (deleted.Count > 0) Changed();
             c["freedBytes"].AsDouble = freed;
+            if (remaining > 0)
+            {
+                c["remaining"].AsInt = remaining;
+                c["more"] = remaining + " more stale files were left for the next call (at most " + MaxPurge + " a call).";
+            }
             if (deleted.Count > 0)
                 c["note"] = "Deleted for good; VaM and VPB rebuild a texture's cache when a scene next needs it.";
             return VamMcpTools.Ok(c);
@@ -576,7 +615,7 @@ namespace VPB
                     return VpbMcpTagTools.Obj(
                         "deleted", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("file", S, "bytes", I)),
                         "skipped", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("file", S, "item", S, "reason", S)),
-                        "freedBytes", I, "pending", B, "note", S,
+                        "freedBytes", I, "remaining", I, "more", S, "pending", B, "note", S,
                         "started", B, "scenes", VpbMcpTagTools.StringList, "packages", VpbMcpTagTools.StringList,
                         "deletesOriginals", B);
                 default:

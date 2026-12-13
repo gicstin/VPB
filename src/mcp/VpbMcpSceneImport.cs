@@ -28,13 +28,16 @@ namespace VPB
         internal static Func<string, Donor> ReadScene;
         internal static Func<string, string> AtomType;
         internal static Func<string, Action> CaptureUndo;
+        /// <summary>The live object behind an atom name, so an undo never lands on a different atom of that name.</summary>
+        internal static Func<string, object> AtomIdentity;
         /// <summary>Applies one part from a fresh donor preset (VaM's .NET has no six-argument Action).</summary>
         internal delegate void ApplyPart(VpbResourceType type, JSONClass preset, Donor donor, string from, string to, bool merge);
         internal static ApplyPart Apply;
         /// <summary>Runs the pose apply once the target person has settled.</summary>
         internal static Action<string, Action> StartPose;
 
-        private static readonly Dictionary<string, Action> s_Undo = new Dictionary<string, Action>();
+        private sealed class UndoEntry { public object Atom; public Action Restore; }
+        private static readonly Dictionary<string, UndoEntry> s_Undo = new Dictionary<string, UndoEntry>();
 
         /// <summary>Parts in the order they are applied; pose always last.</summary>
         internal static readonly string[] Parts =
@@ -52,6 +55,7 @@ namespace VPB
         internal static void ResetSeams()
         {
             s_Undo.Clear();
+            AtomIdentity = uid => FindAtom(uid);
             ReadScene = scene =>
             {
                 FileEntry e = null;
@@ -131,6 +135,26 @@ namespace VPB
             return people;
         }
 
+        /// <summary>The donor person's storables (null when the scene has no such person).</summary>
+        private static JSONArray StorablesOf(JSONClass scene, string from)
+        {
+            JSONArray atoms = scene["atoms"] as JSONArray;
+            for (int i = 0; atoms != null && i < atoms.Count; i++)
+            {
+                JSONClass a = atoms[i] as JSONClass;
+                if (a == null || a["type"].Value != "Person" || Id(a, i) != from) continue;
+                return a["storables"] as JSONArray ?? new JSONArray();
+            }
+            return null;
+        }
+
+        private static string[] ToArray(JSONArray list)
+        {
+            var o = new string[list.Count];
+            for (int i = 0; i < list.Count; i++) o[i] = list[i].Value;
+            return o;
+        }
+
         private static string Id(JSONClass a, int i)
         {
             string id = a["id"] != null ? a["id"].Value : null;
@@ -187,13 +211,28 @@ namespace VPB
             if (!People(d.Scene).Contains(from))
                 return VamMcpTools.Error("the scene has no Person '" + from + "' (import_from_scene people lists them)");
 
-            s_Undo[to] = CaptureUndo(to);
-            bool merge = a.Has("mergeClothingAndHair") && a.Node("mergeClothingAndHair").Value == "true";
-            var parts = new JSONArray();
-            bool pose = false;
+            // Like VPB's sidebar, a part the donor has none of (clothing, hair, morphs, plugins) is not applied:
+            // an empty clothing list in Replace mode would strip the target.
+            Dictionary<VpbResourceType, int> counts = GalleryPanel.CountPersonDerivedTypes(StorablesOf(d.Scene, from));
+            var skipped = new JSONArray();
+            var apply = new List<int>();
             for (int i = 0; i < Parts.Length; i++)
             {
                 if (!wanted.Contains(Parts[i])) continue;
+                int c;
+                if (counts.TryGetValue(PartTypes[i], out c) && c == 0) skipped.Add(Parts[i]);
+                else apply.Add(i);
+            }
+            if (apply.Count == 0)
+                return VamMcpTools.Error("'" + from + "' has none of " + string.Join(", ", ToArray(skipped))
+                    + ", so VPB's import sidebar would not apply them; nothing was changed");
+
+            s_Undo[to] = new UndoEntry { Atom = AtomIdentity(to), Restore = CaptureUndo(to) };
+            bool merge = a.Has("mergeClothingAndHair") && a.Node("mergeClothingAndHair").Value == "true";
+            var parts = new JSONArray();
+            bool pose = false;
+            foreach (int i in apply)
+            {
                 parts.Add(Parts[i]);
                 VpbResourceType type = PartTypes[i];
                 if (type == VpbResourceType.Pose) { pose = true; continue; }
@@ -207,6 +246,7 @@ namespace VPB
             r["from"] = from;
             r["to"] = to;
             r["parts"] = parts;
+            if (skipped.Count > 0) r["skipped"] = skipped;
             r["poseQueued"].AsBool = pose;
             r["undo"] = "import_from_scene undo {to} puts back the look, clothing and hair from before this import";
             r["note"] = "VPB applied the parts as its import sidebar does; VaM loads them over the next frames"
@@ -219,11 +259,13 @@ namespace VPB
             string to = a.Str("to");
             VamMcpTools.Result error = Person(to);
             if (error != null) return error;
-            Action restore;
-            if (!s_Undo.TryGetValue(to, out restore) || restore == null)
+            UndoEntry undo;
+            if (!s_Undo.TryGetValue(to, out undo) || undo == null || undo.Restore == null)
                 return VamMcpTools.Error("nothing to undo: no import_from_scene import onto '" + to + "' since VPB started (or it was undone)");
             s_Undo.Remove(to);
-            restore();
+            if (!ReferenceEquals(undo.Atom, AtomIdentity(to)))
+                return VamMcpTools.Error("'" + to + "' is not the person the import was made on (a scene was loaded or the atom replaced since); nothing was changed");
+            undo.Restore();
             var r = new JSONClass();
             r["to"] = to;
             r["undone"].AsBool = true;
@@ -299,7 +341,7 @@ namespace VPB
         {
             const string S = VpbMcpTagTools.SchemaString, B = VpbMcpTagTools.SchemaBoolean;
             return VpbMcpTagTools.Obj("scene", S, "people", VpbMcpTagTools.StringList, "from", S, "to", S,
-                "parts", VpbMcpTagTools.StringList, "poseQueued", B, "undo", S, "note", S, "undone", B);
+                "parts", VpbMcpTagTools.StringList, "skipped", VpbMcpTagTools.StringList, "poseQueued", B, "undo", S, "note", S, "undone", B);
         }
     }
 }

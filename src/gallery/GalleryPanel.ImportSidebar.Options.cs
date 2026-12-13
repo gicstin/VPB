@@ -1799,8 +1799,16 @@ namespace VPB
 
             if (storables == null) return;
 
+            foreach (KeyValuePair<VpbResourceType, int> kv in CountPersonDerivedTypes(storables))
+                importSidebarSourceTypeCounts[kv.Key] = kv.Value;
+        }
+
+        /// <summary>How many clothing items, hair items, morphs and plugins a source person's storables hold;
+        /// a type counted 0 is one the import sidebar greys out (types not counted here are always available).</summary>
+        internal static Dictionary<VpbResourceType, int> CountPersonDerivedTypes(JSONArray storables)
+        {
             int clothing = 0, hair = 0, morphs = 0, plugins = 0;
-            for (int i = 0; i < storables.Count; i++)
+            for (int i = 0; storables != null && i < storables.Count; i++)
             {
                 JSONClass s = storables[i] as JSONClass;
                 if (s == null || s["id"] == null) continue;
@@ -1817,10 +1825,12 @@ namespace VPB
                     plugins = p != null ? p.Count : 0;
                 }
             }
-            importSidebarSourceTypeCounts[VpbResourceType.Clothing] = clothing;
-            importSidebarSourceTypeCounts[VpbResourceType.Hair] = hair;
-            importSidebarSourceTypeCounts[VpbResourceType.Morphs] = morphs;
-            importSidebarSourceTypeCounts[VpbResourceType.Plugins] = plugins;
+            var counts = new Dictionary<VpbResourceType, int>();
+            counts[VpbResourceType.Clothing] = clothing;
+            counts[VpbResourceType.Hair] = hair;
+            counts[VpbResourceType.Morphs] = morphs;
+            counts[VpbResourceType.Plugins] = plugins;
+            return counts;
         }
 
         private JSONClass FindPersonAtomNodeInLoadedScene(string atomId)

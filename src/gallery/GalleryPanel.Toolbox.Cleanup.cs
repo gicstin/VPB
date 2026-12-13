@@ -617,7 +617,7 @@ namespace VPB
             return IsCleanupCandidateExcluded(c, cleanupExcludedKeyCache);
         }
 
-        private static bool IsCleanupCandidateExcluded(CleanupCandidate c, HashSet<string> excludedKeys)
+        internal static bool IsCleanupCandidateExcluded(CleanupCandidate c, HashSet<string> excludedKeys)
         {
             if (c == null || excludedKeys == null) return false;
             if (c.SourceKind == CleanupCandidateSourceKind.StaleCache) return false;

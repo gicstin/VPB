@@ -23,6 +23,8 @@ namespace VPB.Tests
         private int _undone;
         private bool _captured, _capturedBeforeMerge;
 
+        private object _identity = new object();
+
         public McpOutfitTests(VamFixture vam)
         {
             VpbMcpOutfit.AtomType = uid => uid == "Person" ? "Person" : uid == "Cube" ? "Cube" : null;
@@ -51,6 +53,7 @@ namespace VPB.Tests
                 : item == Shoes ? new List<string>() : null;
             VpbMcpOutfit.ReplaceSetting = () => "Anything in the way";
             VpbMcpOutfit.CaptureUndo = atom => { _captured = true; return () => _undone++; };
+            VpbMcpOutfit.AtomIdentity = atom => _identity;
             VpbMcpOutfit.Merge = (look, atom, uids) => { _capturedBeforeMerge = _captured; _mergedOnto = atom; _merged.AddRange(uids); };
         }
 
@@ -173,6 +176,18 @@ namespace VPB.Tests
             VamMcpTools.Result again = Call(VpbMcpOutfit.MergeTool, "{\"mode\":\"undo\",\"atom\":\"Person\"}");
             Assert.Equal("error", again.Status);
             Assert.Contains("nothing to undo", again.Message);
+        }
+
+        [Fact]
+        public void Undo_is_refused_once_the_person_is_not_the_one_merged_onto()
+        {
+            // Review W2 #2: a scene load makes a new 'Person'; the old clothing must not land on it.
+            Ok(VpbMcpOutfit.MergeTool, "{\"mode\":\"merge\",\"atom\":\"Person\",\"look\":\"" + Look + "\"}");
+            _identity = new object();
+            VamMcpTools.Result u = Call(VpbMcpOutfit.MergeTool, "{\"mode\":\"undo\",\"atom\":\"Person\"}");
+            Assert.Equal("error", u.Status);
+            Assert.Contains("not the person", u.Message);
+            Assert.Equal(0, _undone);
         }
     }
 }

@@ -19,6 +19,7 @@ namespace VPB.Tests
         private readonly string _cacheDir;
         private readonly List<VpbMcpCache.StaleFile> _stale = new List<VpbMcpCache.StaleFile>();
         private readonly HashSet<string> _exemptUids = new HashSet<string>();
+        private readonly HashSet<string> _usedSince = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly List<string> _batches = new List<string>();
         private bool _texturesBusy;
         private ImageLoadingMgr.ZstdStats _compression = new ImageLoadingMgr.ZstdStats();
@@ -36,6 +37,12 @@ namespace VPB.Tests
             VpbMcpCache.ReadSizes = () => { _reads++; return new VpbMcpCache.Sizes { NativeBytes = 3000, ZstdBytes = 1000, Compressible = 4 }; };
             VpbMcpCache.ReadStale = () => new List<VpbMcpCache.StaleFile>(_stale);
             VpbMcpCache.Exempt = uids => uids != null && uids.Exists(_exemptUids.Contains);
+            VpbMcpCache.StaleNow = () =>
+            {
+                var now = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+                foreach (VpbMcpCache.StaleFile f in _stale) if (!_usedSince.Contains(f.Path)) now[f.Path] = f.Packages;
+                return now;
+            };
             VpbMcpCache.TexturesBusy = () => _texturesBusy;
             VpbMcpCache.Compression = () => _compression;
             VpbMcpCache.DeletesOriginals = () => true;
@@ -47,6 +54,25 @@ namespace VPB.Tests
             };
             VpbMcpCache.StartCompression = () => _compressStarts++;
             VpbMcpCache.CancelWork = () => _cancels++;
+        }
+
+        [Fact]
+        public void Textures_count_as_busy_between_the_items_of_a_batch()
+        {
+            // Review W2 #3: VPB clears its on-demand flag for a frame between batch items
+            // (BatchItemDone; yield return null), so the batch flag must count too, or a status
+            // read mid-batch says idle and a second build starts a parallel batch.
+            var batch = typeof(VPB.NativeTextureOnDemandCache).GetField("s_BatchMode",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            Assert.NotNull(batch);
+            VpbMcpCache.ResetSeams();
+            try
+            {
+                batch.SetValue(null, true);
+                Assert.True(VpbMcpCache.TexturesBusy());
+            }
+            finally { batch.SetValue(null, false); }
+            Assert.False(VpbMcpCache.TexturesBusy());
         }
 
         public void Dispose()
@@ -240,6 +266,54 @@ namespace VPB.Tests
             _exemptUids.Add("Rated.Pkg.2");
             Purge("{\"mode\":\"stale\",\"files\":[\"Cache/Textures/a.vamcache\"]}");
             Assert.True(File.Exists(a));
+        }
+
+        // Review W2 #5: the reading can be up to 10 minutes old; each delete re-checks VPB's usage log
+        // and exemptions as they are now.
+        [Fact]
+        public void Purge_stale_keeps_a_file_used_since_the_reading()
+        {
+            string a = StageStale("a.vamcache", 100);
+            CheckCache("{\"mode\":\"stale\"}");
+            _usedSince.Add(a);
+            JSONNode r = Purge("{\"mode\":\"stale\"}");
+            Assert.True(File.Exists(a));
+            Assert.Contains("used since", Row(r, "Cache/Textures/a.vamcache", "skipped", "file")["reason"].Value);
+            Assert.Equal(0, r["freedBytes"].AsDouble);
+        }
+
+        [Fact]
+        public void Purge_stale_keeps_a_file_exempted_since_the_reading()
+        {
+            string a = StageStale("a.vamcache", 100, "Rated.Pkg.2");
+            CheckCache("{\"mode\":\"stale\"}");
+            _exemptUids.Add("Rated.Pkg.2");
+            JSONNode r = Purge("{\"mode\":\"stale\"}");
+            Assert.True(File.Exists(a));
+            Assert.Contains("keeps", Row(r, "Cache/Textures/a.vamcache", "skipped", "file")["reason"].Value);
+        }
+
+        [Fact]
+        public void Purge_stale_does_not_count_a_file_already_gone_as_freed()
+        {
+            string a = StageStale("a.vamcache", 100);
+            CheckCache("{\"mode\":\"stale\"}");
+            File.Delete(a);
+            JSONNode r = Purge("{\"mode\":\"stale\"}");
+            Assert.Equal(0, r["freedBytes"].AsDouble);
+            Assert.Equal(0, ((JSONArray)r["deleted"]).Count);
+            Assert.Contains("already gone", Row(r, "Cache/Textures/a.vamcache", "skipped", "file")["reason"].Value);
+        }
+
+        [Fact]
+        public void Purge_stale_deletes_at_most_500_files_a_call_and_says_how_many_remain()
+        {
+            // Review W2 #4: each delete is a file, its meta and a database row on VaM's main thread.
+            for (int i = 0; i < 502; i++) StageStale("f" + i.ToString("D3") + ".vamcache", 1);
+            JSONNode r = Purge("{\"mode\":\"stale\"}");
+            Assert.Equal(500, ((JSONArray)r["deleted"]).Count);
+            Assert.Equal(2, r["remaining"].AsInt);
+            Assert.Equal(2, Directory.GetFiles(_cacheDir, "*.vamcache").Length);
         }
 
         [Fact]

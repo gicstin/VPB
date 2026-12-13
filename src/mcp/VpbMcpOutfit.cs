@@ -30,15 +30,19 @@ namespace VPB
         internal static Func<string> ReplaceSetting;
         /// <summary>Captures VPB's clothing and hair undo state now; the action puts it back.</summary>
         internal static Func<string, Action> CaptureUndo;
+        /// <summary>The live object behind an atom name, so an undo never lands on a different atom of that name.</summary>
+        internal static Func<string, object> AtomIdentity;
         internal static Action<string, string, List<string>> Merge;
 
-        private static readonly Dictionary<string, Action> s_Undo = new Dictionary<string, Action>();
+        private sealed class UndoEntry { public object Atom; public Action Restore; }
+        private static readonly Dictionary<string, UndoEntry> s_Undo = new Dictionary<string, UndoEntry>();
 
         static VpbMcpOutfit() { ResetSeams(); }
 
         internal static void ResetSeams()
         {
             s_Undo.Clear();
+            AtomIdentity = uid => FindAtom(uid);
             AtomType = uid =>
             {
                 Atom a = FindAtom(uid);
@@ -237,7 +241,7 @@ namespace VPB
             if (error != null) return error;
             List<string> picked = Picked(a, items, out error);
             if (error != null) return error;
-            s_Undo[atom] = CaptureUndo(atom);
+            s_Undo[atom] = new UndoEntry { Atom = AtomIdentity(atom), Restore = CaptureUndo(atom) };
             Merge(look, atom, picked);
             var merged = new JSONArray();
             foreach (string uid in picked) merged.Add(uid);
@@ -256,11 +260,13 @@ namespace VPB
             string atom = a.Str("atom");
             VamMcpTools.Result error = Person(atom);
             if (error != null) return error;
-            Action restore;
-            if (!s_Undo.TryGetValue(atom, out restore))
+            UndoEntry undo;
+            if (!s_Undo.TryGetValue(atom, out undo) || undo == null || undo.Restore == null)
                 return VamMcpTools.Error("nothing to undo: no merge_outfit merge onto '" + atom + "' since VPB started (or it was undone)");
             s_Undo.Remove(atom);
-            restore();
+            if (!ReferenceEquals(undo.Atom, AtomIdentity(atom)))
+                return VamMcpTools.Error("'" + atom + "' is not the person the merge was made on (a scene was loaded or the atom replaced since); nothing was changed");
+            undo.Restore();
             var r = new JSONClass();
             r["atom"] = atom;
             r["undone"].AsBool = true;

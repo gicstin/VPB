@@ -15,7 +15,8 @@ namespace VPB.Tests
     {
         private const string Scene = "Saves/scene/Donor.json";
         private const string SceneJson =
-            "{\"atoms\":[{\"id\":\"Anna\",\"type\":\"Person\",\"storables\":[{\"id\":\"geometry\",\"character\":\"Female 1\"}]},"
+            "{\"atoms\":[{\"id\":\"Anna\",\"type\":\"Person\",\"storables\":[{\"id\":\"geometry\",\"character\":\"Female 1\","
+            + "\"clothing\":[{\"id\":\"Shirt\"}],\"hair\":[{\"id\":\"Bob\"}]}]},"
             + "{\"id\":\"Cube\",\"type\":\"Cube\",\"storables\":[]},"
             + "{\"type\":\"Person\",\"storables\":[{\"id\":\"geometry\"}]}]}";
 
@@ -40,6 +41,43 @@ namespace VPB.Tests
                 _merge = merge;
             };
             VpbMcpSceneImport.StartPose = (to, apply) => _poseLater = apply;
+            VpbMcpSceneImport.AtomIdentity = uid => _identity;
+        }
+
+        private object _identity = new object();
+
+        [Fact]
+        public void A_part_the_donor_does_not_have_is_skipped_as_vpbs_sidebar_skips_it()
+        {
+            // Review W2 #1: Person_2 wears nothing; applying its empty clothing in Replace mode would
+            // strip the target, which VPB's sidebar never does (it greys out a type the donor lacks).
+            JSONNode r = Ok("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Person_2\",\"to\":\"Person\",\"parts\":[\"clothing\",\"appearance\"]}");
+            Assert.Equal(new[] { "Appearance" }, _applied.ToArray());
+            Assert.Equal(new[] { "appearance" }, ToList((JSONArray)r["parts"]));
+            Assert.Equal(new[] { "clothing" }, ToList((JSONArray)r["skipped"]));
+        }
+
+        [Fact]
+        public void An_import_of_only_parts_the_donor_lacks_changes_nothing()
+        {
+            VamMcpTools.Result r = Call("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Person_2\",\"to\":\"Person\",\"parts\":[\"clothing\",\"hair\"]}");
+            Assert.Equal("error", r.Status);
+            Assert.Contains("nothing was changed", r.Message);
+            Assert.Empty(_applied);
+            VamMcpTools.Result u = Call("{\"mode\":\"undo\",\"to\":\"Person\"}");
+            Assert.Equal("error", u.Status);
+        }
+
+        [Fact]
+        public void Undo_is_refused_once_the_person_is_not_the_one_imported_onto()
+        {
+            // Review W2 #2: a scene load makes a new 'Person'; the old snapshot must not land on it.
+            Ok("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Anna\",\"to\":\"Person\",\"parts\":[\"hair\"]}");
+            _identity = new object();
+            VamMcpTools.Result u = Call("{\"mode\":\"undo\",\"to\":\"Person\"}");
+            Assert.Equal("error", u.Status);
+            Assert.Contains("not the person", u.Message);
+            Assert.Equal(0, _undone);
         }
 
         public void Dispose()

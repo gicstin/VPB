@@ -123,6 +123,9 @@ namespace VPB
 
         public static bool IsOnDemandBusy => s_OnDemandBusy;
 
+        /// <summary>True from BeginBatchJob to EndBatchJob, including the frames between items when IsOnDemandBusy is false.</summary>
+        internal static bool IsBatchJobActive => s_BatchMode;
+
         /// <summary>While true, GetZstdCachePath must not log per-texture MISS lines during on-demand builds.</summary>
         internal static bool SuppressZstdMissLookupLog
         {

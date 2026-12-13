@@ -161,6 +161,10 @@ namespace VPB
             var moved = new JSONArray();
             var skipped = new JSONArray();
             var movedUids = new List<string>();
+            // Read now, like Locked: an Exclude tag added in VPB's cleanup view after the scan still holds.
+            var excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try { VpbLocalDatabase.TryReadCleanupExcludedUids(excluded); }
+            catch { excluded.Clear(); }
             foreach (string file in VpbMcpPackageDelete.Unique((JSONArray)a.Node("files")))
             {
                 GalleryPanel.CleanupCandidate c;
@@ -168,7 +172,7 @@ namespace VPB
                 if (!byFile.TryGetValue(key, out c)) { skipped.Add(VpbMcpPackageDelete.Skip(null, file, NotCandidate)); continue; }
                 string pkg = PackageOf(c);
                 if (Locked(pkg)) { skipped.Add(VpbMcpPackageDelete.Skip(pkg, file, "locked")); continue; }
-                if (c.IsExcluded) { skipped.Add(VpbMcpPackageDelete.Skip(pkg, file, ExcludedReason)); continue; }
+                if (c.IsExcluded || GalleryPanel.IsCleanupCandidateExcluded(c, excluded)) { skipped.Add(VpbMcpPackageDelete.Skip(pkg, file, ExcludedReason)); continue; }
                 // The scan is kept until VaM's packages refresh: a file moved by hand since is caught here.
                 if (!File.Exists(c.SourcePath)) { skipped.Add(VpbMcpPackageDelete.Skip(pkg, file, "file not found (moved since the scan)")); continue; }
                 if (!string.IsNullOrEmpty(c.KeepPath) && !File.Exists(c.KeepPath))
