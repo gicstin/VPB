@@ -88,6 +88,8 @@ namespace VPB
         {
             var c = new JSONClass();
             c["enabled"].AsBool = QualityOn();
+            // After a scene load VPB turns the mode on itself once the scene settles.
+            if (QualityAutoEnablePending()) c["autoEnablePending"].AsBool = true;
             c["step"].AsInt = QualityStep();
             c["sceneValuesSaved"].AsBool = VpbPerfController.SceneValuesCaptured;
             var steps = new JSONArray();
@@ -204,9 +206,19 @@ namespace VPB
         {
             if (!a.Has("enabled") && !a.Has("step"))
                 return new VpbMcpModeTool.DoneJob(VamMcpTools.Error("set needs 'enabled', 'step' or both"));
-            bool on = a.Has("enabled") ? a.Bool("enabled") : QualityOn();
             int step = a.Has("step") ? a.Int("step") : QualityStep();
-            return StartChange(on, step, Persist(a));
+            bool persist = Persist(a);
+            if (!a.Has("enabled") && !QualityOn() && QualityAutoEnablePending())
+            {
+                // VPB will turn the mode on once the scene settles: a step-only set moves the step and
+                // leaves that alone, as VPB's footer +/- does (only an explicit off cancels it).
+                JSONClass previous = QualityState();
+                bool moved = QualityStep() != step;
+                if (moved) SetQualityStep(step, persist);
+                return new VpbMcpModeTool.DoneJob(VamMcpTools.Ok(TuneResult(moved, previous, QualityState(), persist && moved, false)));
+            }
+            bool on = a.Has("enabled") ? a.Bool("enabled") : QualityOn();
+            return StartChange(on, step, persist);
         }
 
         /// <summary>
@@ -345,12 +357,12 @@ namespace VPB
                     "serial", I, "none", B, "inProgress", B, "scene", S, "totalMs", N,
                     "phases", NumMap, "frames", NumMap,
                     "profile", VpbMcpTagTools.Obj("totalMs", N, "phasesMs", NumMap, "slowFrames", I),
-                    "enabled", B, "step", I, "sceneValuesSaved", B, "steps", steps,
+                    "enabled", B, "autoEnablePending", B, "step", I, "sceneValuesSaved", B, "steps", steps,
                     "targets", BoolMap, "loadProfiling", profiling);
             if (tool == TuneTool)
             {
                 // previous / now: the quality state (set, off) or the profiler's {live, saved}.
-                string state = VpbMcpTagTools.Obj("enabled", B, "step", I, "sceneValuesSaved", B, "steps", steps,
+                string state = VpbMcpTagTools.Obj("enabled", B, "autoEnablePending", B, "step", I, "sceneValuesSaved", B, "steps", steps,
                     "targets", BoolMap, "loadProfiling", profiling, "live", B, "saved", B);
                 return VpbMcpTagTools.Obj(
                     "changed", B, "previous", state, "now", state, "globalTargets", VpbMcpTagTools.StringList,

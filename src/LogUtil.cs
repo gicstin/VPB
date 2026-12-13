@@ -59,6 +59,15 @@ namespace VPB
         /// <summary>The last finished scene load (null before the first).</summary>
         internal static SceneLoadRecord LastSceneLoad { get; private set; }
 
+        /// <summary>Puts both records back as they were (tests that publish a fake load).</summary>
+        internal static void RestoreSceneLoadRecords(SceneLoadRecord last, SceneLoadRecord pending)
+        {
+            LastSceneLoad = last;
+            s_PendingSceneLoad = pending ?? new SceneLoadRecord();
+        }
+
+        internal static SceneLoadRecord PendingSceneLoad { get { return s_PendingSceneLoad; } }
+
         /// <summary>True from BeginSceneLoad until EndSceneLoadTotal.</summary>
         internal static bool SceneLoadInProgress { get { return sceneLoadActive; } }
 

@@ -25,8 +25,13 @@ namespace VPB.Tests
             private readonly Func<SceneLoadRecord> _last = VpbMcpPerformance.LastLoad;
             private readonly Func<bool> _busy = VpbMcpPerformance.LoadInProgress;
             private readonly Func<JSONClass> _snap = VpbMcpPerformance.Snapshot;
+            private readonly SceneLoadRecord _lastRecord = LogUtil.LastSceneLoad;
+            private readonly SceneLoadRecord _pendingRecord = LogUtil.PendingSceneLoad;
+            // A test notes into a fresh pending record, so VPB's own one is put back untouched.
+            public Swap() { LogUtil.RestoreSceneLoadRecords(_lastRecord, new SceneLoadRecord()); }
             public void Dispose()
             {
+                LogUtil.RestoreSceneLoadRecords(_lastRecord, _pendingRecord);
                 VpbMcpPerformance.LastLoad = _last;
                 VpbMcpPerformance.LoadInProgress = _busy;
                 VpbMcpPerformance.Snapshot = _snap;
@@ -80,6 +85,20 @@ namespace VPB.Tests
                 LogUtil.PublishPendingSceneLoad(before + 2, "Saves/scene/y.json", 10);
                 Assert.Null(LogUtil.LastSceneLoad.Phases);
             }
+        }
+
+        // Review A M11: the fake "y.json" record must not outlive the test that published it.
+        [Fact]
+        public void Publishing_test_leaves_no_scene_load_record_behind()
+        {
+            SceneLoadRecord before = LogUtil.LastSceneLoad;
+            SceneLoadRecord pending = LogUtil.PendingSceneLoad;
+            JSONClass phases = pending.Phases;
+            Publishing_a_record_advances_the_serial();
+            Assert.Same(before, LogUtil.LastSceneLoad);
+            Assert.Same(pending, LogUtil.PendingSceneLoad);
+            Assert.Same(phases, pending.Phases);
+            Assert.Null(pending.Scene);
         }
 
         [Fact]
@@ -285,6 +304,38 @@ namespace VPB.Tests
                 Assert.Equal(1, q.Cancels);
                 Assert.False(q.Pending);
                 Assert.False(q.LastPersist);
+            }
+        }
+
+        // A step-only set while VPB waits to turn the mode on must move the step and leave the
+        // auto-enable alone, as VPB's footer +/- does; it used to cancel it, leaving the mode off.
+        [Fact]
+        public void Set_step_while_vpb_waits_to_auto_enable_keeps_the_auto_enable()
+        {
+            using (var q = new FakeQuality(false, 3))
+            {
+                q.Pending = true;
+                JSONNode r = TuneOk("{\"mode\":\"set\",\"step\":5}");
+                Assert.Equal(0, q.Cancels);
+                Assert.True(q.Pending);
+                Assert.Equal(5, q.Step);
+                Assert.False(q.On);
+                Assert.True(r["changed"].AsBool);
+                Assert.Equal(5, r["now"]["step"].AsInt);
+                Assert.True(r["now"]["autoEnablePending"].AsBool);
+            }
+        }
+
+        [Fact]
+        public void Set_enabled_false_while_vpb_waits_to_auto_enable_still_cancels_it()
+        {
+            using (var q = new FakeQuality(false, 3))
+            {
+                q.Pending = true;
+                JSONNode r = TuneOk("{\"mode\":\"set\",\"enabled\":false}");
+                Assert.True(r["changed"].AsBool);
+                Assert.Equal(1, q.Cancels);
+                Assert.False(q.Pending);
             }
         }
 
