@@ -15,6 +15,12 @@ namespace VPB
     internal static class VpbMcpPackageDelete
     {
         internal const string InUseReason = "the open scene uses it; delete skips it unless force";
+        /// <summary>sizeBytes as a whole number, not clamped at int's 2 GB.</summary>
+        internal static void PutSize(JSONClass o, long bytes) { o["sizeBytes"].AsDouble = bytes; }
+
+        /// <summary>A folder's subfolders and .var files (seams: one unreadable folder is reported, not fatal).</summary>
+        internal static Func<string, string[]> ListDirs = Directory.GetDirectories;
+        internal static Func<string, string[]> ListFiles = dir => Directory.GetFiles(dir, "*.var");
         internal const string NotInstalledReason = "not installed: give an exact installed id, 'Creator.Package.<version>'";
 
         /// <summary>The open scene's own package (VPB's record of it).</summary>
@@ -134,31 +140,58 @@ namespace VPB
         {
             string root = GalleryPanel.DeletedPackagesDir();
             var files = new List<FileInfo>();
-            if (Directory.Exists(root))
-                foreach (string f in Directory.GetFiles(root, "*.var", SearchOption.AllDirectories))
-                    if (f.EndsWith(".var", StringComparison.OrdinalIgnoreCase))
-                        files.Add(new FileInfo(f));
+            var unreadable = new List<string>();
+            string vamRoot = Directory.GetCurrentDirectory();
+            if (Directory.Exists(root)) CollectVars(root, vamRoot, files, unreadable);
             files.Sort((x, y) =>
             {
                 int t = y.LastWriteTimeUtc.CompareTo(x.LastWriteTimeUtc);
                 return t != 0 ? t : string.Compare(x.FullName, y.FullName, StringComparison.OrdinalIgnoreCase);
             });
             int offset = VpbMcpPackages.Offset(a), limit = VpbMcpPackages.Limit(a);
-            string vamRoot = Directory.GetCurrentDirectory();
             var rows = new JSONArray();
             for (int i = offset; i < files.Count && i < offset + limit; i++)
             {
                 var o = new JSONClass();
                 o["file"] = Relative(vamRoot, files[i].FullName);
-                o["package"] = PackageOfFile(files[i].Name);
-                o["sizeBytes"].AsInt = (int)Math.Min(files[i].Length, int.MaxValue);
+                // A name that is not 'Creator.Package.<version>' (e.g. a copy's 'X.Y.1_1') names no package.
+                string pkg = PackageOfFile(files[i].Name);
+                if (ExactId.IsMatch(pkg)) o["package"] = pkg;
+                long size = 0;
+                try { size = files[i].Length; } catch { }
+                PutSize(o, size);
                 o["modified"] = files[i].LastWriteTimeUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
                 rows.Add(o);
             }
             var c = new JSONClass();
             c["files"] = rows;
+            if (unreadable.Count > 0) c["unreadable"] = Strings(unreadable);
             VpbMcpPackages.Paging(c, files.Count, offset, limit);
             return VamMcpTools.Ok(c);
+        }
+
+        /// <summary>Every .var under <paramref name="dir"/>; a folder that cannot be read is listed, not fatal.</summary>
+        private static void CollectVars(string dir, string vamRoot, List<FileInfo> into, List<string> unreadable)
+        {
+            string[] subdirs, vars;
+            try
+            {
+                subdirs = ListDirs(dir);
+                vars = ListFiles(dir);
+            }
+            catch (Exception)
+            {
+                unreadable.Add(Relative(vamRoot, dir));
+                return;
+            }
+            foreach (string f in vars)
+                if (f.EndsWith(".var", StringComparison.OrdinalIgnoreCase)) into.Add(new FileInfo(f));
+            foreach (string d in subdirs)
+            {
+                bool link = false;
+                try { link = (File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0; } catch { }
+                if (!link) CollectVars(d, vamRoot, into, unreadable);
+            }
         }
 
         internal const string BusyMessage = "VaM is refreshing its packages now; nothing was moved. Retry in a few seconds.";
@@ -280,14 +313,69 @@ namespace VPB
                 // VPB's list is case-sensitive and keyed by the package's own uid. unlock also clears an
                 // entry left for a package that is no longer installed.
                 string uid = ExactUid(id);
-                if (uid == null && !locked && m.IsLocked(id)) uid = id;
+                if (uid == null && !locked) uid = StoredKey(m.GetLockedPackages(), id);
                 if (uid == null) { notFound.Add(id); continue; }
                 if (m.IsLocked(uid) == locked) { unchanged.Add(uid); continue; }
                 m.SetLocked(uid, locked, false);
                 changed.Add(uid);
             }
-            if (changed.Count > 0) m.Save();
-            return Changes(changed, unchanged, notFound, "now");
+            bool saved = true;
+            if (changed.Count > 0)
+            {
+                SaveLocks();
+                saved = OnDisk(LockedFile, changed, locked);
+            }
+            return Changes(changed, unchanged, notFound, "now", saved, "locked list");
+        }
+
+        internal const string LockedFile = "locked_packages.json", AutoLoadFile = "autoload_packages.json";
+
+        /// <summary>VPB's own save of its locked list (a seam: a failed save is only logged by VPB).</summary>
+        internal static Action SaveLocks = () => LockedPackagesManager.Instance.Save();
+
+        /// <summary>The entry a list holds for <paramref name="id"/>, matched ignoring case (VPB keys are case-sensitive).</summary>
+        private static string StoredKey(IEnumerable<string> list, string id)
+        {
+            if (list == null) return null;
+            foreach (string k in list) if (string.Equals(k, id, StringComparison.OrdinalIgnoreCase)) return k;
+            return null;
+        }
+
+        /// <summary>
+        /// VPB's list file holds (or lacks) each key: its managers log a failed save and carry on, so the
+        /// reply reads the file back rather than trusting the call.
+        /// </summary>
+        private static bool OnDisk(string fileName, List<string> keys, bool present)
+        {
+            try
+            {
+                string path = Path.Combine(Path.Combine(Path.Combine(Path.Combine(Directory.GetCurrentDirectory(), "Saves"), "PluginData"), "VPB"), fileName);
+                var onDisk = new HashSet<string>();
+                if (File.Exists(path))
+                {
+                    JSONArray list = JSON.Parse(File.ReadAllText(path)) as JSONArray;
+                    if (list == null) return false;
+                    foreach (JSONNode n in list) onDisk.Add(n.Value);
+                }
+                foreach (string k in keys) if (onDisk.Contains(k) != present) return false;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>Removes a package's AutoInstall and auto-load entries directly (its file may be gone).</summary>
+        private static bool ClearAutoInstallEntries(string key)
+        {
+            bool any = false;
+            if (FileEntry.AutoInstallLookup.Contains(key))
+            {
+                any = true;
+                // As VPB's own SetPackageAutoInstall: a failed write of AutoInstall.txt is logged.
+                try { FileEntry.SetAutoInstallKey(key, false); }
+                catch (Exception ex) { LogUtil.LogError("[VPB] auto_install_off " + key + ": " + ex.Message); }
+            }
+            if (AutoLoadPackagesManager.Instance.IsAutoLoad(key)) { AutoLoadPackagesManager.Instance.SetAutoLoad(key, false, false); any = true; }
+            return any;
         }
 
         /// <summary>
@@ -303,23 +391,42 @@ namespace VPB
             foreach (string id in Unique((JSONArray)a.Node("packages")))
             {
                 string uid = ExactUid(id);
+                if (uid == null && !on)
+                {
+                    // An entry left for a package that is no longer installed can still be cleared.
+                    var stored = new List<string>(FileEntry.AutoInstallLookup);
+                    stored.AddRange(AutoLoadPackagesManager.Instance.GetAutoLoadPackages());
+                    uid = StoredKey(stored, id);
+                    if (uid != null && ClearAutoInstallEntries(uid)) { changed.Add(uid); continue; }
+                }
                 if (uid == null) { notFound.Add(id); continue; }
                 GalleryPanel.AutoInstallStep step = GalleryPanel.SetPackageAutoInstall(uid, on);
                 if (step.ScanWhitelist) whitelistDirty = true;
-                (step.Any ? changed : unchanged).Add(uid);
+                // VPB's own path needs the file; with it gone, clear the entries directly.
+                bool cleared = !on && ClearAutoInstallEntries(uid);
+                (step.Any || cleared ? changed : unchanged).Add(uid);
             }
-            if (changed.Count > 0) AutoLoadPackagesManager.Instance.Save();
+            bool saved = true;
+            if (changed.Count > 0)
+            {
+                AutoLoadPackagesManager.Instance.Save();
+                saved = OnDisk(AutoLoadFile, changed, on);
+            }
             if (whitelistDirty) ScanWhitelistManager.Instance.Save();
-            return Changes(changed, unchanged, notFound, "next_start");
+            return Changes(changed, unchanged, notFound, "next_start", saved, "auto-load list");
         }
 
-        private static VamMcpTools.Result Changes(List<string> changed, List<string> unchanged, List<string> notFound, string effective)
+        private static VamMcpTools.Result Changes(List<string> changed, List<string> unchanged, List<string> notFound,
+            string effective, bool saved, string listName)
         {
             var c = new JSONClass();
             c["updated"] = Strings(changed);
             c["unchanged"] = Strings(unchanged);
             c["notFound"] = Strings(notFound);
             c["takesEffect"] = effective;
+            c["saved"].AsBool = saved;
+            if (!saved)
+                c["note"] = "VPB could not save its " + listName + " (see VaM's log): the change holds only until VaM closes.";
             return VamMcpTools.Ok(c);
         }
 

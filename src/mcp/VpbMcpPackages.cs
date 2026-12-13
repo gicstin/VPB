@@ -499,7 +499,7 @@ namespace VPB
                     "before", state, "after", state, "changed", B, "takesEffect", S,
                     "scheduled", B, "ran", B,
                     "updated", VpbMcpTagTools.StringList, "unchanged", VpbMcpTagTools.StringList,
-                    "notFound", VpbMcpTagTools.StringList);
+                    "notFound", VpbMcpTagTools.StringList, "saved", B);
             }
             if (tool == DeleteTool)
                 return VpbMcpTagTools.Obj(
@@ -515,7 +515,7 @@ namespace VPB
                 "packages", VpbMcpTagTools.Arr(status),
                 "verdicts", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("package", S, "verdict", S, "reason", S,
                     "warnings", VpbMcpTagTools.StringList, "dependents", I)),
-                "files", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("file", S, "package", S, "sizeBytes", I, "modified", S)),
+                "files", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("file", S, "package", S, "sizeBytes", I, "modified", S)), "unreadable", VpbMcpTagTools.StringList,
                 "scene", S, "missingCount", I,
                 "package", S, "known", B, "dependents", VpbMcpTagTools.StringList,
                 "hub", S, "pending", B, "note", S, "scanned", I,

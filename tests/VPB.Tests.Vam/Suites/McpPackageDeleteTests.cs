@@ -544,6 +544,99 @@ namespace VPB.Tests
             }
         }
 
+        // Minor M3: a package over 2 GB reports its real size.
+        [Fact]
+        public void Size_over_two_gigabytes_is_not_clamped()
+        {
+            var o = new JSONClass();
+            VpbMcpPackageDelete.PutSize(o, 3000000000L);
+            Assert.Contains("3000000000", o.ToString());
+        }
+
+        // Minor M4: a file whose name is not a package id gets no package field.
+        [Fact]
+        public void Deleted_names_a_package_only_for_a_valid_id()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Deleted("JackyCracky.Eve.1_1.var");
+                JSONNode f = Check("{\"mode\":\"deleted\"}")["files"][0];
+                Assert.Equal("DeletedPackages/JackyCracky.Eve.1_1.var", f["file"].Value);
+                Assert.False(((JSONClass)f).HasKey("package"));
+            }
+        }
+
+        // Minor M5: one unreadable subfolder does not fail the whole list.
+        [Fact]
+        public void Deleted_skips_an_unreadable_folder_and_names_it()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Deleted("A.P.1.var");
+                box.Deleted("A.Q.1.var", "Bad");
+                Func<string, string[]> dirs = VpbMcpPackageDelete.ListDirs;
+                VpbMcpPackageDelete.ListDirs = d =>
+                {
+                    if (d.EndsWith("Bad")) throw new UnauthorizedAccessException("denied");
+                    return dirs(d);
+                };
+                try
+                {
+                    JSONNode r = Check("{\"mode\":\"deleted\"}");
+                    Assert.Equal(1, ((JSONArray)r["files"]).Count);
+                    Assert.Equal("DeletedPackages/Bad", r["unreadable"][0].Value);
+                }
+                finally { VpbMcpPackageDelete.ListDirs = dirs; }
+            }
+        }
+
+        // Minor M6: a lock VPB could not write to its file is not reported as saved.
+        [Fact]
+        public void Lock_says_when_vpb_could_not_save_it()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                Action save = VpbMcpPackageDelete.SaveLocks;
+                VpbMcpPackageDelete.SaveLocks = () => { };   // VPB's save failed: it only logs
+                try
+                {
+                    JSONNode r = Load("{\"mode\":\"lock\",\"packages\":[\"A.P.1\"]}");
+                    Assert.False(r["saved"].AsBool);
+                    Assert.Contains("could not save", r["note"].Value);
+                }
+                finally { VpbMcpPackageDelete.SaveLocks = save; }
+            }
+        }
+
+        [Fact]
+        public void Lock_says_saved_when_it_is()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                Assert.True(Load("{\"mode\":\"lock\",\"packages\":[\"A.P.1\"]}")["saved"].AsBool);
+                Assert.True(Load("{\"mode\":\"auto_install_on\",\"packages\":[\"A.P.1\"]}")["saved"].AsBool);
+            }
+        }
+
+        // An entry left for a package whose file is gone can still be turned off.
+        [Fact]
+        public void Auto_install_off_clears_a_package_no_longer_installed()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "Gone", 1, "AllPackages");
+                Load("{\"mode\":\"auto_install_on\",\"packages\":[\"A.Gone.1\"]}");
+                File.Delete(box.Install.PathTo("AllPackages", "A.Gone.1.var"));
+
+                JSONNode r = Load("{\"mode\":\"auto_install_off\",\"packages\":[\"a.gone.1\"]}");
+                Assert.True(Has(r["updated"], "A.Gone.1"));
+                Assert.DoesNotContain("A.Gone.1", FileEntry.AutoInstallLookup);
+                Assert.False(AutoLoadPackagesManager.Instance.IsAutoLoad("A.Gone.1"));
+            }
+        }
+
         // The live status read calls into VaM (not reachable here); the live check covers the read itself.
         [Fact]
         public void Status_reports_auto_install()
