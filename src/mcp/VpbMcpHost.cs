@@ -20,12 +20,19 @@ namespace VPB
             var host = owner.AddComponent<VpbMcpStorable>();
             host.overrideId = HostId;
             var tools = new VamMcpTools(host, KeybindingNamespace);
-            VpbMcpTagTools.Declare(tools);
-            VpbMcpPackages.Declare(tools);
-            VpbMcpPerformance.DeclareMeasure(tools.Tool);
-            VpbMcpPerformance.DeclareTune(tools.Tool);
+            DeclareAll(tools.Tool);
             tools.Register();
             s_Tools = tools;
+        }
+
+        /// <summary>Every tool VPB publishes (the published-text tests declare through this too).</summary>
+        internal static void DeclareAll(System.Func<string, VamMcpTools.ToolBuilder> tool)
+        {
+            VpbMcpTagTools.Declare(tool);
+            VpbMcpPackages.Declare(tool);
+            VpbMcpPerformance.DeclareMeasure(tool);
+            VpbMcpPerformance.DeclareTune(tool);
+            VpbMcpCache.Declare(tool);
         }
 
         /// <summary>Advances a running Job tool by one step; VPB's Update() calls it every frame.</summary>

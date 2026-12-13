@@ -33,10 +33,7 @@ namespace VPB.Tests
                 built.Add(b);
                 return b;
             };
-            VpbMcpTagTools.Declare(make);
-            VpbMcpPackages.Declare(make);
-            VpbMcpPerformance.DeclareMeasure(make);
-            VpbMcpPerformance.DeclareTune(make);
+            VpbMcpHost.DeclareAll(make);
             return built;
         }
 
@@ -59,6 +56,15 @@ namespace VPB.Tests
         public void Delete_packages_is_published_destructive()
         {
             Assert.Equal("destructive", Tool("delete_packages").Permission);
+        }
+
+        // purge_cache deletes for good (and compress deletes VaM's originals): gated by name, like delete_packages.
+        [Fact]
+        public void The_cache_tools_publish_read_change_and_destructive()
+        {
+            Assert.Equal("read", Tool("check_cache").Permission);
+            Assert.Equal("mutate", Tool("cache_textures").Permission);
+            Assert.Equal("destructive", Tool("purge_cache").Permission);
         }
 
         // The read tool previews a delete, so a user can allow it freely and keep delete_packages on ask.
@@ -105,9 +111,9 @@ namespace VPB.Tests
         }
 
         [Fact]
-        public void Eight_tools_are_published()
+        public void Eleven_tools_are_published()
         {
-            Assert.Equal(8, AllTools().Count);
+            Assert.Equal(11, AllTools().Count);
         }
 
         [Fact]

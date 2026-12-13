@@ -682,11 +682,42 @@ namespace VPB
             return TryMoveCleanupCandidateFile(c, null, out moved, out failReason, out dstPath) && moved;
         }
 
+        /// <summary>A texture cache file unused this many days is stale (the MCP purge_cache tool uses the same).</summary>
+        internal const int StaleCacheDays = 7;
+
+        /// <summary>
+        /// A stale cache file is kept when a package it serves auto-installs or is rated above 3 stars.
+        /// Main thread (VPB's lookups). Shared with the MCP purge_cache tool.
+        /// </summary>
+        internal static bool IsStaleCacheExempt(List<string> cacheUids)
+        {
+            if (cacheUids == null) return false;
+            for (int i = 0; i < cacheUids.Count; i++)
+            {
+                string uid = cacheUids[i];
+                if (string.IsNullOrEmpty(uid)) continue;
+                if (FileEntry.AutoInstallLookup != null && FileEntry.AutoInstallLookup.Contains(uid)) return true;
+                int r;
+                try { r = RatingsManager.Instance != null ? RatingsManager.Instance.GetRating(uid) : 0; } catch { r = 0; }
+                if (r > 3) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Deletes a stale cache file (and its meta) the way the cleanup view's Permanent Delete does.</summary>
+        internal static bool DeleteStaleCacheFile(string cachePath, VpbLocalDatabase.CacheUsageDeleteSession cacheUsage, out string failReason)
+        {
+            var c = new CleanupCandidate { SourcePath = cachePath, SourceKind = CleanupCandidateSourceKind.StaleCache };
+            bool moved;
+            string dst;
+            return TryMoveCleanupCandidateFile(c, cacheUsage, out moved, out failReason, out dst);
+        }
+
         private void BuildStaleCacheCleanupCandidates(Dictionary<string, CleanupCandidate> byPath, bool testMode = false)
         {
             try
             {
-                int days = testMode ? 0 : 7;
+                int days = testMode ? 0 : StaleCacheDays;
 
                 long olderThanBinary = DateTime.UtcNow.AddDays(-days).ToBinary();
                 var staleRows = new List<VpbLocalDatabase.CacheUsageRow>();
@@ -705,38 +736,16 @@ namespace VPB
                     _clDiagStaleFileExistsCalls++;
                     if (!exists) continue;
 
-                    bool exempt = false;
+                    bool exempt;
                     {
                         long upT0 = Stopwatch.GetTimestamp();
                         List<string> cacheUids;
                         pkgsByPath.TryGetValue(row.CachePath, out cacheUids);
                         _clDiagStaleUsagePkgTicks += Stopwatch.GetTimestamp() - upT0;
                         _clDiagStaleUsagePkgCalls++;
-                        if (cacheUids != null && cacheUids.Count > 0)
-                        {
-                            for (int i = 0; i < cacheUids.Count; i++)
-                            {
-                                string uid = cacheUids[i];
-                                if (string.IsNullOrEmpty(uid)) continue;
-
-                                // Exempt if package is autoinstall
-                                if (FileEntry.AutoInstallLookup != null && FileEntry.AutoInstallLookup.Contains(uid))
-                                {
-                                    exempt = true;
-                                    break;
-                                }
-
-                                int r = 0;
-                                long rtT0 = Stopwatch.GetTimestamp();
-                                try { r = RatingsManager.Instance != null ? RatingsManager.Instance.GetRating(uid) : 0; } catch { r = 0; }
-                                _clDiagStaleRatingTicks += Stopwatch.GetTimestamp() - rtT0;
-                                if (r > 3)
-                                {
-                                    exempt = true;
-                                    break;
-                                }
-                            }
-                        }
+                        long rtT0 = Stopwatch.GetTimestamp();
+                        exempt = IsStaleCacheExempt(cacheUids);
+                        _clDiagStaleRatingTicks += Stopwatch.GetTimestamp() - rtT0;
                     }
 
                     if (exempt) { _clDiagStaleExempt++; continue; }

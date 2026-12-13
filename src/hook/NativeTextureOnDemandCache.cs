@@ -934,7 +934,7 @@ namespace VPB
             return m + ":" + ss.ToString("00");
         }
 
-        private static MonoBehaviour ResolveCacheBuildHost()
+        internal static MonoBehaviour ResolveCacheBuildHost()
         {
             var host = Messager.singleton;
             return host != null && host.gameObject != null && host.gameObject.activeInHierarchy ? host : null;

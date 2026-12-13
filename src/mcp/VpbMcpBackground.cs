@@ -25,13 +25,20 @@ namespace VPB
         private long m_ResultKey;
         private Stopwatch m_Watch;
 
-        internal VpbMcpBackground(string name, Func<TWork> work, Func<TWork, TResult> finish, Func<long> key)
+        private readonly long m_MaxAgeMs;
+        private Stopwatch m_ResultAge;
+
+        /// <param name="maxAgeMs">0: kept while the key holds; otherwise also redone once older than this.</param>
+        internal VpbMcpBackground(string name, Func<TWork> work, Func<TWork, TResult> finish, Func<long> key, long maxAgeMs = 0)
         {
             m_Name = name;
             m_Work = work;
             m_Finish = finish;
             m_Key = key;
+            m_MaxAgeMs = maxAgeMs;
         }
+
+        private bool Fresh { get { return m_MaxAgeMs <= 0 || (m_ResultAge != null && m_ResultAge.ElapsedMilliseconds < m_MaxAgeMs); } }
 
         /// <summary>The kept result, if any (a caller may edit it, e.g. drop what it moved).</summary>
         internal TResult Kept { get { lock (m_Lock) return m_Result; } }
@@ -87,7 +94,7 @@ namespace VPB
         private TResult TakeFinished(long now, out string error)
         {
             error = null;
-            if (m_Result != null && m_ResultKey == now) return m_Result;
+            if (m_Result != null && m_ResultKey == now && Fresh) return m_Result;
             if (m_Error != null)
             {
                 error = m_Error;
@@ -101,6 +108,7 @@ namespace VPB
             if (m_StartKey != now) return null; // the key changed while it ran: the caller starts another
             m_Result = m_Finish(done);
             m_ResultKey = now;
+            m_ResultAge = Stopwatch.StartNew();
             LogUtil.LogWarning("[VPB] MCP " + m_Name + " done in " + (m_Watch != null ? m_Watch.ElapsedMilliseconds : 0)
                 + " ms (off the main thread)");
             return m_Result;

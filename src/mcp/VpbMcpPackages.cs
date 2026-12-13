@@ -14,7 +14,7 @@ namespace VPB
     {
         internal const string CheckTool = "check_packages";
         private const int MaxStatus = 50;
-        private const int DefaultLimit = 25;
+        internal const int DefaultLimit = 25;
         private const int MaxLimit = 100;
 
         /// <summary>Frames a Hub page may wait for its answer before the call returns what it has.</summary>

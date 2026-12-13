@@ -215,7 +215,7 @@ namespace VPB
                         return;
                     }
 
-                    StartCoroutine(TboxPurgeTexturesMultiBatchCoroutine(scenePaths, packagePaths));
+                    StartCoroutine(TboxPurgeTexturesMultiBatchCoroutine(this, scenePaths, packagePaths));
                     return;
                 }
 
@@ -238,7 +238,7 @@ namespace VPB
                     return;
                 }
 
-                StartCoroutine(TboxCacheTexturesMultiBatchCoroutine(scenePaths, packagePaths));
+                StartCoroutine(TboxCacheTexturesMultiBatchCoroutine(this, scenePaths, packagePaths));
             }
             catch (Exception ex)
             {
@@ -299,7 +299,8 @@ namespace VPB
             }
         }
 
-        private IEnumerator TboxCacheTexturesMultiBatchCoroutine(List<string> scenePaths, List<string> packagePaths)
+        /// <summary>Static so the MCP cache_textures tool runs the same batch (host: any active MonoBehaviour).</summary>
+        internal static IEnumerator TboxCacheTexturesMultiBatchCoroutine(MonoBehaviour host, List<string> scenePaths, List<string> packagePaths)
         {
             int total = 0;
             try { if (scenePaths != null) total += scenePaths.Count; } catch { }
@@ -318,7 +319,7 @@ namespace VPB
                         if (string.IsNullOrEmpty(p)) continue;
 
                         NativeTextureOnDemandCache.BatchItemStart(p);
-                        NativeTextureOnDemandCache.TryBuildSceneCacheOnDemand(this, p);
+                        NativeTextureOnDemandCache.TryBuildSceneCacheOnDemand(host, p);
                         while (NativeTextureOnDemandCache.IsOnDemandBusy)
                             yield return null;
                         NativeTextureOnDemandCache.BatchItemDone();
@@ -335,7 +336,7 @@ namespace VPB
                         if (string.IsNullOrEmpty(p)) continue;
 
                         NativeTextureOnDemandCache.BatchItemStart(p);
-                        NativeTextureOnDemandCache.TryBuildPackageCacheOnDemand(this, p);
+                        NativeTextureOnDemandCache.TryBuildPackageCacheOnDemand(host, p);
                         while (NativeTextureOnDemandCache.IsOnDemandBusy)
                             yield return null;
                         NativeTextureOnDemandCache.BatchItemDone();
@@ -376,7 +377,8 @@ namespace VPB
             }
         }
 
-        private IEnumerator TboxPurgeTexturesMultiBatchCoroutine(List<string> scenePaths, List<string> packagePaths)
+        /// <summary>Static so the MCP purge_cache tool runs the same batch (host: any active MonoBehaviour).</summary>
+        internal static IEnumerator TboxPurgeTexturesMultiBatchCoroutine(MonoBehaviour host, List<string> scenePaths, List<string> packagePaths)
         {
             int total = 0;
             try { if (scenePaths != null) total += scenePaths.Count; } catch { }
@@ -396,7 +398,7 @@ namespace VPB
                         if (string.IsNullOrEmpty(p)) continue;
 
                         NativeTextureOnDemandCache.BatchItemStart(p);
-                        NativeTextureOnDemandCache.TryPurgeSceneCacheOnDemand(this, p);
+                        NativeTextureOnDemandCache.TryPurgeSceneCacheOnDemand(host, p);
                         while (NativeTextureOnDemandCache.IsOnDemandBusy)
                             yield return null;
                         NativeTextureOnDemandCache.BatchItemDone();
@@ -413,7 +415,7 @@ namespace VPB
                         if (string.IsNullOrEmpty(p)) continue;
 
                         NativeTextureOnDemandCache.BatchItemStart(p);
-                        NativeTextureOnDemandCache.TryPurgePackageCacheOnDemand(this, p);
+                        NativeTextureOnDemandCache.TryPurgePackageCacheOnDemand(host, p);
                         while (NativeTextureOnDemandCache.IsOnDemandBusy)
                             yield return null;
                         NativeTextureOnDemandCache.BatchItemDone();
