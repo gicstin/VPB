@@ -17,18 +17,12 @@ namespace VPB
         internal static Func<bool> LoadInProgress = () => LogUtil.SceneLoadInProgress;
         internal static Func<JSONClass> Snapshot = () => SnapshotJson(VpbPerfTelemetry.ToJson(VpbPerfTelemetry.Capture()), CurrentFps);
 
-        // VPB keeps no frame rate of its own: the host feeds every frame's time here.
-        private static float s_FrameMsAvg = -1f;
-
-        internal static void NoteFrame(float seconds)
-        {
-            if (seconds <= 0f) return;
-            float ms = seconds * 1000f;
-            s_FrameMsAvg = s_FrameMsAvg < 0f ? ms : s_FrameMsAvg * 0.9f + ms * 0.1f;
-        }
-
-        /// <summary>Smoothed frames per second (about the last 10 frames); 0 before the first frame.</summary>
-        internal static float CurrentFps { get { return s_FrameMsAvg > 0f ? 1000f / s_FrameMsAvg : 0f; } }
+        /// <summary>
+        /// VPB's own frame rate: rendered frames counted over half a second of real time
+        /// (<see cref="VpbFrameRate"/>, ticked by VamHookPlugin.Update). deltaTime can read VaM's fixed
+        /// loop cadence (a flat 72) instead.
+        /// </summary>
+        internal static float CurrentFps { get { return VpbFrameRate.Current; } }
 
         private static VpbMcpModeTool.Mode M(string name, string[] required, string[] optional, Func<VamMcpTools.Args, VamMcpTools.Result> run)
         {
@@ -138,6 +132,19 @@ namespace VPB
         internal static Func<int> QualityGeneration = () => VpbPerfController.QualityGeneration;
         internal static Action<bool, bool> SetQualityOn = (on, persist) => VpbPerfController.SetEnabled(on, persist, false);
         internal static Action<int, bool> SetQualityStep = (step, persist) => VpbPerfController.SetStepIndex(step, persist, true, false);
+        /// <summary>After a scene load VPB turns the mode on itself once the scene settles (and saves it).</summary>
+        internal static Func<bool> QualityAutoEnablePending = () => VpbPerfController.IsAutoEnablePending;
+        internal static Action<bool> CancelQualityAutoEnable = persist => VpbPerfController.CancelAutoEnableAfterSceneLoad(persist, false);
+
+        internal const string TuneDescription =
+            "Change VPB's quality mode. set: turn it on or off and/or pick a step (0 = most "
+            + "frames, 9 = best looking; measure_performance quality lists what each step does); off: turn it "
+            + "off, putting the scene's own values back (it also cancels VPB turning the mode back on after a "
+            + "scene load). The call waits until VPB has applied the change, or returns pending:true. Without "
+            + "persist:true a change lasts until the next scene load, when VPB goes back to its saved setting; "
+            + "VPB's own config is written only with persist:true, but its global targets "
+            + "write VaM's own preferences (render scale, MSAA, ...) whenever the mode applies. "
+            + "profile_next_load: turn VPB's scene-load phase profiler on or off for this session only.";
 
         private static readonly VpbMcpModeTool Tune = new VpbMcpModeTool(TuneTool, new[]
         {
@@ -151,13 +158,7 @@ namespace VPB
         {
             Tune.Declare(tool(TuneTool)
                 .Title("Set VPB's quality mode and load profiling")
-                .Description(
-                    "Change VPB's quality mode for this session. set: turn it on or off and/or pick a step (0 = most "
-                    + "frames, 9 = best looking; measure_performance quality lists what each step does); off: turn it "
-                    + "off, putting the scene's own values back. The call waits until VPB has applied the change, or "
-                    + "returns pending:true. VPB's own config is written only with persist:true, but its global targets "
-                    + "write VaM's own preferences (render scale, MSAA, ...) whenever the mode applies. "
-                    + "profile_next_load: turn VPB's scene-load phase profiler on or off for this session only.")
+                .Description(TuneDescription)
                 .Mutate(), TuneArgType, TuneArgDescription, OutputSchemaOf(TuneTool));
         }
 
@@ -212,6 +213,14 @@ namespace VPB
         {
             JSONClass previous = QualityState();
             bool wasOn = QualityOn();
+            // After a scene load VPB turns the mode on (and saves it) once the scene settles: an off in
+            // that window must cancel it, or it reads "already off" and is overridden moments later.
+            if (!on && !wasOn && QualityAutoEnablePending())
+            {
+                CancelQualityAutoEnable(persist);
+                if (QualityStep() != step) SetQualityStep(step, persist);
+                return new VpbMcpModeTool.DoneJob(VamMcpTools.Ok(TuneResult(true, previous, QualityState(), persist, false)));
+            }
             if (wasOn == on && QualityStep() == step)
             {
                 if (persist) SetQualityOn(on, true); // VPB saves both values; nothing is applied

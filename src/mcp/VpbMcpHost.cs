@@ -32,14 +32,7 @@ namespace VPB
         internal static void Tick()
         {
             if (s_Tools == null) return;
-            NoteFrame();
             s_Tools.Tick();
-        }
-
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-        private static void NoteFrame()
-        {
-            try { VpbMcpPerformance.NoteFrame(Time.unscaledDeltaTime); } catch { }
         }
 
         internal static void Shutdown()

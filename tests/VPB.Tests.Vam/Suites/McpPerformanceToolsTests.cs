@@ -109,13 +109,10 @@ namespace VPB.Tests
         }
 
         [Fact]
-        public void Frame_rate_follows_the_frame_times_fed_to_it()
+        public void An_unknown_frame_rate_is_left_out()
         {
-            for (int i = 0; i < 200; i++) VpbMcpPerformance.NoteFrame(1f / 60f);
-            Assert.InRange(VpbMcpPerformance.CurrentFps, 59.5f, 60.5f);
-            for (int i = 0; i < 200; i++) VpbMcpPerformance.NoteFrame(1f / 30f);
-            Assert.InRange(VpbMcpPerformance.CurrentFps, 29.5f, 30.5f);
-            // An unknown rate is left out rather than reported as 0 fps.
+            // The rate itself is VPB's VpbFrameRate (frames over real time); before its first window
+            // it reads 0, which must not be reported as 0 fps.
             Assert.False(VpbMcpPerformance.SnapshotJson(new JSONClass(), 0f).HasKey("fps"));
         }
 
@@ -213,6 +210,11 @@ namespace VPB.Tests
             private readonly Func<int> _gen = VpbMcpPerformance.QualityGeneration;
             private readonly Action<bool, bool> _setOn = VpbMcpPerformance.SetQualityOn;
             private readonly Action<int, bool> _setStep = VpbMcpPerformance.SetQualityStep;
+            private readonly Func<bool> _pending = VpbMcpPerformance.QualityAutoEnablePending;
+            private readonly Action<bool> _cancel = VpbMcpPerformance.CancelQualityAutoEnable;
+            /// <summary>VPB will turn the mode on itself once the loaded scene settles.</summary>
+            public bool Pending;
+            public int Cancels;
             public bool On;
             public int Step;
             public int Gen;
@@ -249,6 +251,13 @@ namespace VPB.Tests
                     if (On && v != Step) _applyPending = true;
                     Step = v;
                 };
+                VpbMcpPerformance.QualityAutoEnablePending = () => Pending;
+                VpbMcpPerformance.CancelQualityAutoEnable = persist =>
+                {
+                    Cancels++;
+                    LastPersist = persist;
+                    Pending = false;
+                };
             }
 
             public void Dispose()
@@ -258,7 +267,34 @@ namespace VPB.Tests
                 VpbMcpPerformance.QualityGeneration = _gen;
                 VpbMcpPerformance.SetQualityOn = _setOn;
                 VpbMcpPerformance.SetQualityStep = _setStep;
+                VpbMcpPerformance.QualityAutoEnablePending = _pending;
+                VpbMcpPerformance.CancelQualityAutoEnable = _cancel;
             }
+        }
+
+        // After a scene load VPB waits for the scene to settle, then turns the mode on and saves its
+        // config. An 'off' in that window used to read as "already off" and then be overridden.
+        [Fact]
+        public void Off_while_vpb_waits_to_auto_enable_cancels_it()
+        {
+            using (var q = new FakeQuality(false, 3))
+            {
+                q.Pending = true;
+                JSONNode r = TuneOk("{\"mode\":\"off\"}");
+                Assert.True(r["changed"].AsBool);
+                Assert.Equal(1, q.Cancels);
+                Assert.False(q.Pending);
+                Assert.False(q.LastPersist);
+            }
+        }
+
+        [Fact]
+        public void Tune_description_says_an_unpersisted_set_lasts_until_the_next_scene_load()
+        {
+            // VPB re-reads its saved setting at every full scene load (VpbPerfController.OnSceneLoadStarting).
+            string d = VpbMcpPerformance.TuneDescription;
+            Assert.Contains("until the next scene load", d);
+            Assert.DoesNotContain("quality mode for this session", d);
         }
 
         private static int OtherStep(int step) { return step == 3 ? 4 : 3; }
