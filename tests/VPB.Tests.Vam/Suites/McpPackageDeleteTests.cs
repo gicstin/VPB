@@ -269,6 +269,55 @@ namespace VPB.Tests
             }
         }
 
+        // Review A I2: VPB's cleanup mover stamps a clash as __yyyyMMdd_HHmmss_fff, _fff_N or __<guid>.
+        [Theory]
+        [InlineData("A.P.1__20261213_101010_123.var")]
+        [InlineData("A.P.1__20261213_101010_123_7.var")]
+        [InlineData("A.P.1__0123456789abcdef0123456789abcdef.var")]
+        public void Restore_knows_the_cleanup_movers_clash_stamps(string name)
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                box.Deleted(name, "OldVersions");
+                JSONNode r = Delete("{\"mode\":\"restore\",\"files\":[\"DeletedPackages/OldVersions/" + name + "\"]}");
+                Assert.Empty((JSONArray)r["moved"]);
+                Assert.Contains("already installed", Row(r, "skipped", "A.P.1")["reason"].Value);
+                Assert.True(box.OnDisk("DeletedPackages/OldVersions/" + name));
+
+                JSONNode f = Check("{\"mode\":\"deleted\"}")["files"][0];
+                Assert.Equal("A.P.1", f["package"].Value);
+            }
+        }
+
+        [Fact]
+        public void Restore_strips_a_cleanup_stamp_when_nothing_clashes()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Deleted("A.P.1__20261213_101010_123.var", "OldVersions");
+                JSONNode r = Delete("{\"mode\":\"restore\",\"files\":[\"DeletedPackages/OldVersions/A.P.1__20261213_101010_123.var\"]}");
+                Assert.Equal("AllPackages/A.P.1.var", Row(r, "moved", "A.P.1")["to"].Value);
+            }
+        }
+
+        // A name that is not a package id would land in AllPackages as a file VaM cannot read.
+        [Theory]
+        [InlineData("JackyCracky.Eve.1_1.var")]
+        [InlineData("A.P.1__copy.var")]
+        public void Restore_refuses_a_file_that_names_no_package(string name)
+        {
+            using (var box = new Sandbox())
+            {
+                box.Deleted(name);
+                JSONNode r = Delete("{\"mode\":\"restore\",\"files\":[\"DeletedPackages/" + name + "\"]}");
+                Assert.Empty((JSONArray)r["moved"]);
+                Assert.Contains("rename it", ((JSONArray)r["skipped"])[0]["reason"].Value);
+                Assert.True(box.OnDisk("DeletedPackages/" + name));
+                Assert.Empty(box.FullRefreshes);
+            }
+        }
+
         [Fact]
         public void Restore_skips_a_package_already_present()
         {

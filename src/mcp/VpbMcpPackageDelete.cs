@@ -29,7 +29,11 @@ namespace VPB
         /// <summary>What VPB's toolbox does to the open gallery after a move (its list purge); a no-op in tests.</summary>
         internal static Action<List<string>> AfterMove = moved => VpbMcpTagStore.RefreshGallery(null, p => p.McpAfterPackagesMoved(moved));
 
-        private static readonly Regex ClashStamp = new Regex(@"__\d{8}_\d{6}$");
+        /// <summary>
+        /// VPB's clash stamps: the toolbox delete's __yyyyMMdd_HHmmss, and the cleanup mover's
+        /// (PickUniqueDestPath) __yyyyMMdd_HHmmss_fff, ..._fff_N and __&lt;guid&gt;.
+        /// </summary>
+        private static readonly Regex ClashStamp = new Regex(@"__(\d{8}_\d{6}(_\d{3}(_\d+)?)?|[0-9a-fA-F]{32})$");
 
         private static readonly Regex ExactId = new Regex(@"^[^\\/.:]+\.[^\\/.:]+\.\d+$");
 
@@ -273,6 +277,13 @@ namespace VPB
                 }
                 if (!File.Exists(full)) { skipped.Add(Skip(null, file, "file not found")); continue; }
                 string pkg = PackageOfFile(Path.GetFileName(full));
+                if (!ExactId.IsMatch(pkg))
+                {
+                    // Under this name it would sit in AllPackages as a file VaM cannot read as a package.
+                    skipped.Add(Skip(null, file, "rename it by hand to 'Creator.Package.<version>.var' first: "
+                        + "its name does not say which package it is; nothing was moved"));
+                    continue;
+                }
                 string dest = Path.Combine(library, pkg + ".var");
                 if (Present(pkg) || File.Exists(dest))
                 {
