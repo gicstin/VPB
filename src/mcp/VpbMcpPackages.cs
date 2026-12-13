@@ -44,7 +44,7 @@ namespace VPB
             M("scan_whitelist", None, None, a => ScanWhitelist()),
             M("delete_check", new[] { "packages" }, None, VpbMcpPackageDelete.CheckDelete),
             M("deleted", None, Page, VpbMcpPackageDelete.ListDeleted),
-            M("cleanup", None, Page, VpbMcpPackageCleanup.List),
+            J("cleanup", None, Page, VpbMcpPackageCleanup.StartList),
         }, CheckArgs, ValueProblem);
 
         internal const string LoadTool = "load_packages";
@@ -509,7 +509,7 @@ namespace VPB
                     "moved", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("package", S, "from", S, "to", S)),
                     "skipped", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("package", S, "file", S, "reason", S)),
                     "warnings", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("package", S, "warnings", VpbMcpTagTools.StringList)),
-                    "refreshed", B, "note", S);
+                    "refreshed", B, "note", S, "pending", B);
             if (tool != CheckTool) return null;
             string status = VpbMcpTagTools.Obj("package", S, "location", S, "scanExcluded", B, "registeredInVam", B,
                 "onDemand", B, "recentFailure", B, "locked", B, "hidden", B, "autoInstall", B, "dependents", I,

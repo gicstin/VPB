@@ -640,11 +640,21 @@ namespace VPB
         /// </summary>
         internal static List<CleanupCandidate> ScanVarCleanup()
         {
-            ResetCleanupScanDiag();
+            return FinishVarCleanupScan(ScanVarCleanupFiles());
+        }
+
+        /// <summary>The file half of ScanVarCleanup: file system and hashing only, safe on a worker thread.</summary>
+        internal static Dictionary<string, CleanupCandidate> ScanVarCleanupFiles()
+        {
             var byPath = new Dictionary<string, CleanupCandidate>(StringComparer.OrdinalIgnoreCase);
-            long varT0 = Stopwatch.GetTimestamp();
-            BuildVarCleanupCandidates(byPath);
-            _clDiagVarTotalTicks = Stopwatch.GetTimestamp() - varT0;
+            BuildVarFileCleanupCandidates(byPath);
+            return byPath;
+        }
+
+        /// <summary>The main-thread half of ScanVarCleanup: VPB's invalid packages, the Exclude tags, order.</summary>
+        internal static List<CleanupCandidate> FinishVarCleanupScan(Dictionary<string, CleanupCandidate> byPath)
+        {
+            AddInvalidPackageCleanupCandidates(byPath);
             var excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try { VpbLocalDatabase.TryReadCleanupExcludedUids(excluded); }
             catch { excluded.Clear(); }
@@ -748,6 +758,25 @@ namespace VPB
         }
 
         private static void BuildVarCleanupCandidates(Dictionary<string, CleanupCandidate> byPath)
+        {
+            BuildVarFileCleanupCandidates(byPath);
+            AddInvalidPackageCleanupCandidates(byPath);
+        }
+
+        /// <summary>One var file scan at a time (the hash cache and diag counters are shared).</summary>
+        private static readonly object s_VarFileScanLock = new object();
+
+        /// <summary>
+        /// Duplicate, OldVersion and bad-name Damaged from the .var files in AllPackages and AddonPackages.
+        /// File system and hashing only, so it is safe on a worker thread; it can take long on a big
+        /// library, since each same-id, same-size pair is hashed.
+        /// </summary>
+        private static void BuildVarFileCleanupCandidates(Dictionary<string, CleanupCandidate> byPath)
+        {
+            lock (s_VarFileScanLock) BuildVarFileCleanupCandidatesUnlocked(byPath);
+        }
+
+        private static void BuildVarFileCleanupCandidatesUnlocked(Dictionary<string, CleanupCandidate> byPath)
         {
             var allVarPaths = new List<string>();
             try
@@ -873,7 +902,14 @@ namespace VPB
                 }
             }
             _clDiagVarOldVerTicks += Stopwatch.GetTimestamp() - oldVerT0;
+        }
 
+        /// <summary>
+        /// Damaged: packages VPB's scan marked invalid. Reads FileManager's package index, so it runs on
+        /// Unity's main thread (BuildVarFileCleanupCandidates may run on a worker).
+        /// </summary>
+        private static void AddInvalidPackageCleanupCandidates(Dictionary<string, CleanupCandidate> byPath)
+        {
             // DB + scan invalid union (conservative to avoid false positives)
             long invalidT0 = Stopwatch.GetTimestamp();
             try

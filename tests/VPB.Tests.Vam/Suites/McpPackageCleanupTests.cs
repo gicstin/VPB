@@ -11,9 +11,112 @@ namespace VPB.Tests
     /// with its own mover; a locked or excluded file is never moved.
     /// </summary>
     [Collection(VamCollection.Name)]
-    public class McpPackageCleanupTests
+    public class McpPackageCleanupTests : System.IDisposable
     {
-        public McpPackageCleanupTests(VamFixture vam) { }
+        private readonly System.Action<System.Action> _startWorker = VpbMcpPackageCleanup.StartWorker;
+        private readonly int _waitMs = VpbMcpPackageCleanup.WaitMs;
+        private int _scans;
+
+        /// <summary>The scan runs at once, on the test's thread, and each start is counted.</summary>
+        public McpPackageCleanupTests(VamFixture vam)
+        {
+            VpbMcpPackageCleanup.Reset();
+            VpbMcpPackageCleanup.StartWorker = work => { _scans++; work(); };
+        }
+
+        public void Dispose()
+        {
+            VpbMcpPackageCleanup.StartWorker = _startWorker;
+            VpbMcpPackageCleanup.WaitMs = _waitMs;
+            VpbMcpPackageCleanup.Reset();
+        }
+
+        [Fact]
+        public void Cleanup_answers_pending_while_the_scan_runs_then_lists()
+        {
+            using (var box = new McpPackageDeleteTests.Sandbox())
+            {
+                StageLibrary(box);
+                System.Action held = null;
+                VpbMcpPackageCleanup.StartWorker = work => held = work;
+                VpbMcpPackageCleanup.WaitMs = 0;
+                JSONNode r = Check("{\"mode\":\"cleanup\"}");
+                Assert.True(r["pending"].AsBool);
+                Assert.Contains("call again", r["note"].Value);
+                Assert.Null(r["candidates"] as JSONArray);
+                held();
+                r = Check("{\"mode\":\"cleanup\"}");
+                Assert.False(r["pending"].AsBool);
+                Assert.Equal(2, r["total"].AsInt);
+            }
+        }
+
+        [Fact]
+        public void Cleanup_reuses_the_scan_until_vams_packages_change()
+        {
+            using (var box = new McpPackageDeleteTests.Sandbox())
+            {
+                StageLibrary(box);
+                Check("{\"mode\":\"cleanup\"}");
+                Check("{\"mode\":\"cleanup\",\"offset\":1}");
+                Assert.Equal(1, _scans);
+            }
+        }
+
+        [Fact]
+        public void Cleanup_apply_without_a_finished_scan_starts_one_and_moves_nothing()
+        {
+            using (var box = new McpPackageDeleteTests.Sandbox())
+            {
+                StageLibrary(box);
+                VpbMcpPackageCleanup.StartWorker = work => { _scans++; };
+                JSONNode r = Delete("{\"mode\":\"cleanup\",\"files\":[\"AddonPackages/A.Old.1.var\"]}");
+                Assert.True(r["pending"].AsBool);
+                Assert.Empty((JSONArray)r["moved"]);
+                Assert.Equal(1, _scans);
+                Assert.True(box.OnDisk("AddonPackages/A.Old.1.var"));
+            }
+        }
+
+        [Fact]
+        public void Cleanup_apply_skips_a_file_gone_since_the_scan()
+        {
+            using (var box = new McpPackageDeleteTests.Sandbox())
+            {
+                StageLibrary(box);
+                Check("{\"mode\":\"cleanup\"}");
+                File.Delete(box.Install.PathTo("AddonPackages", "A.Old.1.var"));
+                JSONNode r = Delete("{\"mode\":\"cleanup\",\"files\":[\"AddonPackages/A.Old.1.var\"]}");
+                Assert.Contains("not found", Row(r, "skipped", "file", "AddonPackages/A.Old.1.var")["reason"].Value);
+            }
+        }
+
+        [Fact]
+        public void Cleanup_apply_skips_a_duplicate_whose_kept_copy_is_gone()
+        {
+            using (var box = new McpPackageDeleteTests.Sandbox())
+            {
+                StageLibrary(box);
+                Check("{\"mode\":\"cleanup\"}");
+                File.Delete(box.Install.PathTo("AddonPackages", "A.Dup.1.var"));
+                JSONNode r = Delete("{\"mode\":\"cleanup\",\"files\":[\"AllPackages/A.Dup.1.var\"]}");
+                Assert.Contains("keeps", Row(r, "skipped", "file", "AllPackages/A.Dup.1.var")["reason"].Value);
+                Assert.True(box.OnDisk("AllPackages/A.Dup.1.var"));
+            }
+        }
+
+        [Fact]
+        public void Cleanup_apply_drops_moved_files_from_the_kept_scan()
+        {
+            using (var box = new McpPackageDeleteTests.Sandbox())
+            {
+                StageLibrary(box);
+                Delete("{\"mode\":\"cleanup\",\"files\":[\"AddonPackages/A.Old.1.var\"]}");
+                JSONNode r = Check("{\"mode\":\"cleanup\"}");
+                Assert.Equal(1, r["total"].AsInt);
+                Assert.Null(Row(r, "candidates", "file", "AddonPackages/A.Old.1.var"));
+            }
+        }
 
         private static JSONNode Check(string json) { return McpPackageDeleteTests.Check(json); }
 
