@@ -13,7 +13,7 @@ namespace VPB.Tests
     [Collection(VamCollection.Name)]
     public class McpPackageCleanupTests : System.IDisposable
     {
-        private readonly System.Action<System.Action> _startWorker = VpbMcpPackageCleanup.StartWorker;
+        private readonly System.Action<System.Action> _startWorker = VpbMcpWorker.Start;
         private readonly int _waitMs = VpbMcpPackageCleanup.WaitMs;
         private int _scans;
 
@@ -21,12 +21,12 @@ namespace VPB.Tests
         public McpPackageCleanupTests(VamFixture vam)
         {
             VpbMcpPackageCleanup.Reset();
-            VpbMcpPackageCleanup.StartWorker = work => { _scans++; work(); };
+            VpbMcpWorker.Start = work => { _scans++; work(); };
         }
 
         public void Dispose()
         {
-            VpbMcpPackageCleanup.StartWorker = _startWorker;
+            VpbMcpWorker.Start = _startWorker;
             VpbMcpPackageCleanup.WaitMs = _waitMs;
             VpbMcpPackageCleanup.Reset();
         }
@@ -38,7 +38,7 @@ namespace VPB.Tests
             {
                 StageLibrary(box);
                 System.Action held = null;
-                VpbMcpPackageCleanup.StartWorker = work => held = work;
+                VpbMcpWorker.Start = work => held = work;
                 VpbMcpPackageCleanup.WaitMs = 0;
                 JSONNode r = Check("{\"mode\":\"cleanup\"}");
                 Assert.True(r["pending"].AsBool);
@@ -69,7 +69,7 @@ namespace VPB.Tests
             using (var box = new McpPackageDeleteTests.Sandbox())
             {
                 StageLibrary(box);
-                VpbMcpPackageCleanup.StartWorker = work => { _scans++; };
+                VpbMcpWorker.Start = work => { _scans++; };
                 JSONNode r = Delete("{\"mode\":\"cleanup\",\"files\":[\"AddonPackages/A.Old.1.var\"]}");
                 Assert.True(r["pending"].AsBool);
                 Assert.Empty((JSONArray)r["moved"]);

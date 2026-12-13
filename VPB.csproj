@@ -286,6 +286,7 @@
     <Compile Include="src\mcp\VpbMcpPackageMoves.cs" />
     <Compile Include="src\mcp\VpbMcpPackageDelete.cs" />
     <Compile Include="src\mcp\VpbMcpPackageCleanup.cs" />
+    <Compile Include="src\mcp\VpbMcpBackground.cs" />
     <Compile Include="src\mcp\VpbMcpPerformance.cs" />
     <Compile Include="src\mcp\VpbMcpPackages.cs" />
     <Compile Include="src\mcp\VpbMcpPackageStatus.cs" />

@@ -67,122 +67,30 @@ namespace VPB
         // runs on a worker, the rest on the main thread, and the result is kept until VaM's packages
         // refresh (FileManager.lastPackageRefreshTime, the toolbox cache's own clock).
 
-        /// <summary>Starts the file scan off the main thread (tests run it at once).</summary>
-        internal static Action<Action> StartWorker = work => System.Threading.ThreadPool.QueueUserWorkItem(_ => work());
-
         /// <summary>How long check_packages cleanup waits for a running scan before it answers pending.</summary>
         internal static int WaitMs = 4000;
 
-        private static readonly object s_Lock = new object();
-        private static bool s_Running;
-        private static long s_StartClock;
-        private static Dictionary<string, GalleryPanel.CleanupCandidate> s_Files;
-        private static string s_Error;
-        private static List<GalleryPanel.CleanupCandidate> s_Done;
-        private static long s_DoneClock;
-        private static System.Diagnostics.Stopwatch s_Watch;
-
-        private static long Clock()
+        internal static long PackageClock()
         {
             try { return FileManager.lastPackageRefreshTime.ToBinary(); } catch { return long.MinValue; }
         }
 
-        internal static void Reset()
-        {
-            lock (s_Lock)
-            {
-                s_Running = false;
-                s_Files = null;
-                s_Error = null;
-                s_Done = null;
-                s_DoneClock = long.MinValue;
-            }
-        }
+        private static readonly VpbMcpBackground<Dictionary<string, GalleryPanel.CleanupCandidate>, List<GalleryPanel.CleanupCandidate>> s_Scan =
+            new VpbMcpBackground<Dictionary<string, GalleryPanel.CleanupCandidate>, List<GalleryPanel.CleanupCandidate>>(
+                "cleanup scan", GalleryPanel.ScanVarCleanupFiles, GalleryPanel.FinishVarCleanupScan, PackageClock);
 
-        /// <summary>
-        /// Main thread: the current scan, or null while one runs (one is started when none is current).
-        /// error is set once when the worker failed.
-        /// </summary>
-        internal static List<GalleryPanel.CleanupCandidate> Poll(out string error)
-        {
-            error = null;
-            long now = Clock();
-            lock (s_Lock)
-            {
-                List<GalleryPanel.CleanupCandidate> ready = TakeFinished(now, out error);
-                if (ready != null || error != null) return ready;
-                if (s_Running) return null;
-                s_Running = true;
-                s_StartClock = now;
-                s_Watch = System.Diagnostics.Stopwatch.StartNew();
-            }
-            StartWorker(() =>
-            {
-                Dictionary<string, GalleryPanel.CleanupCandidate> files = null;
-                string err = null;
-                try { files = GalleryPanel.ScanVarCleanupFiles(); }
-                catch (Exception ex) { err = ex.Message; }
-                lock (s_Lock)
-                {
-                    s_Files = files;
-                    s_Error = err;
-                    s_Running = false;
-                }
-            });
-            lock (s_Lock) return TakeFinished(now, out error);
-        }
+        internal static void Reset() { s_Scan.Reset(); }
 
-        /// <summary>Under s_Lock: the kept result if current, else a finished worker's, finished here.</summary>
-        private static List<GalleryPanel.CleanupCandidate> TakeFinished(long now, out string error)
-        {
-            error = null;
-            if (s_Done != null && s_DoneClock == now) return s_Done;
-            if (s_Error != null)
-            {
-                error = s_Error;
-                s_Error = null;
-                s_Files = null;
-                return null;
-            }
-            if (s_Files == null || s_Running) return null;
-            var files = s_Files;
-            s_Files = null;
-            if (s_StartClock != now) return null; // packages changed while it ran: the caller starts another
-            s_Done = GalleryPanel.FinishVarCleanupScan(files);
-            s_DoneClock = now;
-            LogUtil.LogWarning("[VPB] MCP cleanup scan: " + s_Done.Count + " candidates in "
-                + (s_Watch != null ? s_Watch.ElapsedMilliseconds : 0) + " ms (off the main thread)");
-            return s_Done;
-        }
+        /// <summary>Main thread: the current scan, or null while one runs (one is started when none is current).</summary>
+        internal static List<GalleryPanel.CleanupCandidate> Poll(out string error) { return s_Scan.Poll(out error); }
 
         internal const string PendingNote = "VPB's cleanup scan is running: it hashes each same-id copy of a "
             + "package, so a big library takes a minute or more. Nothing was changed; call again.";
 
-        internal static VamMcpTools.Job StartList(VamMcpTools.Args a) { return new ListJob(a); }
-
-        private sealed class ListJob : VamMcpTools.Job
+        internal static VamMcpTools.Job StartList(VamMcpTools.Args a)
         {
-            private readonly VamMcpTools.Args m_Args;
-            private System.Diagnostics.Stopwatch m_Watch;
-
-            public ListJob(VamMcpTools.Args a) { m_Args = a; }
-
-            /// <summary>Bounded by WaitMs, not by frames.</summary>
-            public override int MaxSteps { get { return int.MaxValue; } }
-
-            public override VamMcpTools.Result Step()
-            {
-                if (m_Watch == null) m_Watch = System.Diagnostics.Stopwatch.StartNew();
-                string error;
-                List<GalleryPanel.CleanupCandidate> all = Poll(out error);
-                if (error != null) return VamMcpTools.Error("VPB's cleanup scan failed: " + error);
-                if (all != null) return Page(m_Args, all);
-                if (m_Watch.ElapsedMilliseconds < WaitMs) return null;
-                var c = new JSONClass();
-                c["pending"].AsBool = true;
-                c["note"] = PendingNote;
-                return VamMcpTools.Ok(c);
-            }
+            return new VpbMcpPollJob<List<GalleryPanel.CleanupCandidate>>(Poll, all => Page(a, all),
+                "VPB's cleanup scan", PendingNote, WaitMs);
         }
 
         private static VamMcpTools.Result Page(VamMcpTools.Args a, List<GalleryPanel.CleanupCandidate> all)
@@ -277,7 +185,7 @@ namespace VPB
                 moved.Add(VpbMcpPackageDelete.Move(pkg, FileOf(root, c.SourcePath), FileOf(root, dst)));
                 if (pkg != null) movedUids.Add(pkg);
                 byFile.Remove(key);
-                lock (s_Lock) if (s_Done != null) s_Done.Remove(c);
+                { var kept = s_Scan.Kept; if (kept != null) kept.Remove(c); }
             }
             if (moved.Count > 0)
             {
