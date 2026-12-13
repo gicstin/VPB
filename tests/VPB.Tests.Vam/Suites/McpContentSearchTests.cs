@@ -226,6 +226,35 @@ namespace VPB.Tests
             }
         }
 
+        // Review B M-6: a tags-only search lists an item once per tab it is tagged in, so two rows can share
+        // a Ref; the order (and so each page) must not depend on the order the rows came in.
+        [Fact]
+        public void One_item_tagged_in_two_tabs_sorts_the_same_whatever_order_its_rows_come_in()
+        {
+            const string reference = "Same.Pack.1:/Saves/scene/x.json";
+            var orders = new List<string>();
+            foreach (string[] tabs in new[] { new[] { "Scenes", "EVERYTHING" }, new[] { "EVERYTHING", "Scenes" } })
+            {
+                var rows = new List<ContentRow>();
+                foreach (string tab in tabs)
+                {
+                    ContentRow r = Row(reference, 0, false, 0, 0, 0, true, "red");
+                    r.Category = tab;
+                    rows.Add(r);
+                }
+                using (new FakeRows(rows))
+                {
+                    JSONNode first = McpResultCheck.Ok(Call, VpbMcpTagTools.OutputSchemaOf, "find_content",
+                        "{\"mode\":\"search\",\"tags\":[\"red\"],\"limit\":1}");
+                    JSONNode second = McpResultCheck.Ok(Call, VpbMcpTagTools.OutputSchemaOf, "find_content",
+                        "{\"mode\":\"search\",\"tags\":[\"red\"],\"limit\":1,\"offset\":1}");
+                    Assert.NotEqual(first["items"][0]["category"].Value, second["items"][0]["category"].Value);
+                    orders.Add(first["items"][0]["category"].Value);
+                }
+            }
+            Assert.Equal(orders[0], orders[1]);
+        }
+
         // The cap is taken before filtering and sorting: a cap below the category's size makes a
         // rating, tag or "newest" search cover an arbitrary part of it. The user's Scenes tab is ~9,700.
         [Fact]

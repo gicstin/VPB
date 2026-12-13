@@ -193,7 +193,8 @@ namespace VPB
 
         private static Comparison<ContentRow> Comparer(string by)
         {
-            // Every key ends in the Ref (ordinal), so equal keys never reorder between pages.
+            // Every key ends in the Ref, then the tab (ordinal; a tags-only search lists an item once per
+            // tab it is tagged in), so equal keys never reorder between pages.
             return delegate(ContentRow x, ContentRow y)
             {
                 int d = 0;
@@ -207,7 +208,8 @@ namespace VPB
                     case "hubDownloads": d = HubNumber(y, "downloads").CompareTo(HubNumber(x, "downloads")); break;
                     default: d = y.DateTicks.CompareTo(x.DateTicks); break;
                 }
-                return d != 0 ? d : string.CompareOrdinal(x.Ref, y.Ref);
+                if (d == 0) d = string.CompareOrdinal(x.Ref, y.Ref);
+                return d != 0 ? d : string.CompareOrdinal(x.Category, y.Category);
             };
         }
 
