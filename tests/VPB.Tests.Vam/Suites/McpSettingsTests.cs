@@ -86,9 +86,9 @@ namespace VPB.Tests
             _config.SceneImportCacheLimitMb = 2048;
             _config.BlockInGameMessages = "VR Only";
             JSONNode r = Ok(VpbMcpSettings.CheckTool, "{\"mode\":\"get\",\"keys\":[\"replaceStrictness\",\"sceneImportCacheMb\",\"blockInGameMessages\"]}");
-            Assert.Equal("Exact swap", Row(r, "replaceStrictness")["value"].Value);
+            Assert.Equal("Exact swap", Row(r, "replaceStrictness")["choice"].Value);
             Assert.Equal(2048, Row(r, "sceneImportCacheMb")["value"].AsInt);
-            Assert.Equal("VR Only", Row(r, "blockInGameMessages")["value"].Value);
+            Assert.Equal("VR Only", Row(r, "blockInGameMessages")["choice"].Value);
             Assert.Equal(1024, Row(r, "sceneImportCacheMb")["default"].AsInt);
         }
 
@@ -137,6 +137,32 @@ namespace VPB.Tests
             Assert.Equal("error", r.Status);
             Assert.Contains(named, r.Message);
             Assert.Equal(fitBefore, _config.ClothingReplaceUseGeometry);
+        }
+
+        [Fact]
+        public void Values_are_typed_so_vam_mcp_sends_booleans_and_numbers_not_strings()
+        {
+            // vam-mcp turns a quoted "false" or "5" into a JSON boolean or number only where the schema
+            // declares that type and not string; an untyped value arrives as a string.
+            JSONNode check = JSON.Parse(VpbMcpSettings.OutputSchemaOf(VpbMcpSettings.CheckTool));
+            JSONNode row = check["properties"]["settings"]["items"]["properties"];
+            foreach (string k in new[] { "value", "default" })
+            {
+                string t = row[k]["type"].ToString();
+                Assert.Contains("boolean", t);
+                Assert.Contains("integer", t);
+                Assert.DoesNotContain("string", t);
+            }
+            Assert.Equal("string", row["choice"]["type"].Value);
+            JSONNode change = JSON.Parse(VpbMcpSettings.OutputSchemaOf(VpbMcpSettings.ChangeTool));
+            JSONNode crow = change["properties"]["changed"]["items"]["properties"];
+            Assert.DoesNotContain("string", crow["before"]["type"].ToString());
+            Assert.Equal("string", crow["afterChoice"]["type"].Value);
+
+            JSONNode got = Ok(VpbMcpSettings.CheckTool, "{\"mode\":\"get\",\"keys\":[\"blockInGameMessages\"]}");
+            JSONNode b = Row(got, "blockInGameMessages");
+            Assert.Equal("Off", b["choice"].Value);
+            Assert.False(b.ToString().Contains("\"value\""), b.ToString());
         }
 
         [Fact]

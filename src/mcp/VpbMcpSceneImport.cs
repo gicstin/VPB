@@ -28,8 +28,9 @@ namespace VPB
         internal static Func<string, Donor> ReadScene;
         internal static Func<string, string> AtomType;
         internal static Func<string, Action> CaptureUndo;
-        /// <summary>(part, fresh donor preset, donor, from, to, mergeClothingAndHair).</summary>
-        internal static Action<VpbResourceType, JSONClass, Donor, string, string, bool> Apply;
+        /// <summary>Applies one part from a fresh donor preset (VaM's .NET has no six-argument Action).</summary>
+        internal delegate void ApplyPart(VpbResourceType type, JSONClass preset, Donor donor, string from, string to, bool merge);
+        internal static ApplyPart Apply;
         /// <summary>Runs the pose apply once the target person has settled.</summary>
         internal static Action<string, Action> StartPose;
 

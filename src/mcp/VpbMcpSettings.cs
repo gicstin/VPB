@@ -151,12 +151,14 @@ namespace VPB
                 + "); the rest stay in VPB's settings panel";
         }
 
+        /// <summary>A choice goes under its own string key (name -> "choice", "before" -> "beforeChoice"):
+        /// vam-mcp types a quoted value only where the schema allows numbers or booleans and not strings.</summary>
         private static void Put(JSONClass c, string name, Setting s, string v)
         {
             if (v == null) return;
             if (s.Type == "bool") c[name].AsBool = v == "true";
             else if (s.Type == "int") c[name].AsInt = int.Parse(v);
-            else c[name] = v;
+            else c[name == "value" ? "choice" : name + "Choice"] = v;
         }
 
         private static JSONClass Describe(Setting s)
@@ -336,7 +338,7 @@ namespace VPB
                 .Title("Check VPB's settings")
                 .Description(
                     "Read VPB's settings that these tools can change; nothing is changed. list: every one, with its "
-                    + "type, range or options, VPB's default, the value now, and when a change takes effect (now, "
+                    + "type, range or options, VPB's default, the value now (a choice's under choice), and when a change takes effect (now, "
                     + "next use, next scene load, next start). get: the given keys. The other VPB settings (key "
                     + "bindings, the startup scene, dependency forcing, loader patches, compression deleting files) "
                     + "stay in VPB's own settings panel.")
@@ -354,12 +356,13 @@ namespace VPB
 
         internal static string OutputSchemaOf(string tool)
         {
-            const string S = VpbMcpTagTools.SchemaString, I = VpbMcpTagTools.SchemaInteger, A = VpbMcpTagTools.SchemaAny;
+            const string S = VpbMcpTagTools.SchemaString, I = VpbMcpTagTools.SchemaInteger, A = VpbMcpTagTools.IntOrBool;
             if (tool == CheckTool)
                 return VpbMcpTagTools.Obj("settings", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj(
                     "key", S, "type", S, "min", I, "max", I, "options", VpbMcpTagTools.StringList, "effect", S,
-                    "about", S, "value", A, "default", A, "unavailable", S)));
-            string row = VpbMcpTagTools.Obj("key", S, "before", A, "after", A, "effect", S, "note", S, "reason", S);
+                    "about", S, "value", A, "default", A, "choice", S, "defaultChoice", S, "unavailable", S)));
+            string row = VpbMcpTagTools.Obj("key", S, "before", A, "after", A, "beforeChoice", S, "afterChoice", S,
+                "effect", S, "note", S, "reason", S);
             return VpbMcpTagTools.Obj("changed", VpbMcpTagTools.Arr(row), "unchanged", VpbMcpTagTools.StringList,
                 "notApplied", VpbMcpTagTools.Arr(row));
         }
