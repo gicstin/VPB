@@ -111,9 +111,9 @@ namespace VPB.Tests
         }
 
         [Fact]
-        public void Fifteen_tools_are_published()
+        public void Sixteen_tools_are_published()
         {
-            Assert.Equal(15, AllTools().Count);
+            Assert.Equal(16, AllTools().Count);
         }
 
         [Fact]

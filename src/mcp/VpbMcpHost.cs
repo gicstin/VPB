@@ -35,6 +35,7 @@ namespace VPB
             VpbMcpCache.Declare(tool);
             VpbMcpSettings.Declare(tool);
             VpbMcpOutfit.Declare(tool);
+            VpbMcpSceneImport.Declare(tool);
         }
 
         /// <summary>Advances a running Job tool by one step; VPB's Update() calls it every frame.</summary>

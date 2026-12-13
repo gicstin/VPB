@@ -291,6 +291,7 @@
     <Compile Include="src\mcp\VpbMcpSavedFilters.cs" />
     <Compile Include="src\mcp\VpbMcpSettings.cs" />
     <Compile Include="src\mcp\VpbMcpOutfit.cs" />
+    <Compile Include="src\mcp\VpbMcpSceneImport.cs" />
     <Compile Include="src\mcp\VpbMcpPerformance.cs" />
     <Compile Include="src\mcp\VpbMcpPackages.cs" />
     <Compile Include="src\mcp\VpbMcpPackageStatus.cs" />
