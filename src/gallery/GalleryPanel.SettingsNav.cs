@@ -38,6 +38,7 @@ namespace VPB
                 case "cat_general": return VPBTranslation.T("settings.section.cat_general", "Categories");
                 case "tags": return VPBTranslation.T("settings.section.tags", "Tags");
                 case "search": return VPBTranslation.T("settings.section.search", "Search");
+                case "plugin_datapacks": return VPBTranslation.T("settings.section.datapacks", "Data pack filters");
                 case "options": return VPBTranslation.T("settings.section.options", "Options");
                 case "visibility": return VPBTranslation.T("settings.section.visibility", "Visibility");
                 case "keys_rules": return VPBTranslation.T("settings.section.keys_rules", "When shortcuts are active");
@@ -51,6 +52,7 @@ namespace VPB
                 case "plugin_zstd": return VPBTranslation.T("settings.section.zstd", "Texture cache");
                 case "plugin_scan_whitelist": return VPBTranslation.T("settings.section.scan_whitelist", "Scan whitelist");
                 case "helpers": return VPBTranslation.T("settings.section.helpers", "Helpers");
+                case "pkg_versions": return VPBTranslation.T("settings.section.pkg_versions", "Package versions");
                 case "updater": return VPBTranslation.T("settings.section.updater", "Updater");
                 case "ba_migration": return VPBTranslation.T("settings.section.ba_migration", "BrowserAssistant");
                 case "pt_chroma": return VPBTranslation.T("settings.section.pt_chroma", "Key colour");

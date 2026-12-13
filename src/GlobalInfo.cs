@@ -3,15 +3,12 @@ using System.IO;
 
 namespace VPB
 {
-
-    // 1. Package names cannot be corrected.
     class GlobalInfo
     {
         static readonly object InitLock = new object();
         static bool pathsInitialized;
         static string pluginInfoDirectory;
 
-        /// <summary>VPB persistence root under Saves (not Custom/PluginData/sfishere).</summary>
         public static string PluginInfoDirectory
         {
             get
@@ -21,9 +18,18 @@ namespace VPB
             }
         }
 
-        public static string AutoInstallPath => Path.Combine(PluginInfoDirectory, "AutoInstall.txt");
+        public static string AutoInstallPath => PluginFile("AutoInstall.txt");
 
-        /// <summary>Resolves paths, migrates known legacy files once, ensures VPB folder exists.</summary>
+        public static string PluginFile(string fileName)
+        {
+            return Path.Combine(PluginInfoDirectory, fileName);
+        }
+
+        public static string CwdRelativePluginDataDirectory()
+        {
+            return Path.GetFullPath(Path.Combine(Path.Combine("Saves", "PluginData"), "VPB"));
+        }
+
         public static void EnsurePluginDataInitialized()
         {
             if (pathsInitialized) return;

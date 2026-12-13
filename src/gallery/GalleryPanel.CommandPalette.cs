@@ -7,10 +7,6 @@ using VPB.src.util;
 
 namespace VPB
 {
-    /// <summary>
-    /// Command palette (Ctrl+Shift+P). Cold path overlay — built on open, destroyed on close.
-    /// Recognition-assisted recall: groups, aliases, availability, recent, category type-ahead.
-    /// </summary>
     public partial class GalleryPanel
     {
         private const int CommandPaletteRecentMax = 8;
@@ -63,7 +59,6 @@ namespace VPB
         private string _commandPaletteLastFilter = "";
         private float _commandPaletteBuiltChromeScale;
         private float _commandPaletteRowSpacing;
-        /// <summary>Pixels content scrolled down from top (content pivot top).</summary>
         private float _commandPaletteScrollY;
         private bool _commandPaletteScrollbarSync;
 
@@ -117,10 +112,7 @@ namespace VPB
             });
         }
 
-        /// <summary>
-        /// Named layout presets of the running mode, resolved by id so a rename or reorder cannot
-        /// fire the wrong one. The catalog is rebuilt whenever presets change.
-        /// </summary>
+        /// <summary>Named layout presets of the running mode, resolved by id so a rename or reorder cannot fire the wrong one.</summary>
         private void AddCommandPaletteLayoutPresetEntries(string group)
         {
             var list = new List<GalleryLayoutPreset>(8);
@@ -144,7 +136,6 @@ namespace VPB
             }
         }
 
-        /// <summary>Drops the cached catalog so layout-preset rows rebuild with current names.</summary>
         internal void InvalidateCommandPaletteCatalog()
         {
             _commandPaletteCatalog.Clear();
@@ -169,15 +160,16 @@ namespace VPB
             const string GTools = "Tools";
             const string GHelp = "Help";
 
-            // --- Edit ---
             AddCommandPaletteEntry("undo", "gallery.cmd.undo", "Undo", ScHint(VpbShortcut.Undo), GEdit, "revert back",
                 () => { try { Undo(); } catch { } },
+                CmdPaletteHasUndo);
+            AddCommandPaletteEntry("undo_history", "gallery.cmd.undo_history", "Undo history…", "", GEdit, "revert back steps rollback timeline",
+                () => { try { CloseCommandPalette(); ToggleUndoHistoryMenu(); } catch { } },
                 CmdPaletteHasUndo);
             AddCommandPaletteEntry("redo", "gallery.cmd.redo", "Redo", ScHint(VpbShortcut.Redo), GEdit, "forward",
                 () => { try { Redo(); } catch { } },
                 CmdPaletteHasRedo);
 
-            // --- Browse ---
             AddCommandPaletteEntry("search", "gallery.cmd.focus_search", "Focus search", ScHint(VpbShortcut.FocusSearch), GBrowse, "find filter title query",
                 () => { try { FocusTitleSearchInput(); } catch { } });
             AddCommandPaletteEntry("clear_filters", "gallery.cmd.clear_filters", "Clear browse filters", "", GBrowse, "reset chips qf tags",
@@ -186,6 +178,10 @@ namespace VPB
                     try { ClearAllBrowseFiltersKeepCategory(); }
                     catch { try { RefreshFiles(true); } catch { } }
                 });
+            AddCommandPaletteEntry("filter_missing", "gallery.cmd.filter_missing", "Show only incomplete items", "", GBrowse, "missing deps dependencies broken packages not installed",
+                () => { try { ToggleDepStatusSearchChip("missing"); } catch { } });
+            AddCommandPaletteEntry("filter_complete", "gallery.cmd.filter_complete", "Show only complete items", "", GBrowse, "ready installed no missing deps dependencies works",
+                () => { try { ToggleDepStatusSearchChip("complete"); } catch { } });
             AddCommandPaletteEntry("looks_like", "gallery.cmd.looks_like", "Looks like & Hub tags", "", GBrowse, "character identity hub tags lookapedia jinx kinx tags",
                 () => { try { OpenUserTagsForPackFacet(); } catch { } },
                 LookFacetPackEnabled);
@@ -212,11 +208,27 @@ namespace VPB
             AddCommandPaletteEntry("load_random", "gallery.cmd.load_random", "Load random (filtered view)", "", GBrowse, "dice chance pick",
                 () => { try { LoadRandom(); } catch { } });
 
-            // --- Modes ---
             AddCommandPaletteEntry("scene_tools", "gallery.cmd.scene_tools", "Toggle Scene Tools", ScHint(VpbShortcut.SceneTools), GModes, "creator strip keep atoms",
                 () => { try { ToggleCreatorMode(); } catch { } });
             AddCommandPaletteEntry("scene_eraser", "gallery.cmd.scene_eraser", "Toggle Scene Eraser", ScHint(VpbShortcut.SceneEraser), GModes, "remove delete atoms erase",
                 () => { try { ToggleRemoveMode(false, false); } catch { } });
+            AddCommandPaletteEntry("scene_outliner", "gallery.cmd.scene_outliner", "Scene Overview", ScHint(VpbShortcut.SceneOutliner), GModes,
+                "live atoms tree inspector lights persons edit scene overview outliner hierarchy",
+                () => { try { OpenSceneOutliner(true); } catch { } });
+            AddCommandPaletteEntry("outliner_targets", "gallery.cmd.outliner_targets", "Cycle move targets", ScHint(VpbShortcut.OutlinerTargets), GModes,
+                "targets controllers handles show hide isolate move gizmo",
+                () =>
+                {
+                    try
+                    {
+                        if (!IsSceneOutlinerOpen()) OpenSceneOutliner(true);
+                        CycleOutlinerTargetMode();
+                    }
+                    catch { }
+                });
+            AddCommandPaletteEntry("zero_pose_morphs", "gallery.cmd.zero_pose_morphs", "Zero pose morphs", ScHint(VpbShortcut.ZeroPoseMorphs), GModes,
+                "reset neutral expression face fingers stuck morph pose person troubleshoot default",
+                () => { try { ZeroPoseMorphsOnSelection(); } catch { } });
             AddCommandPaletteEntry("import", "gallery.cmd.import", "Toggle Import sidebar", ScHint(VpbShortcut.ImportSidebar), GModes, "scene import atoms",
                 () => { try { ToggleImportSidebar(); } catch { } });
             AddCommandPaletteEntry("cleanup", "gallery.cmd.cleanup", "Open Cleanup", "", GModes, "orphans unused",
@@ -239,7 +251,6 @@ namespace VPB
             AddCommandPaletteEntry("strip", "gallery.cmd.strip_scene", "Strip Scene window", ScHint(VpbShortcut.StripScene), GModes, "keep recipe",
                 () => { try { HotkeyOpenStripSceneDirect(); } catch { } });
 
-            // --- Selection ---
             AddCommandPaletteEntry("apply", "gallery.cmd.apply", "Apply selection", ScHint(VpbShortcut.Apply), GSel, "load wear use",
                 () => { try { TryKeyboardApplySelection(); } catch { } },
                 () => CmdPaletteHasSelection() || !string.IsNullOrEmpty(selectedPath));
@@ -252,7 +263,6 @@ namespace VPB
                 () => { try { TboxRemoveSelectedFromHistory(); } catch { } },
                 () => CmdPaletteIsHistoryBrowse() && CmdPaletteHasSelection());
 
-            // --- Packages ---
             AddCommandPaletteEntry("delete_packages", "gallery.cmd.delete_packages", "Delete selected packages/scenes", ScHint(VpbShortcut.DeleteSelection), GPkg, "disk remove trash",
                 () => { try { TboxDeleteSelectedPackages(); } catch { } },
                 CmdPaletteHasSelection);
@@ -284,7 +294,6 @@ namespace VPB
             AddCommandPaletteEntry("open_hub", "gallery.cmd.open_hub", "Open Hub browse", "", GPkg, "store packages",
                 () => { try { VamHookPlugin.singleton?.OpenHubBrowse(); } catch { } });
 
-            // --- View ---
             AddCommandPaletteEntry("layout", "gallery.cmd.layout", "Toggle Grid / List layout", "", GView, "rows columns",
                 () => { try { ToggleLayoutMode(); } catch { } });
             AddCommandPaletteEntry("ui_scale_up", "gallery.cmd.ui_scale_up", "UI scale up", ScHint(VpbShortcut.UiScaleUp), GView, "chrome bigger zoom",
@@ -339,15 +348,31 @@ namespace VPB
                 () => { try { OpenSettingsGroup("vr"); } catch { } },
                 () => { try { return XrUtils.IsVrActive(); } catch { return false; } });
 
-            // --- Tools ---
             AddCommandPaletteEntry("exit_scene_tools", "gallery.cmd.exit_scene_tools", "Exit Scene Tools", "Esc", GTools, "leave creator",
                 () => { try { ExitCreatorMode(force: true); } catch { } },
                 () => creatorModeActive || creatorModeStripBusy);
             AddCommandPaletteEntry("exit_eraser", "gallery.cmd.exit_eraser", "Exit Scene Eraser", "Esc", GTools, "leave remove mode",
                 () => { try { if (_removeModeActive) ToggleRemoveMode(false, false); } catch { } },
                 () => _removeModeActive);
+            AddCommandPaletteEntry("insights", "gallery.cmd.insights", "Package Insights", "", GTools,
+                "integrity issues dependencies undeclared plugins scripts dll risk review duplicates find file",
+                () => { try { ShowInsightsFloat(null, InsightsFloatTab.Overview); } catch { } });
+            AddCommandPaletteEntry("insights_package", "gallery.cmd.insights_package", "Package Insights: inspect selection", "", GTools,
+                "report findings package selected",
+                () => { try { ShowInsightsFloat(InsightsResolveFocusUid(), InsightsFloatTab.Package); } catch { } },
+                CmdPaletteHasSelection);
+            AddCommandPaletteEntry("insights_content", "gallery.cmd.insights_content", "Find a file inside packages", "", GTools,
+                "which package contains morph texture duplicate assets search content",
+                () => { try { ShowInsightsFloat(null, InsightsFloatTab.Content); } catch { } });
+            AddCommandPaletteEntry("insights_scan", "gallery.cmd.insights_scan", "Scan packages for findings", "", GTools,
+                "integrity scan library check",
+                () => { try { InsightsStartFullScan(false); } catch { } },
+                () => !VpbPackageInsightScanner.IsRunning);
+            AddCommandPaletteEntry("insights_rescan_sel", "gallery.cmd.insights_rescan_sel", "Rescan selected package(s)", "", GTools,
+                "refresh findings package",
+                () => { try { InsightsRescanSelection(); } catch { } },
+                CmdPaletteHasSelection);
 
-            // --- Help ---
             AddCommandPaletteEntry("help", "gallery.cmd.help", "Open help (Hotkeys)", ScHint(VpbShortcut.Help), GHelp, "shortcuts chords",
                 () => { try { OpenInAppHelpToSection("hotkeys"); } catch { try { ToggleInAppHelpPanel(); } catch { } } });
             AddCommandPaletteEntry("help_filtering", "gallery.cmd.help_filtering", "Help: Filtering", "", GHelp, "search chips",
@@ -605,9 +630,6 @@ namespace VPB
             }
         }
 
-        /// <summary>
-        /// Manual pixel scroller — no Unity ScrollRect (its normalized 0↔1 + Sync fights short lists).
-        /// </summary>
         private GameObject BuildCommandPaletteScrollHost(GameObject panelGO, float sbW, float s)
         {
             GameObject host = UI.CreateChildRT(panelGO, "CmdScroll", AnchorPresets.stretchAll);
@@ -673,7 +695,6 @@ namespace VPB
         private void CommandPaletteWheelStep(float scrollDeltaY, float stepPx)
         {
             if (Mathf.Abs(scrollDeltaY) < 0.01f) return;
-            // Normalize to one notch — some drivers send ±120 and would leap the whole list.
             float dir = scrollDeltaY > 0f ? 1f : -1f;
             CommandPaletteSetScrollY(_commandPaletteScrollY - dir * stepPx);
         }
@@ -687,7 +708,6 @@ namespace VPB
                 CommandPaletteSetScrollY(0f);
                 return;
             }
-            // BottomToTop: value 1 = top, 0 = bottom.
             CommandPaletteSetScrollY((1f - Mathf.Clamp01(value)) * scrollable, fromScrollbar: true);
         }
 
@@ -733,7 +753,6 @@ namespace VPB
             }
         }
 
-        /// <summary>Set content height from row LayoutElements — no ContentSizeFitter.</summary>
         private void FinalizeCommandPaletteContentHeight()
         {
             if (_commandPaletteListRT == null) return;
@@ -763,7 +782,6 @@ namespace VPB
             }
             if (h < 1f) h = 1f;
             _commandPaletteListRT.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, h);
-            // Keep current scroll clamped to new range.
             CommandPaletteSetScrollY(_commandPaletteScrollY);
         }
 
@@ -787,7 +805,6 @@ namespace VPB
             _commandPaletteScrollbar = null;
         }
 
-        /// <summary>Live ChromeScale adapt — rebuild overlay, keep filter text + selection index.</summary>
         private void RescaleCommandPaletteIfOpen()
         {
             if (!_commandPaletteOpen) return;
@@ -852,7 +869,6 @@ namespace VPB
 
             if (browsing)
             {
-                // Recent first
                 bool anyRecent = false;
                 for (int r = 0; r < _commandPaletteRecent.Count; r++)
                 {
@@ -1253,7 +1269,6 @@ namespace VPB
             return false;
         }
 
-        /// <summary>Apply current grid selection via keyboard (Enter/Space). Settings: toggle row. Warm path.</summary>
         private void TryKeyboardApplySelection()
         {
             if (!IsVisible) return;
@@ -1270,14 +1285,14 @@ namespace VPB
             FileEntry file = null;
             if (selectedFiles != null && selectedFiles.Count > 0)
                 file = selectedFiles[selectedFiles.Count - 1];
-            if (file == null && currentFilteredFiles != null && currentFilteredFiles.Count > 0)
+            if (file == null && DisplayedFiles != null && DisplayedFiles.Count > 0)
             {
                 // No selection — apply first visible only if user already navigated (hover path set).
                 if (!string.IsNullOrEmpty(selectedPath))
                 {
-                    for (int i = 0; i < currentFilteredFiles.Count; i++)
+                    for (int i = 0; i < DisplayedFiles.Count; i++)
                     {
-                        FileEntry f = currentFilteredFiles[i];
+                        FileEntry f = DisplayedFiles[i];
                         if (f == null) continue;
                         if (string.Equals(f.Path, selectedPath, StringComparison.OrdinalIgnoreCase)
                             || string.Equals(f.Uid, selectedPath, StringComparison.OrdinalIgnoreCase))
@@ -1308,19 +1323,18 @@ namespace VPB
             ApplyFileEntryNow(file);
         }
 
-        /// <summary>Enter/Space on settings list — toggle/cycle selected row (filter preserved).</summary>
         private void TryKeyboardToggleSelectedSetting()
         {
             FileEntry file = null;
             if (selectedFiles != null && selectedFiles.Count > 0)
                 file = selectedFiles[selectedFiles.Count - 1];
 
-            if (file == null && currentFilteredFiles != null && currentFilteredFiles.Count > 0
+            if (file == null && DisplayedFiles != null && DisplayedFiles.Count > 0
                 && !string.IsNullOrEmpty(selectedPath))
             {
-                for (int i = 0; i < currentFilteredFiles.Count; i++)
+                for (int i = 0; i < DisplayedFiles.Count; i++)
                 {
-                    FileEntry f = currentFilteredFiles[i];
+                    FileEntry f = DisplayedFiles[i];
                     if (f == null) continue;
                     if (string.Equals(f.Path, selectedPath, StringComparison.OrdinalIgnoreCase)
                         || string.Equals(f.Uid, selectedPath, StringComparison.OrdinalIgnoreCase))

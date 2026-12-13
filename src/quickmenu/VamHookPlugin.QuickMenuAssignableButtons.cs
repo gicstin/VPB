@@ -16,7 +16,7 @@ namespace VPB
         private const float QuickMenuGridButtonSize = 44f;
         private const float QuickMenuGridGap = 6f;
         private const float QuickMenuGridCell = QuickMenuGridButtonSize + QuickMenuGridGap;
-        internal static readonly Vector2 QuickMenuAnchorBaseline = new Vector2(-515f, -12f); // shown as (0,0) in the position UI
+        internal static readonly Vector2 QuickMenuAnchorBaseline = new Vector2(-515f, -12f);
         private static readonly Vector2 QuickMenuPopupOffset = new Vector2(260f, -20f);
 
         private static readonly Color QmBackdropAssignedTransparent = new Color(0f, 0f, 0f, 0.35f);
@@ -42,6 +42,7 @@ namespace VPB
                 }
             }
             SyncQuickMenuPopupRoundedBg(m_QuickMenuSavePopupRoot, frac);
+            SyncQuickMenuPopupRoundedBg(m_QuickMenuPersonPopupRoot, frac);
             RoundedRect tooltipRounded = m_QmTooltipBackdrop as RoundedRect;
             if (tooltipRounded != null) tooltipRounded.cornerRadiusFraction = frac;
             SyncQuickMenuBrandPlateCornerRadius(frac);
@@ -130,25 +131,29 @@ namespace VPB
             RemoveAllClothing,
             RemoveAllHair,
             ToggleImportSidebar,
+            SceneOutliner,
             StarFilter,
             OpenCategorySkin,
             PerfStepUp,
             PerfStepDown,
             PassthroughToggle,
+            PersonToggle,
+            PersonSwitch,
+            PersonSelect,
         }
 
         private const int QuickMenuGridCols = 4;
-        private const int QuickMenuGridRows = 4; // 16 slots total (4 rows × 4 cols)
+        private const int QuickMenuGridRows = 4;
         private const int QuickMenuGridSlotCount = QuickMenuGridCols * QuickMenuGridRows;
-        private const int QuickMenuPageCount = 10; // pages 0..9
+        private const int QuickMenuPageCount = 10;
 
         private GameObject[] m_QuickMenuGridButtons;
         private Button[] m_QuickMenuGridUnityButtons;
         private Image[] m_QuickMenuGridBackdropImages;
         private RectTransform[] m_QuickMenuGridButtonRTs;
-        private QuickMenuAssignableAction[][] m_QuickMenuPageAssignments; // [page][slot]
+        private QuickMenuAssignableAction[][] m_QuickMenuPageAssignments;
         private int m_QuickMenuCurrentPage;
-        private int m_QuickMenuPageToggleSlotIdx = 15; // slot 16 (1-based)
+        private int m_QuickMenuPageToggleSlotIdx = 15;
 
         private GameObject m_QuickMenuAssignPopupRoot;
         private RectTransform m_QuickMenuAssignPopupRT;
@@ -166,6 +171,11 @@ namespace VPB
         private int m_QuickMenuEditSlotIdx = -1;
         private int m_QuickMenuSavePopupTargetIdx = -1;
         private GalleryPanel m_QuickMenuSavePopupPanel;
+        private GameObject m_QuickMenuPersonPopupRoot;
+        private RectTransform m_QuickMenuPersonPopupRT;
+        private readonly List<GameObject> m_QuickMenuPersonPopupButtons = new List<GameObject>(16);
+        private int m_QuickMenuPersonPopupTargetIdx = -1;
+        private int m_QuickMenuPersonPopupOpenSlotIdx = -1;
 
         private RectTransform m_QmTooltipRT;
         private Text m_QmTooltipText;
@@ -219,8 +229,8 @@ namespace VPB
         private Sprite m_QmIconCategoryAppearance;
         private Sprite m_QmIconCategoryPlugins;
         private Sprite m_QmIconCategoryAll;
-        private Sprite[] m_QmIconPages; // 10 icons: page_0..page_9
-        private Sprite[] m_QmIconPerfLevels; // 10 icons: level_0..level_9
+        private Sprite[] m_QmIconPages;
+        private Sprite[] m_QmIconPerfLevels;
 
         private Sprite m_QmIconHexAppearance;
         private Sprite m_QmIconHexPose;
@@ -230,6 +240,7 @@ namespace VPB
         private Sprite m_QmIconHexHair;
         private Sprite m_QmIconHexClothing;
         private Sprite m_QmIconTargetAtom;
+        private Sprite m_QmIconSceneOutliner;
         private Sprite m_QmIconNavNext;
         private Sprite m_QmIconNavPrev;
         private Sprite m_QmIconSwitchHand;
@@ -244,6 +255,27 @@ namespace VPB
         private Sprite m_QmIconCategorySkin;
         private Sprite m_QmIconPerfStepUp;
         private Sprite m_QmIconPerfStepDown;
+        private Sprite m_QmIconPersonMaleOn;
+        private Sprite m_QmIconPersonFemaleOn;
+        private Sprite m_QmIconPersonFutaOn;
+        private Sprite m_QmIconPersonUnknownOn;
+        private Sprite m_QmIconPersonMaleOff;
+        private Sprite m_QmIconPersonFemaleOff;
+        private Sprite m_QmIconPersonFutaOff;
+        private Sprite m_QmIconPersonUnknownOff;
+        private Sprite m_QmIconPersonNone;
+        private Sprite m_QmIconPersonSwitchMale;
+        private Sprite m_QmIconPersonSwitchFemale;
+        private Sprite m_QmIconPersonSwitchFuta;
+        private Sprite m_QmIconPersonSwitchUnknown;
+        private Sprite m_QmIconPersonSwitchNone;
+        private Sprite m_QmIconPersonSelectMale;
+        private Sprite m_QmIconPersonSelectFemale;
+        private Sprite m_QmIconPersonSelectFuta;
+        private Sprite m_QmIconPersonSelectUnknown;
+        private Sprite m_QmIconPersonSelectNone;
+        private string m_QmPersonToggleLastStateKey;
+        private string m_QmPersonSwitchLastStateKey;
 
         private Vector2 m_QmLastAnchorCenter = new Vector2(float.NaN, float.NaN);
         private bool m_QmLastAnchorIsVR = false;
@@ -270,7 +302,6 @@ namespace VPB
         {
             if (m_QuickMenuGridButtonRTs == null) return;
 
-            // Root = top-left corner of the *old* Create Gallery button.
             Vector2 rootTopLeft = createCenter + new Vector2(-QuickMenuAnchorOldButtonW * 0.5f, QuickMenuAnchorOldButtonH * 0.5f);
             Vector2 slot0Center = new Vector2(rootTopLeft.x + (QuickMenuGridButtonSize * 0.5f),
                                               rootTopLeft.y - (QuickMenuGridButtonSize * 0.5f));
@@ -285,7 +316,6 @@ namespace VPB
                 rt.anchoredPosition = slot0Center + new Vector2(col * QuickMenuGridCell, -row * QuickMenuGridCell);
             }
 
-            // Tooltip bar centered above first row
             if (m_QmTooltipRT != null)
             {
                 float topEdge = slot0Center.y + QuickMenuGridButtonSize * 0.5f;
@@ -335,7 +365,6 @@ namespace VPB
             t.raycastTarget = false;
             m_QmTooltipText = t;
 
-            // Start fully hidden (no backdrop shown until we have a message).
             m_QmTooltipHidePending = false;
             QuickMenuUpdateTooltipVisual(forceHide: true);
         }
@@ -364,8 +393,6 @@ namespace VPB
             }
             m_QmTooltipText.enabled = true;
 
-            // Auto-size height to fit wrapped text.
-            // Width is set by layout; height is derived from preferredHeight + padding.
             try
             {
                 Canvas.ForceUpdateCanvases();
@@ -493,10 +520,46 @@ namespace VPB
                 case QuickMenuAssignableAction.RemoveAllClothing: return VPBTranslation.T("hook.qmbutton.remove_all_clothing", "Remove All Clothing");
                 case QuickMenuAssignableAction.RemoveAllHair: return VPBTranslation.T("hook.qmbutton.remove_all_hair", "Remove All Hair");
                 case QuickMenuAssignableAction.ToggleImportSidebar: return VPBTranslation.T("hook.qmbutton.toggle_import_sidebar", "Toggle Import Sidebar");
+                case QuickMenuAssignableAction.SceneOutliner: return VPBTranslation.T("hook.qmbutton.scene_outliner", "Scene Overview");
                 case QuickMenuAssignableAction.StarFilter: return VPBTranslation.T("hook.qmbutton.star_filter", "Star Filter (Rated / Not rated)");
                 case QuickMenuAssignableAction.OpenCategorySkin: return VPBTranslation.T("hook.qmbutton.open_category_skin", "Open Category: Skin");
                 case QuickMenuAssignableAction.PerfStepUp: return VPBTranslation.T("hook.qmbutton.perf_step_up", "Perf Step Up");
                 case QuickMenuAssignableAction.PerfStepDown: return VPBTranslation.T("hook.qmbutton.perf_step_down", "Perf Step Down");
+                case QuickMenuAssignableAction.PersonToggle:
+                {
+                    Atom person = QuickMenuResolvePersonToggleAtom();
+                    string cur;
+                    if (person == null) cur = VPBTranslation.T("hook.qmtarget.none", "None");
+                    else
+                    {
+                        bool on = true;
+                        try { on = person.on; } catch { }
+                        cur = QuickMenuFormatPersonLabel(person) + " (" + (on
+                            ? VPBTranslation.T("hook.qmbutton.person_toggle_on", "On")
+                            : VPBTranslation.T("hook.qmbutton.person_toggle_off", "Off")) + ")";
+                    }
+                    return VPBTranslation.T("hook.qmbutton.person_toggle_tip", "Person On/Off\nLeft Click: toggle active person on/off\n\nCurrent: ") + cur;
+                }
+                case QuickMenuAssignableAction.PersonSwitch:
+                {
+                    Atom person = QuickMenuResolvePersonToggleAtom();
+                    string cur;
+                    if (person == null) cur = VPBTranslation.T("hook.qmtarget.none", "None");
+                    else
+                    {
+                        List<Atom> persons = QuickMenuCollectPersons();
+                        int personIdx = QuickMenuIndexOfPerson(persons, person);
+                        cur = QuickMenuFormatPersonLabel(person);
+                        if (persons != null && personIdx >= 0) cur += " (" + (personIdx + 1) + "/" + persons.Count + ")";
+                    }
+                    return VPBTranslation.T("hook.qmbutton.person_switch_tip", "Switch Person\nLeft Click: select next person\nRight Click: previous person\n\nCurrent: ") + cur;
+                }
+                case QuickMenuAssignableAction.PersonSelect:
+                {
+                    Atom person = QuickMenuResolvePersonToggleAtom();
+                    string cur = person == null ? VPBTranslation.T("hook.qmtarget.none", "None") : QuickMenuFormatPersonLabel(person);
+                    return VPBTranslation.T("hook.qmbutton.person_select_tip", "Select Person\nLeft Click: open person list\n\nCurrent: ") + cur;
+                }
                 case QuickMenuAssignableAction.None:
                 default:
                     if (idx >= 0 && idx <= 3)
@@ -522,7 +585,6 @@ namespace VPB
                 if (Settings.Instance.QuickMenuCreateGalleryAnchorBaselineMigrated.Value)
                     return;
 
-                // Force everyone to the new baseline anchor once.
                 Settings.Instance.QuickMenuCreateGalleryPosDesktop.Value = QuickMenuAnchorBaseline;
                 Settings.Instance.QuickMenuCreateGalleryPosVR.Value = QuickMenuAnchorBaseline;
                 if (Settings.Instance.QuickMenuCreateGalleryUseSameInVR != null)
@@ -534,7 +596,6 @@ namespace VPB
             catch { }
         }
 
-        // Called from Update() to provide live anchor preview without recreating buttons.
         private void QuickMenuUpdateGridLayoutLive()
         {
             if (m_QuickMenuCanvas == null) return;
@@ -543,8 +604,6 @@ namespace VPB
             bool isVR = QuickMenuIsVrActive();
             Vector2 center = QuickMenuGetAnchorCenter(isVR);
 
-            // If the Quick Menu position window is open, use its preview values (not saved Settings yet).
-            // Otherwise Update() would fight the preview and some slots would appear "stuck".
             try
             {
                 var panel = GalleryPanel.GetAnchoredInstance();
@@ -634,10 +693,14 @@ namespace VPB
                 case QuickMenuAssignableAction.RemoveAllClothing: return "remove_all_clothing";
                 case QuickMenuAssignableAction.RemoveAllHair: return "remove_all_hair";
                 case QuickMenuAssignableAction.ToggleImportSidebar: return "toggle_import_sidebar";
+                case QuickMenuAssignableAction.SceneOutliner: return "scene_outliner";
                 case QuickMenuAssignableAction.StarFilter: return "star_filter";
                 case QuickMenuAssignableAction.OpenCategorySkin: return "open_category_skin";
                 case QuickMenuAssignableAction.PerfStepUp: return "perf_step_up";
                 case QuickMenuAssignableAction.PerfStepDown: return "perf_step_down";
+                case QuickMenuAssignableAction.PersonToggle: return "person_toggle";
+                case QuickMenuAssignableAction.PersonSwitch: return "person_switch";
+                case QuickMenuAssignableAction.PersonSelect: return "person_select";
                 case QuickMenuAssignableAction.None:
                 default:
                     return "";
@@ -669,7 +732,7 @@ namespace VPB
                 case "hub": return QuickMenuAssignableAction.Hub;
                 case "cleanup": return QuickMenuAssignableAction.Cleanup;
                 case "creator_mode":
-                case "strip_scene": // legacy id from one-click Strip assignment
+                case "strip_scene":
                     return QuickMenuAssignableAction.CreatorMode;
                 case "replace_add_toggle": return QuickMenuAssignableAction.ReplaceAddToggle;
                 case "compress_cache": return QuickMenuAssignableAction.CompressCache;
@@ -695,16 +758,18 @@ namespace VPB
                 case "remove_all_clothing": return QuickMenuAssignableAction.RemoveAllClothing;
                 case "remove_all_hair": return QuickMenuAssignableAction.RemoveAllHair;
                 case "toggle_import_sidebar": return QuickMenuAssignableAction.ToggleImportSidebar;
+                case "scene_outliner": return QuickMenuAssignableAction.SceneOutliner;
                 case "star_filter": return QuickMenuAssignableAction.StarFilter;
                 case "open_category_skin": return QuickMenuAssignableAction.OpenCategorySkin;
                 case "perf_step_up": return QuickMenuAssignableAction.PerfStepUp;
                 case "perf_step_down": return QuickMenuAssignableAction.PerfStepDown;
+                case "person_toggle": return QuickMenuAssignableAction.PersonToggle;
+                case "person_switch": return QuickMenuAssignableAction.PersonSwitch;
+                case "person_select": return QuickMenuAssignableAction.PersonSelect;
                 default: return QuickMenuAssignableAction.None;
             }
         }
 
-        /// <summary>Action this grid slot would run on click — None for the core edit / page slots, whose
-        /// clicks never reach <see cref="QuickMenuExecuteAssignment"/>.</summary>
         private QuickMenuAssignableAction QuickMenuGridSlotPreviewAction(int slotIdx)
         {
             if (m_QuickMenuEditMode) return QuickMenuAssignableAction.None;
@@ -719,7 +784,6 @@ namespace VPB
             if (slotIdx < 0 || slotIdx >= QuickMenuGridSlotCount) return QuickMenuAssignableAction.None;
             if (m_QuickMenuCurrentPage < 0) m_QuickMenuCurrentPage = 0;
             if (m_QuickMenuCurrentPage >= QuickMenuPageCount) m_QuickMenuCurrentPage = 0;
-            // First row (1-4) is shared across all pages: always read from page 0.
             if (slotIdx >= 0 && slotIdx <= 3) return m_QuickMenuPageAssignments[0][slotIdx];
             return m_QuickMenuPageAssignments[m_QuickMenuCurrentPage][slotIdx];
         }
@@ -730,8 +794,6 @@ namespace VPB
             if (slotIdx < 0 || slotIdx >= QuickMenuGridSlotCount) return;
             if (m_QuickMenuCurrentPage < 0) m_QuickMenuCurrentPage = 0;
             if (m_QuickMenuCurrentPage >= QuickMenuPageCount) m_QuickMenuCurrentPage = 0;
-            // First row shared across all pages. Page-nav buttons are global too: once placed they
-            // occupy that slot on every page, replacing whatever per-page action was there.
             bool global = (slotIdx >= 0 && slotIdx <= 3) ||
                           action == QuickMenuAssignableAction.PageNext ||
                           action == QuickMenuAssignableAction.PagePrev;
@@ -754,7 +816,6 @@ namespace VPB
             var cfg = VPBConfig.Instance;
             if (cfg == null) return;
 
-            // Core/global button slots (settings + page) are persisted separately from per-page actions.
             m_QuickMenuEditSlotIdx = Mathf.Clamp(cfg.QuickMenuEditSlotIdx, 4, QuickMenuGridSlotCount - 1);
             m_QuickMenuPageToggleSlotIdx = Mathf.Clamp(cfg.QuickMenuPageToggleSlotIdx, 4, QuickMenuGridSlotCount - 1);
             if (m_QuickMenuPageToggleSlotIdx == m_QuickMenuEditSlotIdx)
@@ -766,7 +827,6 @@ namespace VPB
             bool hasValid = cfg.QuickMenuButtonsPages != null && cfg.QuickMenuButtonsPages.Length > 0;
             if (hasValid)
             {
-                // Load into runtime pages
                 int loadPages = Mathf.Min(cfg.QuickMenuButtonsPages.Length, QuickMenuPageCount);
                 for (int p = 0; p < loadPages; p++)
                 {
@@ -783,7 +843,6 @@ namespace VPB
 
                 m_QuickMenuCurrentPage = Mathf.Clamp(cfg.QuickMenuButtonsCurrentPage, 0, QuickMenuPageCount - 1);
 
-                // Enforce shared first row from page 0 across all pages.
                 for (int s = 0; s <= 3; s++)
                 {
                     var a = m_QuickMenuPageAssignments[0][s];
@@ -793,7 +852,6 @@ namespace VPB
                 return;
             }
 
-            // First-time defaults: page 1 has 1-4 assigned L→R, settings on 13; slot16 is page toggle.
             for (int p = 0; p < QuickMenuPageCount; p++)
                 for (int s = 0; s < QuickMenuGridSlotCount; s++)
                     m_QuickMenuPageAssignments[p][s] = QuickMenuAssignableAction.None;
@@ -806,6 +864,7 @@ namespace VPB
                 m_QuickMenuPageAssignments[p][2] = QuickMenuAssignableAction.BringFront;
                 m_QuickMenuPageAssignments[p][3] = QuickMenuAssignableAction.CloseAll;
             }
+            m_QuickMenuPageAssignments[0][4] = QuickMenuAssignableAction.SceneOutliner;
 
             QuickMenuPersistAssignments(firstTime: true);
         }
@@ -913,8 +972,6 @@ namespace VPB
                 catch { }
             }
 
-            // Deactivating the quick menu swallows OnPointerExit; a surviving pinned pick would then be
-            // launched by the next click on that button without ever being previewed.
             private void OnDisable()
             {
                 if (owner == null) return;
@@ -971,8 +1028,6 @@ namespace VPB
             return true;
         }
 
-        // Resolve the drop-target slot under the pointer and assign to it. Needed because IDropHandler
-        // is not reliably invoked in VR; called from OnEndDrag while the drag is still active.
         private bool QuickMenuTryAssignDraggedActionAtPointer(PointerEventData eventData)
         {
             if (!m_QmAssignDragActive || eventData == null) return false;
@@ -1003,7 +1058,6 @@ namespace VPB
             int oldIdx = isSettings ? m_QuickMenuEditSlotIdx : m_QuickMenuPageToggleSlotIdx;
             if (oldIdx == targetIdx) return;
 
-            // Core buttons are unique/global and should free previous slot when moved.
             QuickMenuSetSlotAction(oldIdx, QuickMenuAssignableAction.None);
             QuickMenuSetSlotAction(targetIdx, QuickMenuAssignableAction.None);
 
@@ -1135,7 +1189,6 @@ namespace VPB
                     if (existingRT.sizeDelta != desiredSize) existingRT.sizeDelta = desiredSize;
                     return;
                 }
-                // Component shape doesn't match; fall through to rebuild.
                 try { DestroyImmediate(existingIconTr.gameObject); } catch { }
             }
 
@@ -1223,7 +1276,6 @@ namespace VPB
         {
             if (go == null) return false;
             QuickMenuEnsureSlotLabelCache();
-            // Throttle text refresh to max 2 Hz; slot visuals may update more frequently.
             const float interval = 0.5f;
             float now = 0f;
             try { now = Time.unscaledTime; } catch { now = 0f; }
@@ -1241,7 +1293,6 @@ namespace VPB
                 }
                 catch { fps = 0f; }
 
-                // Display as an integer 0..999 (no decimals), per quick-menu compact constraint.
                 if (fps > 999f) fps = 999f;
                 if (fps < 0f) fps = 0f;
                 m_QmFpsCachedLabel = ((int)(fps + 0.5f)).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -1267,19 +1318,12 @@ namespace VPB
             if (VpbPerfDiag.CachedEnabled) VpbPerfDiag.QmRefresh++;
             QuickMenuEnsureSlotLabelCache();
 
-            // Note: this quick-menu grid is built from scratch (no VaM prefab),
-            // so we must NOT blanket-hide Text components here. Some slots (e.g. FPS) are text-only.
+            // Note: this quick-menu grid is built from scratch (no VaM prefab), so we must NOT blanket-hide Text components here.
 
-            // Backdrop rules:
-            // - Assigned slots: permanent grey @ 50%
-            // - Unassigned slots: fully transparent (no backdrop)
-            // - Hover: highlight still shows (stronger for assigned, subtle for unassigned)
             bool isEditSlot = idx == m_QuickMenuEditSlotIdx;
 
-            // Special-case: edit toggle slot is not assignable.
             if (isEditSlot)
             {
-                // Settings slot reflects edit mode state.
                 QuickMenuSetIcon(go, m_QuickMenuEditMode ? m_QmIconEditOff : m_QmIconEditPlus, padding: 6f);
 
                 Image bg = (m_QuickMenuGridBackdropImages != null && idx < m_QuickMenuGridBackdropImages.Length) ? m_QuickMenuGridBackdropImages[idx] : null;
@@ -1301,7 +1345,6 @@ namespace VPB
                 return;
             }
 
-            // Page toggle slot (slot 16): always assigned
             if (idx == m_QuickMenuPageToggleSlotIdx)
             {
                 Sprite pageIcon = null;
@@ -1426,7 +1469,6 @@ namespace VPB
                     break;
                 }
                 case QuickMenuAssignableAction.FpsCounter:
-                    // No icon by request; label will be used (live FPS text).
                     icon = null;
                     break;
                 case QuickMenuAssignableAction.OpenCategoryScenes:
@@ -1497,6 +1539,9 @@ namespace VPB
                     icon = on ? m_QmIconImportSidebar : (m_QmIconImportSidebar ?? m_QmIconAssignEmpty);
                     break;
                 }
+                case QuickMenuAssignableAction.SceneOutliner:
+                    icon = m_QmIconSceneOutliner ?? m_QmIconTargetAtom ?? m_QmIconAssignEmpty;
+                    break;
                 case QuickMenuAssignableAction.StarFilter:
                 {
                     bool on = false;
@@ -1512,6 +1557,15 @@ namespace VPB
                     break;
                 case QuickMenuAssignableAction.PerfStepDown:
                     icon = m_QmIconPerfStepDown;
+                    break;
+                case QuickMenuAssignableAction.PersonToggle:
+                    icon = QuickMenuGetPersonToggleIcon();
+                    break;
+                case QuickMenuAssignableAction.PersonSwitch:
+                    icon = QuickMenuGetPersonSwitchIcon();
+                    break;
+                case QuickMenuAssignableAction.PersonSelect:
+                    icon = QuickMenuGetPersonSelectIcon();
                     break;
                 case QuickMenuAssignableAction.None:
                 default:
@@ -1595,7 +1649,6 @@ namespace VPB
                     var p = QuickMenuGetTargetPanel();
                     if (p != null)
                     {
-                        // Open save methods submenu (bottom-up) instead of executing directly.
                         int slotIdx = m_QuickMenuSavePopupTargetIdx;
                         Vector2 pos = Vector2.zero;
                         try
@@ -1608,7 +1661,6 @@ namespace VPB
                             }
                         }
                         catch { }
-                        // If we can't resolve the RT, fall back to current popup position.
                         if (pos == Vector2.zero && m_QuickMenuSavePopupRT != null) pos = m_QuickMenuSavePopupRT.anchoredPosition;
                         QuickMenuShowSavePopup(slotIdx, pos + QuickMenuPopupOffset, p);
                     }
@@ -1793,6 +1845,13 @@ namespace VPB
                             QuickMenuRefreshSlotVisual(i);
                     break;
                 }
+                case QuickMenuAssignableAction.SceneOutliner:
+                {
+                    var p = QuickMenuGetTargetPanel();
+                    if (p == null) { OpenGallery(); p = QuickMenuGetTargetPanel(); }
+                    if (p != null) p.ToggleSceneOutliner();
+                    break;
+                }
                 case QuickMenuAssignableAction.StarFilter:
                 {
                     var p = QuickMenuGetTargetPanel();
@@ -1810,6 +1869,15 @@ namespace VPB
                     break;
                 case QuickMenuAssignableAction.PerfStepDown:
                     try { VpbPerfController.StepBy(-1, true, true); } catch { }
+                    break;
+                case QuickMenuAssignableAction.PersonToggle:
+                    QuickMenuTogglePersonOn();
+                    break;
+                case QuickMenuAssignableAction.PersonSwitch:
+                    QuickMenuSwitchPerson(+1);
+                    break;
+                case QuickMenuAssignableAction.PersonSelect:
+                    QuickMenuOpenPersonPopupForSlot(m_QuickMenuPersonPopupTargetIdx);
                     break;
                 case QuickMenuAssignableAction.CoreSettingsButton:
                 {
@@ -1845,6 +1913,9 @@ namespace VPB
                     if (p != null) p.QuickMenu_RemoveAllClothing();
                     break;
                 }
+                case QuickMenuAssignableAction.PersonSwitch:
+                    QuickMenuSwitchPerson(-1);
+                    break;
                 default:
                     break;
             }
@@ -1883,7 +1954,6 @@ namespace VPB
             if (string.IsNullOrEmpty(categoryName)) return;
             var p = QuickMenuGetTargetPanel();
             if (p == null) return;
-            // Hover preview pins the item the user saw; without one this falls back to a fresh draw.
             p.QuickMenu_LoadPickedFromCategory(categoryName, QuickMenuConsumeRandomPreviewPick(action),
                 preserveUi: preserveUi, preserveTarget: preservePersonTarget);
         }
@@ -2114,10 +2184,14 @@ namespace VPB
                 case QuickMenuAssignableAction.RemoveAllClothing: return m_QmIconRemoveClothing ?? m_QmIconAssignEmpty;
                 case QuickMenuAssignableAction.RemoveAllHair: return m_QmIconRemoveHair ?? m_QmIconAssignEmpty;
                 case QuickMenuAssignableAction.ToggleImportSidebar: return m_QmIconImportSidebar ?? m_QmIconAssignEmpty;
+                case QuickMenuAssignableAction.SceneOutliner: return m_QmIconSceneOutliner ?? m_QmIconTargetAtom ?? m_QmIconAssignEmpty;
                 case QuickMenuAssignableAction.StarFilter: return m_QmIconStarOff ?? m_QmIconStarOn ?? m_QmIconAssignEmpty;
                 case QuickMenuAssignableAction.OpenCategorySkin: return m_QmIconCategorySkin ?? m_QmIconOpenCategory;
                 case QuickMenuAssignableAction.PerfStepUp: return m_QmIconPerfStepUp ?? m_QmIconAssignEmpty;
                 case QuickMenuAssignableAction.PerfStepDown: return m_QmIconPerfStepDown ?? m_QmIconAssignEmpty;
+                case QuickMenuAssignableAction.PersonToggle: return QuickMenuGetPersonToggleIcon() ?? m_QmIconAssignEmpty;
+                case QuickMenuAssignableAction.PersonSwitch: return QuickMenuGetPersonSwitchIcon() ?? m_QmIconAssignEmpty;
+                case QuickMenuAssignableAction.PersonSelect: return QuickMenuGetPersonSelectIcon() ?? m_QmIconAssignEmpty;
                 default: return m_QmIconAssignEmpty;
             }
         }
@@ -2134,6 +2208,336 @@ namespace VPB
             for (int i = 0; i < QuickMenuGridSlotCount; i++)
                 if (QuickMenuGetSlotAction(i) == QuickMenuAssignableAction.PerfMode)
                     try { QuickMenuRefreshSlotVisual(i); } catch { }
+        }
+
+        private Atom QuickMenuResolvePersonToggleAtom()
+        {
+            try
+            {
+                var p = QuickMenuGetTargetPanel();
+                Atom a = p != null ? p.SelectedTargetAtom : null;
+                if (a != null && SceneUtils.IsPersonLikeAtom(a)) return a;
+            }
+            catch { }
+            try
+            {
+                var sc = SuperController.singleton;
+                if (sc == null) return null;
+                Atom sel = sc.GetSelectedAtom();
+                if (sel != null && SceneUtils.IsPersonLikeAtom(sel)) return sel;
+                var atoms = sc.GetAtoms();
+                if (atoms == null) return null;
+                for (int i = 0; i < atoms.Count; i++)
+                {
+                    Atom a = atoms[i];
+                    if (a != null && SceneUtils.IsPersonLikeAtom(a)) return a;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static List<Atom> QuickMenuCollectPersons()
+        {
+            try
+            {
+                var persons = new List<Atom>();
+                var atoms = SuperController.singleton != null ? SuperController.singleton.GetAtoms() : null;
+                if (atoms != null)
+                {
+                    for (int i = 0; i < atoms.Count; i++)
+                    {
+                        var a = atoms[i];
+                        if (a == null) continue;
+                        try { if (SceneUtils.IsPersonLikeAtom(a)) persons.Add(a); } catch { }
+                    }
+                }
+                return persons;
+            }
+            catch { return null; }
+        }
+
+        private static int QuickMenuIndexOfPerson(List<Atom> persons, Atom person)
+        {
+            if (persons == null || person == null) return -1;
+            for (int i = 0; i < persons.Count; i++)
+                if (ReferenceEquals(persons[i], person)) return i;
+            return -1;
+        }
+
+        private Sprite QuickMenuGetPersonSwitchIcon()
+        {
+            Atom person = QuickMenuResolvePersonToggleAtom();
+            if (person == null) return m_QmIconPersonSwitchNone ?? m_QmIconPersonNone;
+            switch (QuickMenuGetPersonGender(person))
+            {
+                case VPB.src.util.LooseVapGenderProbe.Gender.Male:   return m_QmIconPersonSwitchMale ?? m_QmIconPersonMaleOn;
+                case VPB.src.util.LooseVapGenderProbe.Gender.Female: return m_QmIconPersonSwitchFemale ?? m_QmIconPersonFemaleOn;
+                case VPB.src.util.LooseVapGenderProbe.Gender.Futa:   return m_QmIconPersonSwitchFuta ?? m_QmIconPersonFutaOn;
+            }
+            return m_QmIconPersonSwitchUnknown ?? m_QmIconPersonUnknownOn;
+        }
+
+        private string QuickMenuGetPersonSwitchStateKey()
+        {
+            Atom person = QuickMenuResolvePersonToggleAtom();
+            if (person == null) return "";
+            string uid = "";
+            try { uid = person.uid; } catch { }
+            return uid + "|" + (int)QuickMenuGetPersonGender(person);
+        }
+
+        private void QuickMenuSwitchPerson(int delta)
+        {
+            if (delta == 0) return;
+            List<Atom> persons = QuickMenuCollectPersons();
+            if (persons == null || persons.Count == 0)
+            {
+                LogUtil.Log("[VPB.QuickMenu] Switch Person: no person atom in scene");
+                return;
+            }
+            int curIdx = QuickMenuIndexOfPerson(persons, QuickMenuResolvePersonToggleAtom());
+            int n = persons.Count;
+            int nextIdx = curIdx < 0 ? 0 : ((curIdx + delta) % n + n) % n;
+            Atom next = persons[nextIdx];
+            if (next == null) return;
+
+            var p = QuickMenuGetTargetPanel();
+            if (p != null) try { p.QuickMenu_SetSelectedTargetPersonUid(next.uid); } catch { }
+            try { VPB.Outliner.OutlinerEdits.SelectRoot(next, false, false); } catch { }
+
+            RefreshQuickMenuPersonSwitchSlots();
+            RefreshQuickMenuPersonToggleSlots();
+            try
+            {
+                int hoverIdx = m_QmTooltipHoverSlotIdx;
+                if (hoverIdx >= 0 && hoverIdx < QuickMenuGridSlotCount && QuickMenuGetSlotAction(hoverIdx) == QuickMenuAssignableAction.PersonSwitch)
+                    QuickMenuSetTooltip(QuickMenuGetTooltipForSlot(hoverIdx));
+            }
+            catch { }
+        }
+
+        internal void RefreshQuickMenuPersonSwitchSlots()
+        {
+            m_QmPersonSwitchLastStateKey = QuickMenuGetPersonSwitchStateKey();
+            if (m_QuickMenuGridButtons == null) return;
+            for (int i = 0; i < QuickMenuGridSlotCount; i++)
+            {
+                var act = QuickMenuGetSlotAction(i);
+                if (act == QuickMenuAssignableAction.PersonSwitch || act == QuickMenuAssignableAction.PersonSelect)
+                    try { QuickMenuRefreshSlotVisual(i); } catch { }
+            }
+        }
+
+        private Sprite QuickMenuGetPersonSelectIcon()
+        {
+            Atom person = QuickMenuResolvePersonToggleAtom();
+            if (person == null) return m_QmIconPersonSelectNone ?? m_QmIconPersonNone;
+            switch (QuickMenuGetPersonGender(person))
+            {
+                case VPB.src.util.LooseVapGenderProbe.Gender.Male:   return m_QmIconPersonSelectMale ?? m_QmIconPersonMaleOn;
+                case VPB.src.util.LooseVapGenderProbe.Gender.Female: return m_QmIconPersonSelectFemale ?? m_QmIconPersonFemaleOn;
+                case VPB.src.util.LooseVapGenderProbe.Gender.Futa:   return m_QmIconPersonSelectFuta ?? m_QmIconPersonFutaOn;
+            }
+            return m_QmIconPersonSelectUnknown ?? m_QmIconPersonUnknownOn;
+        }
+
+        private void QuickMenuSelectPerson(Atom next)
+        {
+            if (next == null) return;
+            var p = QuickMenuGetTargetPanel();
+            if (p != null) try { p.QuickMenu_SetSelectedTargetPersonUid(next.uid); } catch { }
+            try { VPB.Outliner.OutlinerEdits.SelectRoot(next, false, false); } catch { }
+            RefreshQuickMenuPersonSwitchSlots();
+            RefreshQuickMenuPersonToggleSlots();
+        }
+
+        private void QuickMenuBuildPersonPopup(GameObject host)
+        {
+            if (host == null) return;
+            m_QuickMenuPersonPopupRoot = UI.AddChildGOImage(host, new Color(0f, 0f, 0f, 0.85f), AnchorPresets.topLeft, 300f, 260f, Vector2.zero, rounded: true);
+            m_QuickMenuPersonPopupRoot.name = "VPB_QM_PersonPopup";
+            m_QuickMenuPersonPopupRT = m_QuickMenuPersonPopupRoot.GetComponent<RectTransform>();
+            if (m_QuickMenuPersonPopupRT != null)
+            {
+                m_QuickMenuPersonPopupRT.anchorMin = new Vector2(0.5f, 0.5f);
+                m_QuickMenuPersonPopupRT.anchorMax = new Vector2(0.5f, 0.5f);
+                m_QuickMenuPersonPopupRT.pivot = new Vector2(0f, 0f);
+            }
+            m_QuickMenuPersonPopupRoot.SetActive(false);
+        }
+
+        private void QuickMenuOpenPersonPopupForSlot(int slotIdx)
+        {
+            if (m_QuickMenuPersonPopupRoot == null || m_QuickMenuPersonPopupRT == null) return;
+            if (m_QuickMenuPersonPopupRoot.activeSelf && m_QuickMenuPersonPopupOpenSlotIdx == slotIdx)
+            {
+                QuickMenuHidePersonPopup();
+                return;
+            }
+            Vector2 pos = Vector2.zero;
+            try
+            {
+                if (m_QuickMenuGridButtonRTs != null && slotIdx >= 0 &&
+                    slotIdx < m_QuickMenuGridButtonRTs.Length &&
+                    m_QuickMenuGridButtonRTs[slotIdx] != null)
+                    pos = m_QuickMenuGridButtonRTs[slotIdx].anchoredPosition;
+            }
+            catch { }
+            if (pos == Vector2.zero) pos = m_QuickMenuPersonPopupRT.anchoredPosition;
+            m_QuickMenuPersonPopupOpenSlotIdx = slotIdx;
+            QuickMenuRebuildPersonPopupButtons();
+            m_QuickMenuPersonPopupRT.anchoredPosition = pos + QuickMenuPopupOffset;
+            if (!m_QuickMenuPersonPopupRoot.activeSelf) m_QuickMenuPersonPopupRoot.SetActive(true);
+            try { m_QuickMenuPersonPopupRoot.transform.SetAsLastSibling(); } catch { }
+            QuickMenuClampRectToScreen(m_QuickMenuPersonPopupRT);
+        }
+
+        private void QuickMenuHidePersonPopup()
+        {
+            m_QuickMenuPersonPopupTargetIdx = -1;
+            m_QuickMenuPersonPopupOpenSlotIdx = -1;
+            if (m_QuickMenuPersonPopupRoot != null && m_QuickMenuPersonPopupRoot.activeSelf)
+                m_QuickMenuPersonPopupRoot.SetActive(false);
+        }
+
+        private void QuickMenuRebuildPersonPopupButtons()
+        {
+            if (m_QuickMenuPersonPopupRoot == null || m_QuickMenuPersonPopupRT == null) return;
+            foreach (var b in m_QuickMenuPersonPopupButtons)
+            {
+                try { if (b != null) DestroyImmediate(b); } catch { }
+            }
+            m_QuickMenuPersonPopupButtons.Clear();
+
+            List<Atom> persons = QuickMenuCollectPersons();
+            if (persons == null) persons = new List<Atom>();
+            Atom current = QuickMenuResolvePersonToggleAtom();
+
+            float w = 260f;
+            float h = 40f;
+            float y = 20f;
+            float gap = 42f;
+            int font = 22;
+
+            int n = persons.Count;
+            if (n == 0)
+            {
+                var emptyGo = UI.CreateUIButton(m_QuickMenuPersonPopupRoot, w, h,
+                    VPBTranslation.T("hook.qmtarget.none_in_scene", "No person in scene"), font, 10f, y + gap, AnchorPresets.bottomLeft, () => { });
+                try
+                {
+                    var b = emptyGo != null ? emptyGo.GetComponent<Button>() : null;
+                    if (b != null) b.interactable = false;
+                    var img = emptyGo != null ? emptyGo.GetComponent<Image>() : null;
+                    if (img != null) img.color = new Color(0.2f, 0.2f, 0.2f, 0.7f);
+                }
+                catch { }
+                m_QuickMenuPersonPopupButtons.Add(emptyGo);
+                n = 1;
+            }
+            for (int i = 0; i < persons.Count; i++)
+            {
+                Atom person = persons[i];
+                if (person == null) continue;
+                bool isCurrent = ReferenceEquals(person, current);
+                var btnGo = UI.CreateUIButton(m_QuickMenuPersonPopupRoot, w, h, QuickMenuFormatPersonLabel(person), font, 10f, y + gap * (n - i), AnchorPresets.bottomLeft, () =>
+                {
+                    QuickMenuSelectPerson(person);
+                    QuickMenuHidePersonPopup();
+                });
+                try
+                {
+                    var img = btnGo != null ? btnGo.GetComponent<Image>() : null;
+                    if (img != null) img.color = isCurrent ? UI.PopupRowActiveBackdrop : UI.PopupRowBackdrop;
+                    var t = btnGo != null ? btnGo.GetComponentInChildren<Text>() : null;
+                    if (t != null) t.color = isCurrent ? UI.PopupText : UI.PopupMutedText;
+                }
+                catch { }
+                m_QuickMenuPersonPopupButtons.Add(btnGo);
+            }
+
+            var closeBtn = UI.CreateUIButton(m_QuickMenuPersonPopupRoot, w, h,
+                VPBTranslation.T("hook.qmbutton.cancel", "Cancel"), font, 10f, y, AnchorPresets.bottomLeft, QuickMenuHidePersonPopup);
+            try
+            {
+                var img = closeBtn != null ? closeBtn.GetComponent<Image>() : null;
+                if (img != null) img.color = new Color(0.55f, 0.22f, 0.22f, 1f);
+            }
+            catch { }
+            m_QuickMenuPersonPopupButtons.Add(closeBtn);
+
+            float totalH = 20f + (n + 1) * gap + 10f;
+            if (totalH < 120f) totalH = 120f;
+            m_QuickMenuPersonPopupRT.sizeDelta = new Vector2(300f, totalH);
+            try { UI.ApplyGalleryPaneHoverPolicy(m_QuickMenuPersonPopupRoot); } catch { }
+        }
+
+        private Sprite QuickMenuGetPersonToggleIcon()
+        {
+            Atom person = QuickMenuResolvePersonToggleAtom();
+            if (person == null) return m_QmIconPersonNone;
+            bool on = true;
+            try { on = person.on; } catch { }
+            switch (QuickMenuGetPersonGender(person))
+            {
+                case VPB.src.util.LooseVapGenderProbe.Gender.Male:   return on ? m_QmIconPersonMaleOn : m_QmIconPersonMaleOff;
+                case VPB.src.util.LooseVapGenderProbe.Gender.Female: return on ? m_QmIconPersonFemaleOn : m_QmIconPersonFemaleOff;
+                case VPB.src.util.LooseVapGenderProbe.Gender.Futa:   return on ? m_QmIconPersonFutaOn : m_QmIconPersonFutaOff;
+            }
+            return on ? m_QmIconPersonUnknownOn : m_QmIconPersonUnknownOff;
+        }
+
+        private string QuickMenuGetPersonToggleStateKey()
+        {
+            Atom person = QuickMenuResolvePersonToggleAtom();
+            if (person == null) return "";
+            bool on = true;
+            try { on = person.on; } catch { }
+            string uid = "";
+            try { uid = person.uid; } catch { }
+            return uid + (on ? "|1|" : "|0|") + (int)QuickMenuGetPersonGender(person);
+        }
+
+        private void QuickMenuTogglePersonOn()
+        {
+            Atom person = QuickMenuResolvePersonToggleAtom();
+            if (person == null)
+            {
+                LogUtil.Log("[VPB.QuickMenu] Person On/Off: no person atom in scene");
+                return;
+            }
+            bool on = true;
+            try { on = person.on; } catch { }
+            try { person.SetOn(!on); }
+            catch (Exception ex) { LogUtil.LogError("[VPB.QuickMenu] Person On/Off failed for '" + person.uid + "': " + ex.Message); return; }
+            RefreshQuickMenuPersonToggleSlots();
+            try
+            {
+                int hoverIdx = m_QmTooltipHoverSlotIdx;
+                if (hoverIdx >= 0 && hoverIdx < QuickMenuGridSlotCount && QuickMenuGetSlotAction(hoverIdx) == QuickMenuAssignableAction.PersonToggle)
+                    QuickMenuSetTooltip(QuickMenuGetTooltipForSlot(hoverIdx));
+            }
+            catch { }
+        }
+
+        internal void RefreshQuickMenuPersonToggleSlots()
+        {
+            m_QmPersonToggleLastStateKey = QuickMenuGetPersonToggleStateKey();
+            if (m_QuickMenuGridButtons == null) return;
+            for (int i = 0; i < QuickMenuGridSlotCount; i++)
+                if (QuickMenuGetSlotAction(i) == QuickMenuAssignableAction.PersonToggle)
+                    try { QuickMenuRefreshSlotVisual(i); } catch { }
+        }
+
+        private void QuickMenuPollPersonToggleState()
+        {
+            string toggleKey = QuickMenuGetPersonToggleStateKey();
+            if (!string.Equals(toggleKey, m_QmPersonToggleLastStateKey, StringComparison.Ordinal))
+                RefreshQuickMenuPersonToggleSlots();
+            string switchKey = QuickMenuGetPersonSwitchStateKey();
+            if (!string.Equals(switchKey, m_QmPersonSwitchLastStateKey, StringComparison.Ordinal))
+                RefreshQuickMenuPersonSwitchSlots();
         }
 
         private static VPB.src.util.LooseVapGenderProbe.Gender QuickMenuGetPersonGender(Atom person)
@@ -2181,23 +2585,7 @@ namespace VPB
             var p = QuickMenuGetTargetPanel();
             if (p == null) return;
 
-            List<Atom> persons = null;
-            try
-            {
-                persons = new List<Atom>();
-                var atoms = SuperController.singleton != null ? SuperController.singleton.GetAtoms() : null;
-                if (atoms != null)
-                {
-                    for (int i = 0; i < atoms.Count; i++)
-                    {
-                        var a = atoms[i];
-                        if (a == null) continue;
-                        try { if (SceneUtils.IsPersonLikeAtom(a)) persons.Add(a); } catch { }
-                    }
-                }
-            }
-            catch { persons = null; }
-
+            List<Atom> persons = QuickMenuCollectPersons();
             if (persons == null || persons.Count == 0) return;
 
             string curUid = null;
@@ -2226,7 +2614,6 @@ namespace VPB
             if (next == null) return;
             try { p.QuickMenu_SetSelectedTargetPersonUid(next.uid); } catch { }
 
-            // If user still hovering TargetAtom slot, refresh tooltip text immediately.
             try
             {
                 int hoverIdx = m_QmTooltipHoverSlotIdx;
@@ -2278,14 +2665,14 @@ namespace VPB
 
         private static Color QuickMenuTargetAtomColorForPerson(Atom personOrNull)
         {
-            if (personOrNull == null) return new Color(1f, 0f, 0f, 0.9f); // red
+            if (personOrNull == null) return new Color(1f, 0f, 0f, 0.9f);
             switch (QuickMenuGetPersonGender(personOrNull))
             {
-                case VPB.src.util.LooseVapGenderProbe.Gender.Male:   return new Color(0.2f, 0.5f, 1f, 0.9f);  // blue
-                case VPB.src.util.LooseVapGenderProbe.Gender.Female: return new Color(1f, 0.3f, 0.7f, 0.9f);  // pink
-                case VPB.src.util.LooseVapGenderProbe.Gender.Futa:   return new Color(0.7f, 0.45f, 1f, 0.9f); // violet
+                case VPB.src.util.LooseVapGenderProbe.Gender.Male:   return new Color(0.2f, 0.5f, 1f, 0.9f);
+                case VPB.src.util.LooseVapGenderProbe.Gender.Female: return new Color(1f, 0.3f, 0.7f, 0.9f);
+                case VPB.src.util.LooseVapGenderProbe.Gender.Futa:   return new Color(0.7f, 0.45f, 1f, 0.9f);
             }
-            return new Color(1f, 0f, 0f, 0.9f); // red (unknown)
+            return new Color(1f, 0f, 0f, 0.9f);
         }
 
         private void QuickMenuTargetAtomDragUpdate(PointerEventData eventData)
@@ -2353,8 +2740,7 @@ namespace VPB
                 string label = (o != null && !string.IsNullOrEmpty(o.Label)) ? o.Label : ("Option " + (iCopy + 1));
                 bool enabled = (o != null) ? o.Enabled : false;
 
-                // Bottom-up coordinates: place option 0 at the top and the Cancel row at the
-                // bottom so the visual order matches the gallery Save popup (issue #62).
+                // Bottom-up: option 0 at top, Cancel at bottom, matching the gallery Save popup (#62).
                 var btnGo = UI.CreateUIButton(m_QuickMenuSavePopupRoot, w, h, label, font, 10f, y + gap * (n - i), AnchorPresets.bottomLeft, () =>
                 {
                     try
@@ -2365,7 +2751,6 @@ namespace VPB
                     QuickMenuHideSavePopup();
                 });
 
-                // Disabled visual (best-effort)
                 try
                 {
                     var b = btnGo != null ? btnGo.GetComponent<Button>() : null;
@@ -2441,8 +2826,7 @@ namespace VPB
             {
                 if (_cg != null) _cg.blocksRaycasts = true;
                 if (owner == null) return;
-                // Fallback: in VR the EventSystem doesn't reliably deliver IDropHandler.OnDrop, so the
-                // drop never lands. Resolve the slot under the pointer here and assign directly.
+                // Fallback: in VR the EventSystem doesn't reliably deliver IDropHandler.OnDrop, so the drop never lands.
                 owner.QuickMenuTryAssignDraggedActionAtPointer(eventData);
                 owner.m_QmAssignDragActive = false;
                 owner.QuickMenuEndAssignDragGhost();
@@ -2533,4 +2917,3 @@ namespace VPB
         }
     }
 }
-

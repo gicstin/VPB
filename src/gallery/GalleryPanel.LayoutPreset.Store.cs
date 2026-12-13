@@ -48,7 +48,6 @@ namespace VPB
             _layoutPresetSaveCo = null;
         }
 
-        /// <summary>Captures the live arrangement as a new named preset for the running mode.</summary>
         internal GalleryLayoutPreset SaveCurrentLayoutAsPreset(string preferredName)
         {
             GalleryLayoutPreset preset;
@@ -84,8 +83,6 @@ namespace VPB
             return preset;
         }
 
-        /// <summary>Re-captures the live arrangement into an existing preset, keeping its identity.</summary>
-        /// <summary>Shipped baselines are read-only; the manager offers Duplicate instead.</summary>
         private bool RejectBuiltInLayoutEdit(GalleryLayoutPreset preset)
         {
             if (preset == null || !preset.IsBuiltIn) return false;
@@ -189,6 +186,40 @@ namespace VPB
             return true;
         }
 
+        internal static bool IsStartupLayoutPreset(GalleryLayoutPreset preset)
+        {
+            VPBConfig cfg = VPBConfig.Instance;
+            if (preset == null || cfg == null || preset.Id <= 0) return false;
+            int id = preset.IsVrPreset ? cfg.LayoutPresetStartupIdVR : cfg.LayoutPresetStartupIdDesktop;
+            return id == preset.Id;
+        }
+
+        internal bool ToggleStartupLayoutPreset(GalleryLayoutPreset preset)
+        {
+            VPBConfig cfg = VPBConfig.Instance;
+            if (preset == null || cfg == null) return false;
+            if (preset.Id <= 0)
+            {
+                ShowTemporaryStatus(VPBTranslation.T(
+                    "gallery.status.layout_startup_unsaved",
+                    "Save the layout first — an unsaved one cannot be the startup layout."), 2.5f);
+                return false;
+            }
+
+            bool on = !IsStartupLayoutPreset(preset);
+            int id = on ? preset.Id : 0;
+            if (preset.IsVrPreset) cfg.LayoutPresetStartupIdVR = id;
+            else cfg.LayoutPresetStartupIdDesktop = id;
+            cfg.Save(false, true);
+
+            ShowTemporaryStatus(on
+                ? string.Format(VPBTranslation.T(
+                    "gallery.status.layout_startup_set", "Opens with: {0}"), preset.Name ?? "")
+                : VPBTranslation.T(
+                    "gallery.status.layout_startup_cleared", "Opens with the last session's layout again."), 2.5f);
+            return on;
+        }
+
         internal bool ToggleLayoutPresetPinned(GalleryLayoutPreset preset)
         {
             if (preset == null || preset.IsBuiltIn) return false;
@@ -197,7 +228,6 @@ namespace VPB
             return preset.Pinned;
         }
 
-        /// <summary>True when the live arrangement drifted from the preset that was last applied.</summary>
         internal bool IsActiveLayoutPresetDirty()
         {
             if (GalleryLayoutPresetStore.ActiveId == 0) return false;
@@ -205,7 +235,6 @@ namespace VPB
             catch { return false; }
         }
 
-        /// <summary>Applies the Nth preset of the running mode (hotkey slots).</summary>
         internal bool ApplyLayoutPresetBySlot(int slotIndex)
         {
             if (slotIndex < 0) return false;

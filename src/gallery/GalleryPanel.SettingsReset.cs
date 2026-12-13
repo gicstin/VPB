@@ -21,7 +21,6 @@ namespace VPB
             }
         }
 
-        /// <summary>Warm path: bind factory defaults once per defs-cache rebuild. Button/action rows stay without Reset.</summary>
         private void BindSettingsRowFactoryDefaults(List<InternalSettingDefinition> defs)
         {
             if (defs == null) return;
@@ -66,6 +65,9 @@ namespace VPB
                     case "follow.moveThreshold": d.SetDefault(fd.MovementThreshold); break;
                     case "follow.bringFront": d.SetDefault(fd.BringToFrontDistance); break;
 
+                    case "search.rememberRatingFilter": d.SetDefault(fd.GalleryRememberRatingFilter); break;
+                    case "search.defaultFilterPreset": d.SetDefault(fd.GalleryApplyDefaultFilterPresetOnStart); break;
+
                     case "interaction.dragDrop": d.SetDefault(fd.EnableDragDrop); break;
                     case "interaction.autoGenderFilter": d.SetDefault(fd.GalleryAutoGenderFilter); break;
                     case "interaction.collapseOnSceneLaunch": d.SetDefault(fd.GalleryCollapseOnSceneLaunch); break;
@@ -78,6 +80,8 @@ namespace VPB
                     case "desktop.startFixed": d.SetDefault(fd.EnableAutoFixedGallery); break;
                     case "desktop.fixedAutoHideSeconds": d.SetDefault(fd.DesktopFixedAutoHideSeconds); break;
                     case "desktop.fixedDefaultDock": d.SetDefault(VPBConfig.NormalizeDesktopFixedDockSide(fd.DesktopFixedDefaultDockSide)); break;
+                    case "desktop.outlinerRailWidth": d.SetDefault(fd.OutlinerWidth); break;
+                    case "desktop.outlinerZUpAxes": d.SetDefault(fd.OutlinerZUpAxes); break;
                     case "desktop.fixedEnforceDockEnabled": d.SetDefault(fd.DesktopFixedEnforceDockSide); break;
                     case "desktop.fixedEnforceDockSide": d.SetDefault(VPBConfig.NormalizeDesktopFixedDockSide(fd.DesktopFixedEnforcedDockSide)); break;
                     case "desktop.initialCategory": d.SetDefault(VPBConfig.NormalizeInitialGalleryCategory(fd.InitialGalleryCategory)); break;
@@ -105,10 +109,14 @@ namespace VPB
                     case "helpers.blockInGameMessages": d.SetDefault(fd.BlockInGameMessages ?? "Off"); break;
                     case "helpers.hideMissingDependencyLogs": d.SetDefault(fd.HideMissingDependencyLogs); break;
                     case "helpers.clearInGameLogsOnSceneLaunch": d.SetDefault(fd.ClearInGameLogsOnSceneLaunch); break;
+                    case "insights.autoScan": d.SetDefault(fd.InsightsAutoScan); break;
+                    case "insights.confirmUnreviewed": d.SetDefault(fd.InsightsConfirmUnreviewedPlugins); break;
 
                     case "grid.prettyPresetNames": d.SetDefault(fd.GalleryPrettyPresetNames); break;
+                    case "grid.randomPrefersSimilar": d.SetDefault(fd.GalleryRandomPrefersSimilar); break;
                     case "grid.enabled": d.SetDefault(fd.GalleryGridLabelsEnabled); break;
                     case "grid.hoverBadges": d.SetDefault(fd.GalleryGridHoverBadgesEnabled); break;
+                    case "grid.depStatusBadge": d.SetDefault(fd.GalleryDepStatusBadgeEnabled); break;
                     case "grid.autoHideHighDensity": d.SetDefault(fd.GalleryGridLabelsAutoHideAtHighDensity); break;
                     case "grid.font": d.SetDefault(fd.GalleryGridLabelFontSize); break;
                     case "grid.thumbPlaceholder": d.SetDefault(fd.GalleryThumbPlaceholderLabelsEnabled); break;
@@ -283,7 +291,6 @@ namespace VPB
             {
                 try { NotifyInternalSettingsHoverPreviewChanged(); } catch { }
             }
-            // UI-scale sliders: ApplyInnerPaneScale already rebuilds settings rows.
             bool uiScale = string.Equals(def.Key, "visuals.galleryUiScaleVr", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(def.Key, "visuals.galleryUiScaleDesktop", StringComparison.OrdinalIgnoreCase);
             if (uiScale)

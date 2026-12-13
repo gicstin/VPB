@@ -1,7 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Threading;
+using System.IO;
 using SimpleJSON;
 using UnityEngine;
 using UnityEngine.UI;
@@ -12,6 +12,29 @@ namespace VPB
 {
     public partial class GalleryPanel
     {
+        private VpbImportSourceKind importSidebarSourceKind;
+        private bool importSidebarTargetExplicit;
+        private readonly VpbImportReadQueue importSidebarReadQueue = new VpbImportReadQueue();
+        private VpbImportReadRequest importSidebarReadRequest;
+        private FileEntry importSidebarResolvedSource;
+        private FileEntry ImportSidebarApplySource { get { return importSidebarResolvedSource ?? importSidebarSourceScene; } }
+        private string importSidebarSourceError;
+        private JSONClass importSidebarPresetView;
+        private string importSidebarPresetViewAtomId;
+        private Text importSidebarSourceCaption;
+        private Text importSidebarRandomLabel;
+        private bool ImportSidebarHasSceneSource { get { return importSidebarSourceKind == VpbImportSourceKind.Scene; } }
+
+        private JSONClass GetImportSidebarPresetView()
+        {
+            if (importSidebarPresetView == null || importSidebarPresetViewAtomId != importSidebarSourceAtomId)
+            {
+                importSidebarPresetView = VpbImportSource.Preset(importSidebarLoadedSceneJSON, importSidebarSourceKind, importSidebarSourceAtomId);
+                importSidebarPresetViewAtomId = importSidebarSourceAtomId;
+            }
+            return importSidebarPresetView;
+        }
+
         private Transform importSidebarSourceListContainer;
         private Transform importSidebarTargetListContainer;
 
@@ -30,18 +53,14 @@ namespace VPB
         private readonly List<ImportSidebarGenderSlot> importSidebarTargetRowGenderSlots =
             new List<ImportSidebarGenderSlot>(ImportSidebarMaxRowsPerList);
 
-        // SubScene / bulk atom spawn fires onAtomAdded per atom. Coalesce to one rebuild/frame.
         private bool importSidebarTargetRefreshQueued;
         private Coroutine importSidebarTargetRefreshCo;
         private int importSidebarLastLoggedPersonCount = -1;
 
-        // Adds the Source/Target captions + atom row pools directly into the single body-scroll content (which already
-        // carries a VerticalLayoutGroup + ContentSizeFitter from CreateVScrollableContent). Rows toggle active to show.
         private void BuildImportSidebarAtomRows(Transform content)
         {
             if (content == null) return;
 
-            // Random Scene button — same width/accent as the bulk-select row so it reads as a peer action.
             GameObject rndRow = new GameObject("RandomSceneRow");
             rndRow.transform.SetParent(content, false);
             LayoutElement rndLe = UI.AddLE(rndRow, preferredHeight: ImportSidebarBaseRowHeight, flexibleWidth: 1f);
@@ -54,10 +73,11 @@ namespace VPB
                 rndRow.transform,
                 VPBTranslation.T("gallery.import.wizard.random_scene", "\u21ba  Random Scene"),
                 ImportSidebarBaseFontSize);
+            importSidebarRandomLabel = rndLabel;
             rndLabel.alignment = TextAnchor.MiddleCenter;
             rndBtn.onClick.AddListener(OnImportSidebarRandomSceneClicked);
             AddTooltip(rndRow, "gallery.import.wizard.random_scene_tip",
-                "Pick a random scene from the Scenes grid and load it as the import source");
+                "Pick and import a random source from the current Scenes or Appearances grid");
             LayoutElement rndLeCaptured = rndLe;
             Text rndLabelCaptured = rndLabel;
             innerPaneScaleActions.Add(s => {
@@ -65,7 +85,24 @@ namespace VPB
                 ApplyScaledFont(rndLabelCaptured, ImportSidebarBaseFontSize, s);
             });
 
-            AddImportListCaption(content, VPBTranslation.T("gallery.import.source_list_caption", "Source (from scene)"));
+            importSidebarSourceCaption = AddImportListCaption(content, VPBTranslation.T("gallery.import.source_list_caption", "Source (from scene)"));
+            GameObject browseRow = new GameObject("BrowseImportSource");
+            browseRow.transform.SetParent(content, false);
+            LayoutElement browseLayout = UI.AddLE(browseRow, preferredHeight: ImportSidebarBaseRowHeight, flexibleWidth: 1f);
+            Image browseBackground = AddImportSidebarRoundedBg(browseRow, ImportSidebarSecondaryActionBg);
+            Button browseButton = browseRow.AddComponent<Button>();
+            browseButton.targetGraphic = browseBackground;
+            UI.NeutralizeSelectableColorTint(browseButton);
+            UI.EnsureFloatChromeHoverBorder(browseRow, inward: true);
+            Text browseLabel = CreateImportSidebarLabel(browseRow.transform,
+                VPBTranslation.T("gallery.import.browse_source", "Browse local source..."), ImportSidebarBaseFontSize);
+            browseLabel.alignment = TextAnchor.MiddleCenter;
+            browseButton.onClick.AddListener(BrowseImportSource);
+            AddTooltip(browseRow, "gallery.import.browse_source_tip", "Import components from a local .vap preset, .json scene, or .vac pack");
+            innerPaneScaleActions.Add(s => {
+                if (browseLayout != null) browseLayout.preferredHeight = ImportSidebarBaseRowHeight * s;
+                ApplyScaledFont(browseLabel, ImportSidebarBaseFontSize, s);
+            });
             importSidebarSourceListContainer = content;
             for (int i = 0; i < ImportSidebarMaxRowsPerList; i++)
                 importSidebarSourceRowPool.Add(CreateImportSidebarAtomRow(content, i, true));
@@ -79,8 +116,7 @@ namespace VPB
             foreach (GameObject go in importSidebarTargetRowPool) go.SetActive(false);
         }
 
-        // Caption row sized by LayoutElement (so the content VLG places it) with a scaled height + font.
-        private void AddImportListCaption(Transform parent, string label)
+        private Text AddImportListCaption(Transform parent, string label)
         {
             Text t = UI.CreateLabel(parent.gameObject, label, ImportSidebarBaseFontSize, UI.PopupMutedText, TextAnchor.MiddleLeft, raycastTarget: false, name: "Caption");
             LayoutElement le = UI.AddLE(t.gameObject, preferredHeight: ImportSidebarBaseRowHeight * 0.7f, flexibleWidth: 1f);
@@ -91,6 +127,20 @@ namespace VPB
                 if (leCaptured != null) leCaptured.preferredHeight = ImportSidebarBaseRowHeight * 0.7f * s;
                 ApplyScaledFont(tCaptured, ImportSidebarBaseFontSize, s);
             });
+            return t;
+        }
+
+        private void BrowseImportSource()
+        {
+            if (importSidebarApplying || ImportSidebarSourceEditsLocked() || SuperController.singleton == null) return;
+            int generation = importSidebarSceneJsonLoadGen;
+            if (SuperController.singleton.mainHUD != null && !SuperController.singleton.mainHUD.gameObject.activeSelf)
+                SuperController.singleton.ShowMainHUDMonitor();
+            SuperController.singleton.GetMediaPathDialog((string path) => {
+                if (string.IsNullOrEmpty(path) || !importSidebarActive || importSidebarApplying
+                    || generation != importSidebarSceneJsonLoadGen || ImportSidebarSourceEditsLocked()) return;
+                LoadSourceScene(new SystemFileEntry(path));
+            }, "vap|vac|json", "Saves", true, true, false, null, false, null, false);
         }
 
         private GameObject CreateImportSidebarAtomRow(Transform parent, int index, bool isSource)
@@ -98,8 +148,6 @@ namespace VPB
             GameObject row = new GameObject("AtomRow_" + index);
             row.transform.SetParent(parent, false);
 
-            // Row height matches the sidebar's tab-derived row convention so atoms read
-            // at the same visual weight as Creator/Category rows on a normal panel.
             LayoutElement le = UI.AddLE(row, preferredHeight: ImportSidebarBaseRowHeight, flexibleWidth: 1f);
 
             Image bg = AddImportSidebarRoundedBg(row, ColorInactiveRow);
@@ -120,8 +168,6 @@ namespace VPB
             Text atomTipLabel = label;
             AddDynamicTooltip(row, () => ImportAtomRowTooltip(atomTipLabel, capturedIsSource));
 
-            // Track inner-pane scale: row height + font use the same scale+localScale trick
-            // GalleryPanel.Tabs.cs uses, so the sidebar visually tracks the UI scale slider.
             LayoutElement leCaptured = le;
             Text txtCaptured = label;
             innerPaneScaleActions.Add(s => {
@@ -209,13 +255,10 @@ namespace VPB
         {
             if (SuperController.singleton == null)
             {
-                // Early startup (build before SuperController exists): can't subscribe yet, so the very first scene
-                // load would be missed. The activate path re-ensures, but log the gap so it isn't a silent miss.
+                // Early startup (build before SuperController exists): can't subscribe yet, so the very first scene load would be missed.
                 LogUtil.Log("[VPB import][diag] SubscribeToAtomEvents skipped: SuperController.singleton null");
                 return;
             }
-            // Idempotent (-= then +=) so re-ensuring on every sidebar open can't double-subscribe. A full scene load
-            // swaps the atom set without reliable per-atom callbacks, so onSceneLoaded is the catch-all refresh.
             SuperController.singleton.onAtomAddedHandlers -= OnImportSidebarAtomAdded;
             SuperController.singleton.onAtomAddedHandlers += OnImportSidebarAtomAdded;
             SuperController.singleton.onAtomRemovedHandlers -= OnImportSidebarAtomRemoved;
@@ -237,9 +280,7 @@ namespace VPB
 
         private System.Collections.IEnumerator DeferredTargetRefreshAfterSceneLoad()
         {
-            // VaM may not expose the new scene's atoms via GetAtoms() immediately after
-            // onSceneLoaded fires.  Retry every 5 frames until we find at least one person
-            // atom, giving up after ~3 s so we don't run indefinitely in empty scenes.
+            // VaM may not expose the new scene's atoms via GetAtoms() immediately after onSceneLoaded fires.
             for (int attempt = 0; attempt < 36; attempt++)
             {
                 for (int f = 0; f < 5; f++) yield return null;
@@ -264,8 +305,7 @@ namespace VPB
 
         private void OnImportSidebarAtomAdded(Atom a)
         {
-            // Target list is Person-only. SubScene/CUA bulk adds would otherwise rebuild UI
-            // dozens of times per second (log: RefreshTargetCandidates spam).
+            // Target list is Person-only.
             if (!importSidebarBuilt) return;
             if (a != null && a.type != "Person") return;
             ScheduleRefreshTargetCandidates();
@@ -290,7 +330,6 @@ namespace VPB
 
         private System.Collections.IEnumerator CoalescedRefreshTargetCandidates()
         {
-            // Wait end of frame so a burst of Person add/remove collapses to one rebuild.
             yield return new WaitForEndOfFrame();
             importSidebarTargetRefreshQueued = false;
             importSidebarTargetRefreshCo = null;
@@ -324,20 +363,37 @@ namespace VPB
             RenderTargetList();
         }
 
-        // Auto-select a target when none is chosen: prefer a name-matched candidate, else the sole candidate.
         private void TryAutoSelectTargetIfUnset()
         {
-            if (importSidebarTargetAtom != null) return;
-            if (!string.IsNullOrEmpty(importSidebarSourceAtomId))
+            if (importSidebarTargetExplicit) return;
+            if (importSidebarTargetAtom != null && !importSidebarTargetCandidates.Contains(importSidebarTargetAtom))
+                importSidebarTargetAtom = null;
+            var sourceGender = LooseVapGenderProbe.ClassifyStorables(GetImportSidebarPresetView());
+            if (importSidebarTargetAtom != null
+                && (sourceGender == LooseVapGenderProbe.Gender.Unknown
+                    || AtomGenderUtils.ClassifyForBadge(importSidebarTargetAtom) == sourceGender)) return;
+            Atom best = null;
+            var bestGender = LooseVapGenderProbe.Gender.Unknown;
+            float bestDistance = float.PositiveInfinity;
+            var sc = SuperController.singleton;
+            Vector3 origin = sc != null && sc.centerCameraTarget != null ? sc.centerCameraTarget.transform.position : Vector3.zero;
+            foreach (Atom candidate in importSidebarTargetCandidates)
             {
-                foreach (Atom a in importSidebarTargetCandidates)
-                {
-                    if (a != null && string.Equals(a.uid, importSidebarSourceAtomId, StringComparison.Ordinal))
-                    { importSidebarTargetAtom = a; return; }
-                }
+                if (candidate == null || !candidate.on) continue;
+                var gender = AtomGenderUtils.ClassifyForBadge(candidate);
+                Vector3 position = candidate.mainController != null ? candidate.mainController.transform.position : candidate.transform.position;
+                float distance = (position - origin).sqrMagnitude;
+                if (best != null && !VpbImportSource.PreferTarget(sourceGender, gender, distance, bestGender, bestDistance)) continue;
+                best = candidate;
+                bestGender = gender;
+                bestDistance = distance;
             }
-            if (importSidebarTargetCandidates.Count == 1)
-                importSidebarTargetAtom = importSidebarTargetCandidates[0];
+            if (best == importSidebarTargetAtom) return;
+            importSidebarTargetAtom = best;
+            importSidebarTargetExplicit = false;
+            if (VPBLogger.Verbose || Settings.Instance?.LogVerboseUi?.Value == true)
+                VPBLogger.Perf.LogMessage("[VPB import] automatic target source_gender=" + sourceGender
+                    + " target=" + (best != null ? best.uid : "<none>") + " target_gender=" + bestGender, showInGame: true);
         }
 
         private void RenderTargetList()
@@ -370,7 +426,7 @@ namespace VPB
                 }
             }
             RefreshTargetSelectionVisual();
-            RebuildImportSidebarContent();  // row count changed -> recompute scroll content height
+            RebuildImportSidebarContent();
         }
 
         partial void RefreshTargetSelectionVisual()
@@ -387,13 +443,14 @@ namespace VPB
 
         private void OnImportSidebarAtomRowClicked(int index, bool isSource)
         {
+            if (importSidebarApplying) return;
             if (isSource && ImportSidebarSourceEditsLocked())
             {
                 try
                 {
                     ShowTemporaryStatus(VPBTranslation.T(
                         "gallery.import.wizard.scenes_locked",
-                        "Source locked — return to Scenes to change scene/person."), 2f);
+                        "Source locked: return to Scenes or Appearances to select a source."), 2f);
                 }
                 catch { }
                 return;
@@ -401,6 +458,7 @@ namespace VPB
 
             if (isSource)
             {
+                if (!ImportSidebarHasSceneSource) return;
                 if (index >= 0 && index < importSidebarSourcePersonIds.Count)
                 {
                     importSidebarSourceAtomId = importSidebarSourcePersonIds[index];
@@ -414,6 +472,7 @@ namespace VPB
                 if (index >= 0 && index < importSidebarTargetCandidates.Count)
                 {
                     importSidebarTargetAtom = importSidebarTargetCandidates[index];
+                    importSidebarTargetExplicit = true;
                     RefreshTargetSelectionVisual();
                 }
                 else if (index == importSidebarTargetCandidates.Count)
@@ -422,7 +481,6 @@ namespace VPB
                 }
             }
             RefreshApplyButtonEnabled();
-            // Source change reselects which plugins exist; target change re-evaluates the on-target sort.
             RefreshPluginChecklist();
             RefreshCUAChecklist();
             RefreshSceneAtomChecklist();
@@ -431,13 +489,29 @@ namespace VPB
 
         private void RenderSourceList()
         {
+            if (importSidebarSourceCaption != null)
+                importSidebarSourceCaption.text = ImportSidebarHasSceneSource ? "Source (from scene)" : "Source appearance";
+            if (importSidebarRandomLabel != null)
+                importSidebarRandomLabel.text = IsAppearanceCategoryTitle() ? "Random Appearance" : "Random Scene";
+            if (!ImportSidebarHasSceneSource)
+            {
+                for (int i = 0; i < importSidebarSourceRowPool.Count; i++)
+                {
+                    GameObject row = importSidebarSourceRowPool[i];
+                    row.SetActive(i == 0 && importSidebarSourceScene != null);
+                    if (i != 0) continue;
+                    SetImportSidebarRowText(row, importSidebarSourceScene != null ? importSidebarSourceScene.Name : "");
+                    SetImportSidebarRowGender(importSidebarSourceRowGenderSlots, i, LooseVapGenderProbe.ClassifyStorables(GetImportSidebarPresetView()));
+                    SetImportSidebarRowSelected(row, true);
+                }
+                RebuildImportSidebarContent();
+                return;
+            }
             int n = importSidebarSourcePersonIds.Count;
 
-            // Auto-select: when there is exactly one source atom and nothing is chosen yet, pick it.
             if (n == 1 && string.IsNullOrEmpty(importSidebarSourceAtomId))
                 importSidebarSourceAtomId = importSidebarSourcePersonIds[0];
 
-            // Match set: source IDs that share a name with a live target atom uid.
             var targetUids = new HashSet<string>(StringComparer.Ordinal);
             foreach (Atom a in importSidebarTargetCandidates)
                 if (a != null) targetUids.Add(a.uid);
@@ -462,9 +536,8 @@ namespace VPB
                     row.SetActive(false);
                 }
             }
-            // The container is the shared body-scroll content, so never SetActive(false) it (that would hide the
-            // target list + options too). Inactive source rows already collapse out of the VLG.
-            RebuildImportSidebarContent();  // row count changed -> recompute scroll content height
+            // The container is the shared body-scroll content, so never SetActive(false) it (that would hide the target list + options too).
+            RebuildImportSidebarContent();
         }
 
         partial void LoadSourceScene(FileEntry entry)
@@ -475,14 +548,30 @@ namespace VPB
                 {
                     ShowTemporaryStatus(VPBTranslation.T(
                         "gallery.import.wizard.scenes_locked",
-                        "Source locked — return to Scenes to change scene/person."), 2f);
+                        "Source locked: return to Scenes or Appearances to select a source."), 2f);
                 }
                 catch { }
                 return;
             }
 
+            if (importSidebarApplying) return;
+            if (entry != null && importSidebarSourceScene != null
+                && string.Equals(entry.Uid, importSidebarSourceScene.Uid, StringComparison.Ordinal)
+                && importSidebarSourceError == null && importSidebarReadRequest != null
+                && importSidebarReadRequest.IsCurrent() && (importSidebarSceneJsonLoading || importSidebarLoadedSceneJSON != null))
+                return;
             CancelImportSceneJsonLoad();
             importSidebarSourceScene = entry;
+            importSidebarResolvedSource = null;
+            importSidebarSourceKind = entry != null && (AppearanceGenderClassifier.ResolveIsPresetAppearance(entry)
+                || AppearanceGenderClassifier.ResolveIsCustomAppearance(entry))
+                ? VpbImportSourceKind.Appearance : VpbImportSourceKind.Scene;
+            if (!ImportSidebarHasSceneSource && importSidebarMultiSelectedTypes.Contains(VpbResourceType.Appearance))
+                VpbImportSource.Select(importSidebarMultiSelectedTypes, VpbResourceType.Appearance);
+            importSidebarReadRequest = null;
+            importSidebarSourceError = null;
+            importSidebarPresetView = null;
+            importSidebarPresetViewAtomId = null;
             importSidebarLoadedSceneJSON = null;
             importSidebarSourcePersonIds.Clear();
             importSidebarSourceGenders.Clear();
@@ -496,23 +585,12 @@ namespace VPB
                 return;
             }
 
-            // Cache HIT: person ids from SQLite — UI opens without full-scene parse. Full JSON loads in
-            // background for CUA/Atoms chip counts + pickers (Warm path: defer heavy work off the click frame).
-            if (VpbLocalDatabase.TryReadSceneAtomIds(entry, importSidebarSourcePersonIds, importSidebarSourceGenders))
-            {
-                if (importSidebarSourcePersonIds.Count > 0)
-                    importSidebarSourceAtomId = importSidebarSourcePersonIds[0];
-                RenderSourceList();
-                RefreshImportSidebarAfterSourceChange();
-                BeginImportSceneJsonLoad(entry, writePersonCache: false);
-                return;
-            }
-
-            // MISS / STALE: read+parse across frames (VAR ZipFile stay on main; JSON.Parse on ThreadPool).
-            importSidebarSourcePersonsPending = true;
+            bool cached = ImportSidebarHasSceneSource && VpbLocalDatabase.TryReadSceneAtomIds(entry,
+                importSidebarSourcePersonIds, importSidebarSourceGenders);
+            if (importSidebarSourcePersonIds.Count > 0) importSidebarSourceAtomId = importSidebarSourcePersonIds[0];
+            BeginImportSceneJsonLoad(entry, writePersonCache: !cached);
             RenderSourceList();
             RefreshImportSidebarAfterSourceChange();
-            BeginImportSceneJsonLoad(entry, writePersonCache: true);
         }
 
         private void RefreshImportSidebarAfterSourceChange()
@@ -529,6 +607,7 @@ namespace VPB
         private void CancelImportSceneJsonLoad()
         {
             importSidebarSceneJsonLoadGen++;
+            importSidebarReadQueue.Cancel();
             importSidebarSceneJsonLoading = false;
             importSidebarSourcePersonsPending = false;
             if (importSidebarSceneJsonLoadCo != null)
@@ -538,105 +617,74 @@ namespace VPB
             }
         }
 
-        /// <summary>
-        /// Warm-path scene JSON: yield one frame so Import UI paints, read bytes on main (ZipFile unsafe
-        /// off-thread), parse on ThreadPool, apply on main if generation still matches.
-        /// Caller must CancelImportSceneJsonLoad (or bump gen) before changing source.
-        /// </summary>
         private void BeginImportSceneJsonLoad(FileEntry entry, bool writePersonCache)
         {
-            if (entry == null) return;
-            if (importSidebarLoadedSceneJSON != null) return;
-            if (importSidebarSceneJsonLoading) return;
-            int gen = importSidebarSceneJsonLoadGen;
-            importSidebarSceneJsonLoading = true;
-            if (writePersonCache) importSidebarSourcePersonsPending = true;
-            importSidebarSceneJsonLoadCo = StartCoroutine(ImportSceneJsonLoadRoutine(entry, writePersonCache, gen));
-        }
-
-        private IEnumerator ImportSceneJsonLoadRoutine(FileEntry entry, bool writePersonCache, int gen)
-        {
-            // Let SetImportSidebarActive / layout complete before multi-MB I/O.
-            yield return null;
-            if (gen != importSidebarSceneJsonLoadGen || entry == null)
-            {
-                importSidebarSceneJsonLoading = false;
-                yield break;
-            }
-
-            string raw = null;
+            if (entry == null || importSidebarLoadedSceneJSON != null || importSidebarSceneJsonLoading || importSidebarSourceError != null) return;
             try
             {
-                using (FileEntryStreamReader r = entry.OpenStreamReader())
-                    raw = r.ReadToEnd();
+                VarFileEntry vfe = entry as VarFileEntry;
+                VarPackage package = vfe != null ? vfe.Package : null;
+                string path = Path.GetFullPath(package != null ? package.Path : entry.Path);
+                FileInfo file = new FileInfo(path);
+                importSidebarReadRequest = new VpbImportReadRequest {
+                    Path = path, InternalPath = package != null ? vfe.InternalPath : null,
+                    CodePage = package != null ? package.GetKnownZipNameCodePage() : 0,
+                    Size = file.Length, WriteTicks = file.LastWriteTimeUtc.Ticks,
+                    Generation = importSidebarSceneJsonLoadGen,
+                    CacheRoot = Path.GetFullPath(GlobalInfo.PluginFile("Imports")),
+                    WritePersonCache = writePersonCache && ImportSidebarHasSceneSource
+                };
+                importSidebarSceneJsonLoading = true;
+                importSidebarSourcePersonsPending = ImportSidebarHasSceneSource;
+                importSidebarReadQueue.Submit(importSidebarReadRequest);
+                importSidebarSceneJsonLoadCo = StartCoroutine(ImportSceneJsonLoadRoutine(entry, importSidebarReadRequest));
             }
             catch (Exception ex)
             {
-                LogUtil.LogWarning("[VPB import] Failed to read source scene " + entry.Uid + ": " + ex.Message);
-                if (gen == importSidebarSceneJsonLoadGen)
-                {
-                    importSidebarSceneJsonLoading = false;
-                    importSidebarSourcePersonsPending = false;
-                    importSidebarSceneJsonLoadCo = null;
-                }
-                yield break;
-            }
-
-            if (gen != importSidebarSceneJsonLoadGen)
-            {
+                importSidebarSourceError = ex.Message;
                 importSidebarSceneJsonLoading = false;
-                yield break;
+                importSidebarSourcePersonsPending = false;
+                RefreshApplyButtonEnabled();
             }
+        }
 
+        private IEnumerator ImportSceneJsonLoadRoutine(FileEntry entry, VpbImportReadRequest request)
+        {
             yield return null;
-
-            JSONClass[] parsedBox = new JSONClass[1];
-            Exception parseEx = null;
-            int parseDone = 0;
-            string rawCaptured = raw;
-            raw = null;
-            ThreadPool.QueueUserWorkItem(_ =>
+            VpbImportReadQueue.Result result;
+            while ((result = importSidebarReadQueue.Take()) == null)
             {
-                try
-                {
-                    if (!string.IsNullOrEmpty(rawCaptured))
-                    {
-                        JSONNode n = JSON.Parse(rawCaptured);
-                        parsedBox[0] = n != null ? n.AsObject : null;
-                    }
-                }
-                catch (Exception ex) { parseEx = ex; }
-                finally { Interlocked.Exchange(ref parseDone, 1); }
-            });
-
-            while (Interlocked.CompareExchange(ref parseDone, 0, 0) == 0)
+                if (request.Generation != importSidebarSceneJsonLoadGen) yield break;
                 yield return null;
-
-            rawCaptured = null;
-
-            if (gen != importSidebarSceneJsonLoadGen)
-            {
-                importSidebarSceneJsonLoading = false;
-                yield break;
             }
-
+            if (request.Generation != importSidebarSceneJsonLoadGen || result.Request != request) yield break;
+            Exception parseEx = result.Error;
             if (parseEx != null)
                 LogUtil.LogWarning("[VPB import] Failed to parse source scene " + entry.Uid + ": " + parseEx.Message);
-
-            importSidebarLoadedSceneJSON = parsedBox[0];
+            importSidebarSourceError = parseEx != null ? parseEx.Message : null;
+            importSidebarLoadedSceneJSON = result.Root;
+            if (result.Root != null)
+            {
+                importSidebarSourceKind = VpbImportSource.Kind(result.Root);
+                if (request.ResolvedPath != null)
+                {
+                    importSidebarResolvedSource = new SystemFileEntry(request.ResolvedPath);
+                    LogUtil.Log("[VPB import] Prepared VAC " + entry.Uid + " source=" + request.ResolvedPath);
+                }
+                if (!ImportSidebarHasSceneSource && importSidebarMultiSelectedTypes.Contains(VpbResourceType.Appearance))
+                    VpbImportSource.Select(importSidebarMultiSelectedTypes, VpbResourceType.Appearance);
+            }
             importSidebarSceneJsonLoading = false;
             importSidebarSceneJsonLoadCo = null;
-
-            bool jsonReady = importSidebarLoadedSceneJSON != null;
-            bool healGenders = jsonReady
-                && !writePersonCache
-                && importSidebarSourcePersonIds.Count > 0
-                && ImportSidebarSourceGendersNeedProbe();
-
-            if (jsonReady && (writePersonCache || healGenders || importSidebarSourcePersonIds.Count == 0))
-                ExtractAndCachePersonAtomsFromLoadedScene(entry, writePersonCache || healGenders);
-
+            if (ImportSidebarHasSceneSource && result.Root != null)
+                ExtractAndCachePersonAtomsFromLoadedScene(entry, request.WritePersonCache || ImportSidebarSourceGendersNeedProbe());
+            if (!ImportSidebarHasSceneSource && GetImportSidebarPresetView() == null)
+            {
+                importSidebarSourceError = "Appearance contains no preset data";
+                importSidebarLoadedSceneJSON = null;
+            }
             importSidebarSourcePersonsPending = false;
+            RenderSourceList();
             ApplyImportSidebarAfterSceneJsonReady();
         }
 
@@ -702,12 +750,10 @@ namespace VPB
             RefreshPluginChecklist();
             RefreshCUAChecklist();
             RefreshSceneAtomChecklist();
-            // Full refresh so CUA/Atoms chip counts appear once scene JSON is ready.
             RefreshSourceTypeAvailability();
             try { RebuildImportSidebarContent(); } catch { }
         }
 
-        /// <summary>Yield until background scene JSON (and person ids on cache-miss) finish or cancel.</summary>
         private IEnumerator WaitForImportSourceSceneReady(float timeoutSec)
         {
             float t = 0f;
@@ -718,9 +764,9 @@ namespace VPB
             }
         }
 
-        // Random Scene: needs Scenes pool. Outside Scenes while floating → navigate first.
         private void OnImportSidebarRandomSceneClicked()
         {
+            if (importSidebarApplying) return;
             if (ImportSidebarSourceEditsLocked())
             {
                 if (!TryNavigateGalleryToScenes())
@@ -729,15 +775,15 @@ namespace VPB
                     {
                         ShowTemporaryStatus(VPBTranslation.T(
                             "gallery.import.wizard.scenes_locked",
-                            "Source locked — return to Scenes to change scene/person."), 2f);
+                            "Source locked: return to Scenes or Appearances to select a source."), 2f);
                     }
                     catch { }
                     return;
                 }
             }
 
-            var pool = (currentFilteredFiles != null && currentFilteredFiles.Count > 0)
-                ? currentFilteredFiles : lastFilteredFiles;
+            var pool = (DisplayedFiles != null && DisplayedFiles.Count > 0)
+                ? DisplayedFiles : lastFilteredFiles;
             if (pool == null || pool.Count == 0)
             {
                 LogUtil.LogWarning("[VPB import] Random Scene: no scenes in pool.");
@@ -756,8 +802,8 @@ namespace VPB
         {
             if (pick == null) yield break;
             LoadSourceScene(pick);
+            int generation = importSidebarSceneJsonLoadGen;
 
-            // Sync sidebar selection to the picked scene (mirrors the grid single-click path).
             selectedFiles.Clear();
             selectedFilePaths.Clear();
             selectionAnchorPath = null;
@@ -768,14 +814,14 @@ namespace VPB
             try { RefreshSelectionVisuals(); } catch { }
 
             yield return WaitForImportSourceSceneReady(30f);
+            if (generation != importSidebarSceneJsonLoadGen) yield break;
 
-            if (importSidebarSourcePersonIds.Count == 0)
+            if (GetImportSidebarPresetView() == null)
             {
                 LogUtil.LogWarning("[VPB import] Random Scene: no Person atoms in scene.");
                 yield break;
             }
 
-            // Auto-apply immediately — one-click random import.
             OnImportSidebarApplyClicked();
         }
 
@@ -801,6 +847,7 @@ namespace VPB
                 if (a != null && a.type == "Person" && !existingUids.Contains(a.uid))
                 {
                     importSidebarTargetAtom = a;
+                    importSidebarTargetExplicit = true;
                     RefreshTargetSelectionVisual();
                     RefreshApplyButtonEnabled();
                     break;
@@ -824,6 +871,10 @@ namespace VPB
 
         private void UnsubscribeFromAtomEvents()
         {
+            CancelImportSceneJsonLoad();
+            importSidebarLoadedSceneJSON = null;
+            importSidebarPresetView = null;
+            importSidebarReadRequest = null;
             if (SuperController.singleton == null) return;
             SuperController.singleton.onAtomAddedHandlers -= OnImportSidebarAtomAdded;
             SuperController.singleton.onAtomRemovedHandlers -= OnImportSidebarAtomRemoved;

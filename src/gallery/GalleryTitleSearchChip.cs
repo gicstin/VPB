@@ -14,6 +14,7 @@ namespace VPB
         PackHubTag = 5,
         PackAny = 6,
         PackHubCat = 7,
+        File = 8,
     }
 
     internal enum TitleSearchChipPolarity
@@ -22,19 +23,16 @@ namespace VPB
         Exclude = 1,
     }
 
-    /// <summary>One committed title-search atom (Enter-committed chip).</summary>
     internal struct TitleSearchChip
     {
         public TitleSearchChipKind Kind;
         public TitleSearchChipPolarity Polarity;
         public string Value;
         public int BranchIndex;
-        /// <summary>Quoted on serialize → exact pack-field match (facet click / multi-word).</summary>
         public bool Exact;
 
         public bool CanExclude
         {
-            // Broad / Tag / data-pack atoms may exclude. Creator / Status may not.
             get
             {
                 return Kind == TitleSearchChipKind.Tag
@@ -55,6 +53,8 @@ namespace VPB
                     return (Polarity == TitleSearchChipPolarity.Exclude ? "-#" : "#") + v;
                 case TitleSearchChipKind.Creator:
                     return "@" + v;
+                case TitleSearchChipKind.File:
+                    return "file:" + v;
                 case TitleSearchChipKind.Status:
                     return v;
                 case TitleSearchChipKind.PackSubject:
@@ -67,7 +67,6 @@ namespace VPB
                 case TitleSearchChipKind.PackAny:
                     return (Polarity == TitleSearchChipPolarity.Exclude ? "-lap:" : "lap:") + v;
                 default:
-                    // Broad: bare word; exclude serializes as -term (honest broad exclude).
                     return Polarity == TitleSearchChipPolarity.Exclude ? "-" + v : v;
             }
         }
@@ -81,6 +80,8 @@ namespace VPB
                     return (Polarity == TitleSearchChipPolarity.Exclude ? "-#" : "#") + v;
                 case TitleSearchChipKind.Creator:
                     return "@" + v;
+                case TitleSearchChipKind.File:
+                    return "file:" + v;
                 case TitleSearchChipKind.Status:
                     return v;
                 case TitleSearchChipKind.PackSubject:
@@ -122,7 +123,6 @@ namespace VPB
         }
     }
 
-    /// <summary>Serialize / hydrate title-search chips ↔ <see cref="GallerySearchQuery"/> string.</summary>
     internal static class GalleryTitleSearchChipUtil
     {
         private static readonly StringBuilder _sb = new StringBuilder(64);
@@ -139,7 +139,7 @@ namespace VPB
             AppendFromQuery(query, dest);
         }
 
-        internal static void AppendFromQuery(GallerySearchQuery query, List<TitleSearchChip> dest, bool forceExclude = false)
+        internal static void AppendFromQuery(GallerySearchQuery query, List<TitleSearchChip> dest, bool forceExclude = false, bool singleSubject = false)
         {
             if (dest == null || query == null || query.IsEmpty) return;
             if (query.Branches == null || query.Branches.Count == 0) return;
@@ -182,7 +182,13 @@ namespace VPB
                     for (int i = 0; i < br.CreatorTerms.Count; i++)
                         TryAdd(dest, TitleSearchChipKind.Creator, TitleSearchChipPolarity.Include, br.CreatorTerms[i], bi);
                 }
-                AppendPackChips(dest, br, bi, forceExclude);
+                if (br.FileTerms != null)
+                {
+                    for (int i = 0; i < br.FileTerms.Count; i++)
+                        TryAdd(dest, TitleSearchChipKind.File, TitleSearchChipPolarity.Include, br.FileTerms[i], bi);
+                }
+                AppendIssueChips(dest, br.IssueMask, bi);
+                AppendPackChips(dest, br, bi, forceExclude, singleSubject);
                 AppendStatusChips(dest, br.Status, bi);
             }
         }
@@ -242,7 +248,6 @@ namespace VPB
             string v = value.Trim().ToLowerInvariant();
             if (v.Length == 0) return false;
 
-            // Creator / Status cannot exclude.
             if (polarity == TitleSearchChipPolarity.Exclude
                 && kind != TitleSearchChipKind.Tag
                 && kind != TitleSearchChipKind.Broad
@@ -261,7 +266,6 @@ namespace VPB
                 if (c.Kind != kind) continue;
                 if (!string.Equals(c.Value, v, StringComparison.OrdinalIgnoreCase)) continue;
 
-                // Same kind+value: update polarity (e.g. Shift+Enter / drag Incl↔Excl).
                 c.Polarity = polarity;
                 if (exact) c.Exact = true;
                 dest[i] = c;
@@ -279,6 +283,45 @@ namespace VPB
             return true;
         }
 
+        private static bool IsIncludedSubject(TitleSearchChip chip)
+        {
+            return chip.Kind == TitleSearchChipKind.PackSubject && chip.Polarity == TitleSearchChipPolarity.Include;
+        }
+
+        internal static bool KeepLastIncludedSubject(List<TitleSearchChip> chips)
+        {
+            return RemoveOtherIncludedSubjects(chips, chips.FindLastIndex(IsIncludedSubject));
+        }
+
+        internal static bool RemoveOtherIncludedSubjects(List<TitleSearchChip> chips, int keepIndex)
+        {
+            bool changed = false;
+            for (int i = chips.Count - 1; i >= 0; i--)
+            {
+                if (i == keepIndex || !IsIncludedSubject(chips[i])) continue;
+                chips.RemoveAt(i);
+                changed = true;
+            }
+            return changed;
+        }
+
+        internal static bool TogglePackChip(List<TitleSearchChip> chips, TitleSearchChipKind kind,
+            TitleSearchChipPolarity polarity, string token, bool exact, bool singleSubject)
+        {
+            if (string.IsNullOrEmpty(token) || token.Trim().Length == 0) return false;
+            token = token.Trim();
+            int found = chips.FindIndex(chip => chip.Kind == kind && chip.Polarity == polarity
+                && string.Equals(chip.Value, token, StringComparison.OrdinalIgnoreCase));
+            if (found >= 0)
+            {
+                chips.RemoveAt(found);
+                return false;
+            }
+            if (singleSubject && kind == TitleSearchChipKind.PackSubject && polarity == TitleSearchChipPolarity.Include)
+                RemoveOtherIncludedSubjects(chips, -1);
+            return TryAdd(chips, kind, polarity, token, 0, exact);
+        }
+
         internal static bool TogglePolarity(List<TitleSearchChip> chips, int index)
         {
             if (chips == null || index < 0 || index >= chips.Count) return false;
@@ -288,10 +331,6 @@ namespace VPB
             return SetPolarity(chips, index, next);
         }
 
-        /// <summary>
-        /// Set include/exclude. Broad stays Broad (<c>-term</c>); Tag stays Tag (<c>-#term</c>).
-        /// Creator/Status cannot exclude.
-        /// </summary>
         internal static bool SetPolarity(List<TitleSearchChip> chips, int index, TitleSearchChipPolarity polarity)
         {
             if (chips == null || index < 0 || index >= chips.Count) return false;
@@ -312,10 +351,10 @@ namespace VPB
         }
 
         private static void AppendPackChips(
-            List<TitleSearchChip> dest, GallerySearchBranch br, int branchIndex, bool forceExclude)
+            List<TitleSearchChip> dest, GallerySearchBranch br, int branchIndex, bool forceExclude, bool singleSubject)
         {
             if (br == null) return;
-            AppendPackList(dest, br.PackSubjectInclude, TitleSearchChipKind.PackSubject, branchIndex, forceExclude);
+            AppendPackList(dest, br.PackSubjectInclude, TitleSearchChipKind.PackSubject, branchIndex, forceExclude, singleSubject && !forceExclude);
             AppendPackList(dest, br.PackSubjectExclude, TitleSearchChipKind.PackSubject, branchIndex, true);
             AppendPackList(dest, br.PackHubTagInclude, TitleSearchChipKind.PackHubTag, branchIndex, forceExclude);
             AppendPackList(dest, br.PackHubTagExclude, TitleSearchChipKind.PackHubTag, branchIndex, true);
@@ -327,7 +366,7 @@ namespace VPB
 
         private static void AppendPackList(
             List<TitleSearchChip> dest, List<string> values, TitleSearchChipKind kind,
-            int branchIndex, bool exclude)
+            int branchIndex, bool exclude, bool replaceIncludedSubject = false)
         {
             if (values == null) return;
             TitleSearchChipPolarity polarity = exclude
@@ -342,6 +381,8 @@ namespace VPB
                     exact = true;
                     v = v.Substring(1);
                 }
+                if (replaceIncludedSubject && !string.IsNullOrEmpty(v))
+                    RemoveOtherIncludedSubjects(dest, -1);
                 TryAdd(dest, kind, polarity, v, branchIndex, exact);
             }
         }
@@ -358,6 +399,26 @@ namespace VPB
             TryStatus(dest, status, GallerySearchQuery.StatusFlags.AutoInstall, "autoinstall", branchIndex);
             TryStatus(dest, status, GallerySearchQuery.StatusFlags.Hidden, "hidden", branchIndex);
             TryStatus(dest, status, GallerySearchQuery.StatusFlags.ScanExcluded, "whitelist", branchIndex);
+            TryStatus(dest, status, GallerySearchQuery.StatusFlags.MissingDeps, "missing", branchIndex);
+            TryStatus(dest, status, GallerySearchQuery.StatusFlags.CompleteDeps, "complete", branchIndex);
+            TryStatus(dest, status, GallerySearchQuery.StatusFlags.Issues, "issues", branchIndex);
+            TryStatus(dest, status, GallerySearchQuery.StatusFlags.PluginContent, "plugins", branchIndex);
+            TryStatus(dest, status, GallerySearchQuery.StatusFlags.Flagged, "flagged", branchIndex);
+            TryStatus(dest, status, GallerySearchQuery.StatusFlags.Unreviewed, "unreviewed", branchIndex);
+            TryStatus(dest, status, GallerySearchQuery.StatusFlags.Undeclared, "undeclared", branchIndex);
+        }
+
+        private static void AppendIssueChips(List<TitleSearchChip> dest, PkgIssueFlags mask, int branchIndex)
+        {
+            if (mask == PkgIssueFlags.None) return;
+            PkgIssueFlags[] all = VpbInsightLabels.AllIssues;
+            for (int i = 0; i < all.Length; i++)
+            {
+                if ((mask & all[i]) == 0) continue;
+                string key = GallerySearchQuery.IssueKeyFor(all[i]);
+                if (string.IsNullOrEmpty(key)) continue;
+                TryAdd(dest, TitleSearchChipKind.Status, TitleSearchChipPolarity.Include, "issue:" + key, branchIndex);
+            }
         }
 
         private static void TryStatus(

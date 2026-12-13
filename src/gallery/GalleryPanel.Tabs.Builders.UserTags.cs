@@ -38,6 +38,16 @@ namespace VPB
                 RebuildUserTagVirtViewList(isLeft, resetScrollToTop: false);
             }
 
+            if (_userTagAvailMode == UserTagAvailMode.FilterByTags)
+            {
+                bool all = UserTagFilterRequiresAllTags();
+                CreateTabButton(container.transform,
+                    all ? VPBTranslation.T("gallery.usertags.match_all", "Match all included tags")
+                        : VPBTranslation.T("gallery.usertags.match_any", "Match any included tag"),
+                    UserTagFilterActiveColor, all,
+                    () => SetUserTagFilterCombineMode(all ? "Compound" : "Isolate", true), trackedButtons);
+            }
+
             if (activeUserTags.Count > 0 || excludedUserTags.Count > 0)
             {
                 CreateTabButton(container.transform,
@@ -64,6 +74,63 @@ namespace VPB
             SyncUserTagAvailTitleCount(isLeft);
             SyncUserTagApplyBtnCount(isLeft);
             RestorePreservedUserTagAvailScroll();
+        }
+
+        private void ToggleLooksLikeSelectionMode()
+        {
+            bool single = !VPBConfig.Instance.GalleryLooksLikeSingleSelection;
+            if (!VPBConfig.Instance.SetGalleryLooksLikeSingleSelection(single))
+            {
+                ShowTagPreferenceSaveFailed();
+                return;
+            }
+            RefreshLooksLikeSelectionMode(single);
+            if (Gallery.singleton == null) return;
+            foreach (GalleryPanel panel in Gallery.singleton.Panels)
+                if (panel != null && panel != this)
+                    panel.RefreshLooksLikeSelectionMode(single);
+        }
+
+        private void RefreshLooksLikeSelectionMode(bool single)
+        {
+            if (single)
+            {
+                List<TitleSearchChip> chips = _titleSearchChips;
+                if (!HasTitleSearchChips())
+                {
+                    chips = new List<TitleSearchChip>();
+                    GalleryTitleSearchChipUtil.HydrateFromQuery(nameFilterQuery, chips);
+                }
+                if (GalleryTitleSearchChipUtil.KeepLastIncludedSubject(chips))
+                {
+                    if (chips != _titleSearchChips) _titleSearchChips.AddRange(chips);
+                    ApplySerializedTitleSearchChips();
+                }
+            }
+            RebindLookFacetVirtHighlightsIfOpen();
+            RefreshUserTagHubHighlightsIfOpen();
+        }
+
+        private void SetUserTagFilterCombineMode(string value, bool save)
+        {
+            if (!VPBConfig.Instance.SetGalleryUserTagFilterCombineMode(value, save))
+            {
+                ShowTagPreferenceSaveFailed();
+                return;
+            }
+            if (save && Gallery.singleton != null)
+            {
+                foreach (GalleryPanel panel in Gallery.singleton.Panels)
+                    if (panel != null && panel.internalSettingsBackup != null)
+                        panel.internalSettingsBackup.GalleryUserTagFilterCombineMode = VPBConfig.Instance.GalleryUserTagFilterCombineMode;
+            }
+            try { RefreshFiles(true, false, false, "user_tag_filter_combine"); } catch { }
+            try { UpdateTabs(); } catch { }
+        }
+
+        private void ShowTagPreferenceSaveFailed()
+        {
+            ShowTemporaryStatus(VPBTranslation.T("gallery.usertags.save_failed", "Could not save the tag preference. See the log."), 5f);
         }
 
         private void BuildUserTagsAppliedTabs(GameObject container, List<GameObject> trackedButtons, bool isLeft)
@@ -121,6 +188,8 @@ namespace VPB
             _userTagAppliedPinnedRows.AddRange(pinnedApplied);
             visibleApplied.Clear();
             visibleApplied.AddRange(normalApplied);
+            OrderUserTagsByCategory(visibleApplied, entry => entry.Name);
+            string previousCategory = null;
 
             float sApp = ChromeScale;
             float pinInsetApp = 34f * sApp;
@@ -129,8 +198,9 @@ namespace VPB
             for (int vi = 0; vi < visibleApplied.Count; vi++)
             {
                 UserTagSideTabEntry ae = visibleApplied[vi];
+                string header = UserTagGroupHeader(ae.Name, ref previousCategory);
+                if (header != null) CreateTabButton(container.transform, header, UI.PopupRowBackdrop, false, null, trackedButtons);
                 bool isSel = userTagAppliedRemoveSelection.Contains(ae.Name);
-                // Always show per-selection hit count (e.g. "(1)" for one package in ALL VAR); selTot>1 alone hid it.
                 string labelA = ae.Name + " (" + ae.Count + ")";
                 string tagFocusSnap = ae.Name;
                 int viCapture = vi;
@@ -152,4 +222,3 @@ namespace VPB
         }
     }
 }
-

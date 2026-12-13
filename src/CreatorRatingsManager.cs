@@ -6,11 +6,6 @@ using Valve.Newtonsoft.Json;
 
 namespace VPB
 {
-    /// <summary>
-    /// Local 0–5 star ratings keyed by creator name (case-insensitive).
-    /// Separate from <see cref="RatingsManager"/> so creator keys never collide with file UIDs.
-    /// Warm/cold path: lock + dict; Save on change (same pattern as package ratings).
-    /// </summary>
     public class CreatorRatingsManager
     {
         [Serializable]
@@ -42,21 +37,13 @@ namespace VPB
         private readonly object lockObj = new object();
         private bool hasLoadedSuccessfully;
 
-        /// <summary>Bumped on every successful SetRating. Gallery virt signatures include this.</summary>
         public int DataRevision { get; private set; }
 
         public CreatorRatingsManager()
         {
             try
             {
-                string baseDir = Directory.GetCurrentDirectory();
-                string saveDir = Path.Combine(baseDir, "Saves");
-                saveDir = Path.Combine(saveDir, "PluginData");
-                saveDir = Path.Combine(saveDir, "VPB");
-                if (!Directory.Exists(saveDir))
-                    Directory.CreateDirectory(saveDir);
-
-                jsonPath = Path.Combine(saveDir, "creator_ratings.json");
+                jsonPath = GlobalInfo.PluginFile("creator_ratings.json");
                 Load();
             }
             catch (Exception ex)
@@ -98,7 +85,6 @@ namespace VPB
             if (changed) Save();
         }
 
-        /// <summary>Empty → 5 (favorite shortcut); else step down; 1 → clear.</summary>
         public int CycleRating(string creatorName)
         {
             int cur = GetRating(creatorName);
@@ -149,16 +135,8 @@ namespace VPB
         {
             try
             {
-                if (!File.Exists(path)) return false;
-
                 string json;
-                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                using (var sr = new StreamReader(fs))
-                {
-                    json = sr.ReadToEnd();
-                }
-
-                if (string.IsNullOrEmpty(json) || json.Trim().Length < 2) return false;
+                if (!VpbAtomicTextFile.TryReadSharedText(path, out json)) return false;
 
                 SerializableRatings data;
                 lock (LogUtil.JsonLock)
@@ -209,30 +187,7 @@ namespace VPB
                         json = JsonConvert.SerializeObject(data, Formatting.Indented);
                     }
                     if (string.IsNullOrEmpty(json)) return;
-
-                    string tmpPath = jsonPath + ".tmp";
-                    File.WriteAllText(tmpPath, json);
-                    if (!File.Exists(tmpPath) || new FileInfo(tmpPath).Length < 2) return;
-
-                    string backupPath = jsonPath + ".bak";
-                    if (File.Exists(jsonPath))
-                    {
-                        if (new FileInfo(jsonPath).Length > 2)
-                        {
-                            try
-                            {
-                                if (File.Exists(backupPath)) File.Delete(backupPath);
-                                File.Move(jsonPath, backupPath);
-                            }
-                            catch
-                            {
-                                if (File.Exists(jsonPath)) File.Delete(jsonPath);
-                            }
-                        }
-                        else File.Delete(jsonPath);
-                    }
-
-                    File.Move(tmpPath, jsonPath);
+                    VpbAtomicTextFile.TryWriteWithBackup(jsonPath, json);
                 }
                 catch (Exception ex)
                 {

@@ -93,8 +93,20 @@ VPB writes `BepInEx/VPB/logs/VPB-<UTC>-<id>.log`. One process uses one filename,
 
 Writer flushes every two seconds, immediately for Error/Fatal, and at shutdown/teardown. Abrupt termination can lose buffered tail data, pending repeat totals, and pending statistics. Flush does not guarantee survival of OS or hardware failure.
 
-Only VPB-generated session filenames are pruned. Shared `BepInEx/LogOutput.log` stays untouched. Session capture includes events routed through `VPBLogSource`; direct Unity, SuperController, other-plugin, and preloader output is outside that capture. Capture starts when VPB initializes its logger.
-
-For bug reports, include reproduction steps and corresponding VPB session file from each machine. Match runs using UTC timestamps and startup DLL identification; keeping session files does not match runs across machines automatically.
+Only VPB-generated session files are pruned; shared `BepInEx/LogOutput.log` stays untouched. Capture starts with VPB's logger and includes VPB-routed events and Unity fault summaries. Use VaM's native log for output outside that coverage.
 
 Source reference: [logger and routing](../src/util/VPBLogger.cs), [repeat governor](../src/util/VpbLogRepeatGovernor.cs), [session writer](../src/util/VpbSessionLog.cs).
+
+## Runtime health diagnostics
+
+Normal mode reports Unity errors, exceptions and assertions under `[VPB.Health]`. Fault summaries stay bounded and repeat-throttled at every log level.
+
+Summaries reach the VPB session file, BepInEx output and the in-game message log without repeated splash popups. Verbose adds the first captured stack trace.
+
+Callback profiling requires the separate `SceneLoad / AttributeSlowFrames` switch and adds instrumentation overhead. Full alone does not enable it.
+
+Fault and timing reports help identify suspects, they do not establish the cause of a slowdown. Timings include nested work and all instances of a method, and exclude GPU time. `FAULT_QUIET` means no recent matching errors, not a confirmed fix.
+
+## Morph catalogs
+
+`[VPB.Morph]` reports patch availability and failures in normal mode. Verbose or the separate performance diagnostic switch adds catalog-refresh counts, native fallback reasons and append time. `no_baseline` means the bank must first complete a native rebuild. Package changes, ambiguous lookup names and active package formulas retain the native path. Favorite catalog and activation details use the same detail guard. These messages reach session files, BepInEx and the in-game message log.

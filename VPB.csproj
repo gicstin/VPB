@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
   <Import Project="VPB.local.props" Condition="Exists('VPB.local.props')" />
@@ -15,6 +15,7 @@
     <TargetFrameworkVersion>v3.5</TargetFrameworkVersion>
     <FileAlignment>512</FileAlignment>
     <Deterministic>true</Deterministic>
+    <VaMPath Condition="'$(OS)' == 'Windows_NT' And ('$(VaMPath)' == '' Or $([System.String]::Copy('$(VaMPath)').StartsWith('/'))) And Exists('C:/vam/VaM_Data/Managed/Assembly-CSharp.dll')">C:/vam</VaMPath>
     <VaMPath Condition="'$(VaMPath)' == ''">F:/VamDev</VaMPath>
     <TargetFrameworkProfile>
     </TargetFrameworkProfile>
@@ -279,7 +280,10 @@
     <Compile Include="src\ClothingLoadingUtils.cs" />
     <Compile Include="src\SceneUtils.cs" />
     <Compile Include="src\GlobalInfo.cs" />
+    <Compile Include="src\util\VpbAtomicTextFile.cs" />
+    <Compile Include="src\util\JsonUidSetStore.cs" />
     <Compile Include="src\util\VPBLogger.cs" />
+    <Compile Include="src\util\VpbRuntimeHealth.cs" />
     <Compile Include="src\util\VpbLogRepeatGovernor.cs" />
     <Compile Include="src\util\VpbSessionLog.cs" />
     <Compile Include="src\util\VpbDiagnosticLogLevel.cs" />
@@ -293,6 +297,7 @@
     <Compile Include="src\util\XrUtils.cs" />
     <Compile Include="src\util\VpbScrollTuning.cs" />
     <Compile Include="src\util\VpbRandom.cs" />
+    <Compile Include="src\util\VpbNumberText.cs" />
     <Compile Include="src\util\VpbRandomHistory.cs" />
     <Compile Include="src\util\AtomGenderUtils.cs" />
     <Compile Include="src\util\AppearancePresetSuppress.cs" />
@@ -305,8 +310,13 @@
     <Compile Include="src\perf\VpbPerfSnapshot.cs" />
     <Compile Include="src\perf\VpbPerfController.cs" />
     <Compile Include="src\hook\VpbPerfHairHook.cs" />
+    <Compile Include="src\hook\MorphEvaluationHook.cs" />
+    <Compile Include="src\hook\CustomUnityAssetOptimization.cs" />
+    <Compile Include="src\hook\HairRenderPreparationHook.cs" />
     <Compile Include="src\hook\VpbCatalogRefreshGuard.cs" />
     <Compile Include="src\hook\VpbCatalogRefreshHook.cs" />
+    <Compile Include="src\hook\FavoriteMorphCatalogHook.cs" />
+    <Compile Include="src\hook\IncrementalMorphCatalogHook.cs" />
     <Compile Include="src\util\VamStartupProfiler.cs" />
     <Compile Include="src\util\VamStartupOptimizations.cs" />
     <Compile Include="src\util\VpbPackageIndexDiagnostics.cs" />
@@ -317,8 +327,11 @@
     <Compile Include="src\hook\perf\VamCatalogRefreshProfiler.cs" />
     <Compile Include="src\hook\perf\VamAssetBundleQueue.cs" />
     <Compile Include="src\hook\perf\VamFrameAttributionProfiler.cs" />
+    <Compile Include="src\hook\perf\VamIlCallScanner.cs" />
     <Compile Include="src\util\LooseVapGenderProbe.cs" />
     <Compile Include="src\VpbImport.cs" />
+    <Compile Include="src\VpbImportSource.cs" />
+    <Compile Include="src\VpbVacImport.cs" />
     <Compile Include="src\VpbImport.SubToggleFilter.cs" />
     <Compile Include="src\VpbImport.IsolationGuard.cs" />
     <Compile Include="src\VdsLauncher.cs" />
@@ -350,6 +363,7 @@
     <Compile Include="src\hook\TurboJpegNative.cs" />
     <Compile Include="src\hook\TurboJpegStats.cs" />
     <Compile Include="src\hook\HubImageLoaderThreaded.cs" />
+    <Compile Include="src\hook\ImageLoaderShared.cs" />
     <Compile Include="src\hook\HubPixelPackingJobs.cs" />
     <Compile Include="src\hook\CustomAssetLoader.cs" />
     <Compile Include="src\hook\GenericTextureHook.cs" />
@@ -405,6 +419,7 @@
     <Compile Include="src\unity-object-pool\PoolManager.cs" />
     <Compile Include="src\unity-object-pool\Singleton.cs" />
     <Compile Include="src\VamHookPlugin.cs" />
+    <Compile Include="src\VamHookPlugin.WindowHeartbeat.cs" />
     <Compile Include="src\VpbCompanionServer.cs" />
     <Compile Include="src\VamHookPlugin.I18n.cs" />
     <Compile Include="src\VamHookPlugin.Settings.cs" />
@@ -417,6 +432,10 @@
     <Compile Include="src\gallery\Gallery.cs" />
     <Compile Include="src\gallery\GalleryFileListSnapshotCache.cs" />
     <Compile Include="src\gallery\GallerySearchQuery.cs" />
+    <Compile Include="src\gallery\GallerySearchRescue.cs" />
+    <Compile Include="src\gallery\GalleryPanel.SearchRescue.cs" />
+    <Compile Include="src\gallery\index\VpbLocalDatabase.SearchRescueCount.cs" />
+    <Compile Include="src\gallery\index\VpbLocalDatabase.SearchVocabulary.cs" />
     <Compile Include="src\gallery\GalleryHubCategoryNames.cs" />
     <Compile Include="src\gallery\GalleryHubTypeItemScope.cs" />
     <Compile Include="src\gallery\GalleryTitleSearchChip.cs" />
@@ -445,8 +464,15 @@
     <Compile Include="src\gallery\index\VpbLocalDatabase.DataPackPrefs.cs" />
     <Compile Include="src\datapack\VpbDataPackFile.cs" />
     <Compile Include="src\datapack\VpbDataPackService.cs" />
+    <Compile Include="src\datapack\VpbLookapediaUpdate.cs" />
+    <Compile Include="src\datapack\VpbLookapediaCatalog.cs" />
+    <Compile Include="src\datapack\VpbLookPackageNames.cs" />
     <Compile Include="src\gallery\index\VpbLocalDatabase.HideMarkers.cs" />
     <Compile Include="src\gallery\index\VpbLocalDatabase.ClothingFootprint.cs" />
+    <Compile Include="src\gallery\index\VpbLocalDatabase.Similar.cs" />
+    <Compile Include="src\gallery\index\VpbLocalDatabase.SimilarBuild.cs" />
+    <Compile Include="src\gallery\VpbSimilarIndexBuilder.cs" />
+    <Compile Include="src\gallery\GalleryPanel.SimilarFilter.cs" />
     <Compile Include="src\clothing\VpbBodyRegion.cs" />
     <Compile Include="src\clothing\VpbSkinRegionMap.cs" />
     <Compile Include="src\clothing\VpbSkinAreaMap.cs" />
@@ -455,6 +481,12 @@
     <Compile Include="src\clothing\VpbClothingFootprintCache.cs" />
     <Compile Include="src\clothing\VpbClothingReplace.cs" />
     <Compile Include="src\gallery\index\VpbLocalDatabase.GalleryLabels.cs" />
+    <Compile Include="src\gallery\index\VpbLocalDatabase.PackageInsights.cs" />
+    <Compile Include="src\gallery\index\VpbLocalDatabase.ContentSearch.cs" />
+    <Compile Include="src\insights\VpbInsightTypes.cs" />
+    <Compile Include="src\insights\VpbInsightKeywords.cs" />
+    <Compile Include="src\insights\VpbPackageInsightStore.cs" />
+    <Compile Include="src\insights\VpbPackageInsightScanner.cs" />
     <Compile Include="src\gallery\TagsManager.cs" />
     <Compile Include="src\gallery\PosePeopleCountIndex.cs" />
     <Compile Include="src\gallery\GalleryPanel.Actions.cs" />
@@ -489,18 +521,27 @@
     <Compile Include="src\gallery\GalleryPanel.CompressCache.cs" />
     <Compile Include="src\gallery\GalleryPanel.FooterPluginInfo.cs" />
     <Compile Include="src\gallery\GalleryPanel.PerfPreset.cs" />
+    <Compile Include="src\gallery\GalleryPanel.Modal.HubFetch.cs" />
     <Compile Include="src\gallery\GalleryPanel.Modal.ScanWhitelist.cs" />
+    <Compile Include="src\gallery\GalleryPanel.Modal.ForceLatestExclusions.cs" />
+    <Compile Include="src\gallery\GalleryPanel.SettingsPackageVersions.cs" />
     <Compile Include="src\gallery\GalleryPanel.Modal.QuickMenuPos.cs" />
     <Compile Include="src\VamHookPlugin.GalleryModalsBridge.cs" />
     <Compile Include="src\VamHookPlugin.TextureCacheApi.cs" />
     <Compile Include="src\gallery\GalleryPanel.Helpers.cs" />
     <Compile Include="src\gallery\GalleryPanel.GlobalSourceFilter.cs" />
     <Compile Include="src\gallery\GalleryPanel.IO.cs" />
+    <Compile Include="src\gallery\GalleryPanel.Duplicates.cs" />
+    <Compile Include="src\gallery\GalleryDuplicateFingerprint.cs" />
     <Compile Include="src\gallery\GalleryPanel.PluginsFilter.cs" />
     <Compile Include="src\gallery\GalleryPanel.PluginsFloat.cs" />
+    <Compile Include="src\gallery\GalleryPanel.PluginBlockEditor.cs" />
     <Compile Include="src\gallery\GalleryPanel.PluginsFloat.Catalog.cs" />
     <Compile Include="src\gallery\GalleryPanel.PluginsFloat.Tree.cs" />
     <Compile Include="src\gallery\GalleryPanel.PluginsFloat.Dest.cs" />
+    <Compile Include="src\gallery\GalleryPanel.InsightsFloat.cs" />
+    <Compile Include="src\gallery\GalleryPanel.InsightsFloat.Body.cs" />
+    <Compile Include="src\gallery\GalleryPanel.Insights.cs" />
     <Compile Include="src\gallery\GalleryPanel.NavigationTiming.cs" />
     <Compile Include="src\gallery\GalleryPanel.Lifecycle.cs" />
     <Compile Include="src\gallery\GalleryPanel.Lifecycle.Init.cs" />
@@ -512,15 +553,20 @@
     <Compile Include="src\gallery\GalleryPanel.ModeAmbient.cs" />
     <Compile Include="src\gallery\GalleryPanel.TaskChrome.cs" />
     <Compile Include="src\gallery\GalleryPanel.RiskPolicy.cs" />
+    <Compile Include="src\gallery\GalleryPanel.UndoHistory.cs" />
     <Compile Include="src\gallery\GalleryPanel.UxConsistency.cs" />
     <Compile Include="src\gallery\GalleryPanel.StartupScene.cs" />
     <Compile Include="src\gallery\GalleryPanel.KeyboardFocus.cs" />
     <Compile Include="src\gallery\GalleryPanel.CommandPalette.cs" />
     <Compile Include="src\gallery\GalleryPanel.TryOn.cs" />
+    <Compile Include="src\gallery\GalleryDepStatus.cs" />
+    <Compile Include="src\gallery\GalleryPanel.DepStatusBadge.cs" />
     <Compile Include="src\gallery\GalleryPanel.DetailStrip.cs" />
     <Compile Include="src\gallery\GalleryPanel.Logic.cs" />
     <Compile Include="src\gallery\GalleryPanel.QuickFilter.cs" />
+    <Compile Include="src\gallery\GalleryPanel.QuickLaunch.cs" />
     <Compile Include="src\gallery\GalleryPanel.QuickFilter.Active.cs" />
+    <Compile Include="src\gallery\GalleryPanel.QuickFilter.Default.cs" />
     <Compile Include="src\gallery\GalleryPanel.FilterRandomizer.cs" />
     <Compile Include="src\gallery\GalleryPanel.CreatorFilter.Multi.cs" />
     <Compile Include="src\gallery\GalleryPanel.CreatorConsolidation.cs" />
@@ -639,7 +685,6 @@
     <Compile Include="src\gallery\GalleryUIUtils.DraggableItem.SceneMerge.cs" />
     <Compile Include="src\gallery\GalleryUIUtils.DraggableItem.SceneMerge.Regions.cs" />
     <Compile Include="src\gallery\GalleryUIUtils.DraggableItem.Import.cs" />
-    <Compile Include="src\gallery\Gallery.DependencyWhitelist.cs" />
     <Compile Include="src\gallery\AnchorPresets.cs" />
     <Compile Include="src\gallery\SceneUtils.cs" />
     <Compile Include="src\gallery\ChamferedRect.cs" />
@@ -667,6 +712,7 @@
     <Compile Include="src\LockedPackagesManager.cs" />
     <Compile Include="src\AutoLoadPackagesManager.cs" />
     <Compile Include="src\DependencyWhitelistManager.cs" />
+    <Compile Include="src\DependencySkipRules.cs" />
     <Compile Include="src\SpawnAtomElement.cs" />
     <Compile Include="src\hook\FileManagement\ExclusiveDependencyFinder.cs" />
     <Compile Include="src\hook\FileManagement\DependencyExtractor.cs" />
@@ -677,6 +723,9 @@
     <Compile Include="src\hook\FileManagement\FileEntryStreamReader.cs" />
     <Compile Include="src\hook\FileManagement\FileManager.cs" />
     <Compile Include="src\hook\FileManagement\FileManagerBridge.cs" />
+    <Compile Include="src\hook\FileManagement\VamNativePackageListing.cs" />
+    <Compile Include="src\hook\FileManagement\PackagePathProbeCache.cs" />
+    <Compile Include="src\hook\FileManagement\VamPathFastPaths.cs" />
     <Compile Include="src\hook\FileManagement\FileStat.cs" />
     <Compile Include="src\hook\FileManagement\SystemFileEntry.cs" />
     <Compile Include="src\hook\FileManagement\SystemFileEntryStream.cs" />
@@ -688,9 +737,13 @@
     <Compile Include="src\hook\FileManagement\VarPackage.cs" />
     <Compile Include="src\hook\FileManagement\VarPackageGroup.cs" />
     <Compile Include="src\hook\FileManagement\PackageReferenceVersionResolver.cs" />
+    <Compile Include="src\hook\FileManagement\ForceLatestDependencyPolicy.cs" />
     <Compile Include="src\hook\FileManagement\VamScanFilter.cs" />
+    <Compile Include="src\hook\FileManagement\LocalDiskEntryCache.cs" />
     <Compile Include="src\hook\FileManagement\VamOnDemandLoader.cs" />
     <Compile Include="src\ScanWhitelistManager.cs" />
+    <Compile Include="src\PluginBlockRules.cs" />
+    <Compile Include="src\PluginBlockPattern.cs" />
     <Compile Include="src\hook\Hub\HubBrowse.cs" />
     <Compile Include="src\hook\Hub\HubResourceCreatorSupportUI.cs" />
     <Compile Include="src\hook\Hub\HubResourceItem.cs" />
@@ -699,6 +752,46 @@
     <Compile Include="src\hook\Hub\HubResourceItemUI.cs" />
     <Compile Include="src\hook\Hub\HubResourcePackage.cs" />
     <Compile Include="src\hook\Hub\HubResourcePackageUI.cs" />
+    <Compile Include="src\hook\Hub\VpbHubDependencyFetcher.cs" />
+    <Compile Include="src\outliner\OutlinerTypes.cs" />
+    <Compile Include="src\outliner\OutlinerVisibility.cs" />
+    <Compile Include="src\outliner\OutlinerModel.cs" />
+    <Compile Include="src\outliner\OutlinerFilter.cs" />
+    <Compile Include="src\outliner\OutlinerModelBuilder.cs" />
+    <Compile Include="src\outliner\OutlinerSelection.cs" />
+    <Compile Include="src\outliner\OutlinerUndo.cs" />
+    <Compile Include="src\outliner\OutlinerPins.cs" />
+    <Compile Include="src\outliner\OutlinerParamCatalog.cs" />
+    <Compile Include="src\outliner\OutlinerParamLabels.cs" />
+    <Compile Include="src\outliner\OutlinerParamPriority.cs" />
+    <Compile Include="src\outliner\OutlinerPlugins.cs" />
+    <Compile Include="src\outliner\OutlinerInspectorSections.cs" />
+    <Compile Include="src\outliner\OutlinerEdits.cs" />
+    <Compile Include="src\outliner\OutlinerCapture.cs" />
+    <Compile Include="src\outliner\OutlinerLookPreview.cs" />
+    <Compile Include="src\outliner\OutlinerTargets.cs" />
+    <Compile Include="src\outliner\OutlinerLock.cs" />
+    <Compile Include="src\outliner\OutlinerGroupEdit.cs" />
+    <Compile Include="src\outliner\OutlinerAlign.cs" />
+    <Compile Include="src\outliner\ui\GalleryPanel.Outliner.Align.cs" />
+    <Compile Include="src\outliner\OutlinerResetSnapshot.cs" />
+    <Compile Include="src\outliner\ui\GalleryPanel.Outliner.CardReset.cs" />
+    <Compile Include="src\outliner\ui\GalleryPanel.Outliner.Targets.cs" />
+    <Compile Include="src\outliner\ui\GalleryPanel.Outliner.Chrome.cs" />
+    <Compile Include="src\outliner\ui\GalleryPanel.Outliner.cs" />
+    <Compile Include="src\outliner\ui\GalleryPanel.Outliner.Tree.cs" />
+    <Compile Include="src\outliner\ui\GalleryPanel.Outliner.Eye.cs" />
+    <Compile Include="src\outliner\ui\GalleryPanel.Outliner.Inspector.cs" />
+    <Compile Include="src\outliner\ui\GalleryPanel.Outliner.Rows.cs" />
+    <Compile Include="src\outliner\ui\GalleryPanel.Outliner.RowMenu.cs" />
+    <Compile Include="src\outliner\ui\GalleryPanel.Outliner.Drop.cs" />
+    <Compile Include="src\outliner\ui\GalleryPanel.Outliner.RowDrag.cs" />
+    <Compile Include="src\outliner\OutlinerSpringAxis.cs" />
+    <Compile Include="src\outliner\OutlinerRepeatButton.cs" />
+    <Compile Include="src\outliner\ui\GalleryPanel.Outliner.Transform.cs" />
+    <Compile Include="src\outliner\ui\GalleryPanel.Outliner.LookCard.cs" />
+    <Compile Include="src\outliner\OutlinerPoseMorphs.cs" />
+    <Compile Include="src\outliner\ui\GalleryPanel.Outliner.PoseCard.cs" />
     <Compile Include="src\Properties\AssemblyInfo.cs" />
     <Compile Include="src\VamHookPlugin_Interface.cs" />
     <Compile Include="src\updater\VpbUpdaterService.cs" />
@@ -736,14 +829,19 @@
     Set SkipVPBVersionPrepare=true to skip (e.g. some CI). Design-time builds are skipped.
   -->
   <Target Name="GeneratePluginVersion" BeforeTargets="BeforeCompile" Condition="'$(DesignTimeBuild)' != 'true' And '$(SkipVPBVersionPrepare)' != 'true'">
-    <!-- Trim trailing \ so cmd.exe does not treat \" inside -IntermediateDir "...\Debug\" as an escaped quote (which drops -ProjectDir). -->
+    <!-- Path.Combine so Linux builds do not get MSBuildProjectDirectory\file (backslash is not a separator).
+         Trim trailing separators so cmd.exe does not treat \" inside -IntermediateDir "...\Debug\" as an escaped quote. -->
     <PropertyGroup>
-      <_PVFullInt>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\$(IntermediateOutputPath)'))</_PVFullInt>
-      <PluginVersionIntermediateDir>$([System.String]::Copy('$(_PVFullInt)').TrimEnd('\'))</PluginVersionIntermediateDir>
-      <_PVProjDir>$([System.String]::Copy('$(MSBuildProjectDirectory)').TrimEnd('\'))</_PVProjDir>
+      <_PVFullInt>$([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))))</_PVFullInt>
+      <PluginVersionIntermediateDir>$([System.String]::Copy('$(_PVFullInt)').TrimEnd('\').TrimEnd('/'))</PluginVersionIntermediateDir>
+      <_PVProjDir>$([System.String]::Copy('$(MSBuildProjectDirectory)').TrimEnd('\').TrimEnd('/'))</_PVProjDir>
+      <_PVScript>$([System.IO.Path]::Combine('$(_PVProjDir)', 'scripts', 'PreparePluginVersion.ps1'))</_PVScript>
+      <_PVVersionFile>$([System.IO.Path]::Combine('$(_PVProjDir)', 'plugin_version.txt'))</_PVVersionFile>
+      <_PVHost Condition="'$(OS)' == 'Windows_NT'">powershell</_PVHost>
+      <_PVHost Condition="'$(OS)' != 'Windows_NT'">pwsh</_PVHost>
     </PropertyGroup>
     <MakeDir Directories="$(PluginVersionIntermediateDir)" />
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(_PVProjDir)\scripts\PreparePluginVersion.ps1&quot; -VersionFile &quot;$(_PVProjDir)\plugin_version.txt&quot; -IntermediateDir &quot;$(PluginVersionIntermediateDir)&quot; -ProjectDir &quot;$(_PVProjDir)&quot;" WorkingDirectory="$(_PVProjDir)" />
+    <Exec EchoOff="true" Command="$(_PVHost) -NoProfile -ExecutionPolicy Bypass -File &quot;$(_PVScript)&quot; -VersionFile &quot;$(_PVVersionFile)&quot; -IntermediateDir &quot;$(PluginVersionIntermediateDir)&quot; -ProjectDir &quot;$(_PVProjDir)&quot;" WorkingDirectory="$(_PVProjDir)" />
   </Target>
   <ItemGroup>
     <VPBIconSource Include="assets\icons\icon_map.json" />
@@ -762,7 +860,7 @@
     <PropertyGroup>
       <_IAProjDir>$([System.String]::Copy('$(MSBuildProjectDirectory)').TrimEnd('\'))</_IAProjDir>
     </PropertyGroup>
-    <Exec Command="python &quot;$(_IAProjDir)\scripts\build_icon_atlas.py&quot;" WorkingDirectory="$(_IAProjDir)" ContinueOnError="WarnAndContinue" />
+    <Exec EchoOff="true" Command="python &quot;$(_IAProjDir)/scripts/build_icon_atlas.py&quot;" WorkingDirectory="$(_IAProjDir)" ContinueOnError="WarnAndContinue" />
   </Target>
   <!--
     Keeps the vpb_icons rows in vam_patch/patch_manifest.json in sync with the shipped icon pack.
@@ -772,7 +870,7 @@
     <PropertyGroup>
       <_SMProjDir>$([System.String]::Copy('$(MSBuildProjectDirectory)').TrimEnd('\'))</_SMProjDir>
     </PropertyGroup>
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(_SMProjDir)\scripts\SyncPatchManifestVpbIcons.ps1&quot; -ProjectDir &quot;$(_SMProjDir)&quot;" WorkingDirectory="$(_SMProjDir)" />
+    <Exec EchoOff="true" Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(_SMProjDir)\scripts\SyncPatchManifestVpbIcons.ps1&quot; -ProjectDir &quot;$(_SMProjDir)&quot;" WorkingDirectory="$(_SMProjDir)" />
   </Target>
   <!--
     Installs tests/hooks into .git/hooks on build, so a fresh clone gets pre-commit/pre-push
@@ -791,6 +889,11 @@
           ContinueOnError="WarnAndContinue">
       <Output TaskParameter="CopiedFiles" ItemName="_VPBGitHookInstalled" />
     </Copy>
+    <!-- Unix: MSBuild Copy drops +x; without it git never runs the hooks. -->
+    <Exec EchoOff="true" Command="chmod +x &quot;$(MSBuildProjectDirectory)/.git/hooks/pre-commit&quot; &quot;$(MSBuildProjectDirectory)/.git/hooks/pre-push&quot; &quot;$(MSBuildProjectDirectory)/.git/hooks/post-commit&quot;"
+          Condition="'$(OS)' != 'Windows_NT' And '@(_VPBGitHookInstalled)' != ''"
+          ContinueOnError="WarnAndContinue"
+          IgnoreStandardErrorWarningFormat="true" />
     <Message Importance="high" Condition="'@(_VPBGitHookInstalled)' != ''"
              Text="VPB: installed git hooks (@(_VPBGitHookInstalled->'%(Filename)', ', ')). Bypass a run with --no-verify; disable with -p:SkipVPBGitHooks=true." />
   </Target>
@@ -840,8 +943,9 @@
     -->
     <CallTarget Targets="VpbRuntimeReportLastRun" ContinueOnError="WarnAndContinue" />
 
-    <Exec Command="dotnet build &quot;$(_VPBRuntimeTestsProject)&quot; -c $(Configuration) -p:VaMPath=&quot;$(VaMPath)&quot; -p:DeployToVaM=true -p:SkipVPBRuntimeTestReport=true --nologo -v:m"
+    <Exec EchoOff="true" Command="dotnet build &quot;$(_VPBRuntimeTestsProject)&quot; -c $(Configuration) -p:VaMPath=&quot;$(VaMPath)&quot; -p:DeployToVaM=true -p:SkipVPBRuntimeTestReport=true --nologo -v:q"
           WorkingDirectory="$(MSBuildProjectDirectory)"
+          StandardOutputImportance="low"
           ContinueOnError="true"
           IgnoreExitCode="true"
           IgnoreStandardErrorWarningFormat="true">
@@ -875,8 +979,8 @@
   </Target>
 
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
-  <PropertyGroup>
-    <!-- Deploy logic lives in scripts/PostBuildDeploy.ps1 so cmd-batch quoting and silent copy /Y failures stop eating locked-DLL replacements. Script never fails the build, emits MSBuild-formatted warnings (yellow in Errors panel) on copy/lock issues. -->
-    <PostBuildEvent>powershell -NoProfile -ExecutionPolicy Bypass -File "$(MSBuildProjectDirectory)\scripts\PostBuildDeploy.ps1" -TargetPath "$(TargetPath)" -VaMPath "$(VaMPath)" -ProjectDir "$(MSBuildProjectDirectory)"</PostBuildEvent>
-  </PropertyGroup>
+  <!-- Deploy logic lives in scripts/PostBuildDeploy.ps1 so cmd-batch quoting and silent copy /Y failures stop eating locked-DLL replacements. Script never fails the build, emits MSBuild-formatted warnings (yellow in Errors panel) on copy/lock issues. -->
+  <Target Name="VpbPostBuildDeploy" AfterTargets="PostBuildEvent">
+    <Exec EchoOff="true" Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\scripts\PostBuildDeploy.ps1&quot; -TargetPath &quot;$(TargetPath)&quot; -VaMPath &quot;$(VaMPath)&quot; -ProjectDir &quot;$(MSBuildProjectDirectory)&quot;" WorkingDirectory="$(MSBuildProjectDirectory)" />
+  </Target>
 </Project>

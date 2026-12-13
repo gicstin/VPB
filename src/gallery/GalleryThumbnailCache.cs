@@ -12,8 +12,8 @@ namespace VPB
         private const int CACHE_VERSION = 2;
         private const string CACHE_MAGIC = "VPBCACHE";
         private const int CACHE_HEADER_SIZE = 20;
+        private const string VarCacheKeyPrefix = "VAR:/";
 
-        /// <summary>If <c>gallery_thumbnails.bin</c> exceeds this on open, file is deleted and rebuilt empty (full scan + huge dict OOM/hang).</summary>
         private const long MaxThumbnailCacheFileBytes = 6L * 1024 * 1024 * 1024;
 
         /// <summary>Stop scanning and truncate tail after this many index rows (RAM bound for path strings + dict).</summary>
@@ -49,11 +49,6 @@ namespace VPB
         private Dictionary<string, CacheEntry> index = new Dictionary<string, CacheEntry>(StringComparer.OrdinalIgnoreCase);
         private bool savingDisabled = false;
 
-        /// <summary>
-        /// When true, SaveThumbnail is a no-op. Set from the main thread while the user is
-        /// actively scrolling or thumbnails are loading, to prevent background threads from
-        /// contending on the write lock and stalling disk I/O.
-        /// </summary>
         public volatile bool SavingPaused = false;
 
         private struct CacheEntry
@@ -67,16 +62,19 @@ namespace VPB
             public uint DataCRC32;
         }
 
-        public GalleryThumbnailCache()
+        public GalleryThumbnailCache() : this(Path.Combine(Path.Combine(Directory.GetCurrentDirectory(), "Cache"), "VPB"))
         {
-            string cacheDir = Path.Combine(Path.Combine(Directory.GetCurrentDirectory(), "Cache"), "VPB");
+            CleanCache();
+        }
+
+        internal GalleryThumbnailCache(string cacheDir)
+        {
             if (!Directory.Exists(cacheDir))
             {
                 Directory.CreateDirectory(cacheDir);
             }
             cacheFilePath = Path.Combine(cacheDir, "gallery_thumbnails.bin");
             Initialize();
-            CleanCache();
         }
 
         private uint CalculateCRC32(byte[] data, int offset, int length)
@@ -463,7 +461,6 @@ namespace VPB
         public bool IsPackagePath(string path)
         {
             if (string.IsNullOrEmpty(path)) return false;
-            // Windows drive abs paths contain ":/" (C:/...) — not VaM pkg:/internal.
             if (LocalSceneGallerySupport.IsWindowsDriveAbsolutePath(path)) return false;
             return path.Contains(":/") || path.EndsWith(".var", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
         }
@@ -472,16 +469,11 @@ namespace VPB
         {
             if (string.IsNullOrEmpty(path)) return path;
 
-            // Normalize path separators
             string normalizedPath = path.Replace('\\', '/');
 
-            // Handle .var package paths: AddonPackages/Author.Name.Version.var:/Internal/Path
-            // We want to normalize "AddonPackages/Author.Name.Version.var" and "AllPackages/Author.Name.Version.var"
-            // to a location-independent key like "VAR:/Author.Name.Version:/Internal/Path"
-            
             if (normalizedPath.Contains(":/"))
             {
-                int colonIndex = normalizedPath.IndexOf(":/");
+                int colonIndex = normalizedPath.IndexOf(":/", StringComparison.Ordinal);
                 string pkgPath = normalizedPath.Substring(0, colonIndex);
                 string internalPath = normalizedPath.Substring(colonIndex + 2);
 
@@ -491,7 +483,6 @@ namespace VPB
                     return "VAR:/" + pkgName + ":/" + internalPath;
                 }
             }
-            // Also handle the package file itself being the target (e.g. for scene gallery)
             else if (normalizedPath.EndsWith(".var", StringComparison.OrdinalIgnoreCase) || normalizedPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
             {
                 if (normalizedPath.StartsWith("AddonPackages/", StringComparison.OrdinalIgnoreCase) || 
@@ -504,7 +495,6 @@ namespace VPB
             return normalizedPath;
         }
 
-        /// <summary>Disk index key; optional <c>|tjN</c> suffix separates TurboJPEG scaled thumbnail tiers (N = 2, 4, 8).</summary>
         public string GetThumbnailCacheKey(string path, int turboJpegScaleDenom = 1)
         {
             string k = GetCacheKey(path);
@@ -512,9 +502,6 @@ namespace VPB
             return k + "|tj" + turboJpegScaleDenom;
         }
 
-        /// <summary>
-        /// Drop disk index rows for <paramref name="path"/> (all TurboJPEG tiers) so the next load re-reads the file from disk.
-        /// </summary>
         public void InvalidateThumbnailForPath(string path)
         {
             if (string.IsNullOrEmpty(path)) return;
@@ -534,6 +521,49 @@ namespace VPB
                         if (remove == null) remove = new List<string>(8);
                         remove.Add(k);
                     }
+                }
+                if (remove != null)
+                {
+                    for (int i = 0; i < remove.Count; i++)
+                        index.Remove(remove[i]);
+                }
+            }
+            finally
+            {
+                cacheLock.ExitWriteLock();
+            }
+        }
+
+        public void InvalidateThumbnailsForPackageFiles(HashSet<string> varFileNames)
+        {
+            if (varFileNames == null || varFileNames.Count == 0) return;
+
+            List<string> remove = null;
+            cacheLock.EnterWriteLock();
+            try
+            {
+                foreach (KeyValuePair<string, CacheEntry> kv in index)
+                {
+                    string k = kv.Key;
+                    if (string.IsNullOrEmpty(k) || !k.StartsWith(VarCacheKeyPrefix, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    int nameStart = VarCacheKeyPrefix.Length;
+                    int nameEnd = k.IndexOf(":/", nameStart, StringComparison.Ordinal);
+                    string pkgName;
+                    if (nameEnd >= 0)
+                    {
+                        pkgName = k.Substring(nameStart, nameEnd - nameStart);
+                    }
+                    else
+                    {
+                        int tier = k.IndexOf("|tj", nameStart, StringComparison.Ordinal);
+                        pkgName = tier >= 0 ? k.Substring(nameStart, tier - nameStart) : k.Substring(nameStart);
+                    }
+
+                    if (!varFileNames.Contains(pkgName)) continue;
+                    if (remove == null) remove = new List<string>(64);
+                    remove.Add(k);
                 }
                 if (remove != null)
                 {
@@ -626,18 +656,22 @@ namespace VPB
 
         public void SaveThumbnail(string path, byte[] data, int dataLength, int width, int height, TextureFormat format, long lastWriteTime, int turboJpegScaleDenom = 1)
         {
-            // Checked before acquiring any lock so background threads pay zero cost
-            // when the gallery is actively scrolling or loading thumbnails.
-            if (SavingPaused) return;
+            TrySaveThumbnail(path, data, dataLength, width, height, format, lastWriteTime, turboJpegScaleDenom);
+        }
+
+        internal bool TrySaveThumbnail(string path, byte[] data, int dataLength, int width, int height, TextureFormat format, long lastWriteTime, int turboJpegScaleDenom = 1)
+        {
+            // Checked before locking so background threads pay nothing while gallery is busy.
+            if (SavingPaused) return false;
 
             if (IsPackagePath(path)) lastWriteTime = 0;
-            if (width <= 0 || height <= 0) return;
+            if (width <= 0 || height <= 0 || width != height || data == null || dataLength <= 0 || dataLength > data.Length) return false;
 
             int expected = GetExpectedRawDataSize(width, height, (int)format);
             if (expected > 0 && dataLength < expected)
             {
                 Debug.LogWarning($"GalleryThumbnailCache: Refusing to save thumbnail with insufficient data. {path} {width}x{height} {format} Expected {expected}, got {dataLength}");
-                return;
+                return false;
             }
 
             string key = GetThumbnailCacheKey(path, turboJpegScaleDenom);
@@ -651,8 +685,7 @@ namespace VPB
                 long dataOffset = 0;
                 try
                 {
-                    if (fileStream == null) return;
-                    if (savingDisabled) return;
+                    if (fileStream == null || savingDisabled || SavingPaused) return false;
                     lock (fileIoLock)
                     {
                         if (cacheFormatVersion == 0)
@@ -697,6 +730,7 @@ namespace VPB
                     };
 
                     index[key] = entry;
+                    return true;
                 }
                 catch (Exception ex)
                 {
@@ -721,6 +755,7 @@ namespace VPB
             {
                 cacheLock.ExitWriteLock();
             }
+            return false;
         }
 
         private const int ThumbOutputSize = 256;
@@ -746,12 +781,10 @@ namespace VPB
 
             if (nearSquare)
             {
-                // Center-crop: blit source into square; RawImage uvRect handles sub-pixel precision at display time.
                 Graphics.Blit(sourceTex, squareRT);
             }
             else
             {
-                // Fit entire image inside square, centered, black bars fill the rest.
                 int fitW, fitH;
                 if (ratio > 1f) { fitW = size; fitH = Mathf.Max(1, Mathf.RoundToInt(size / ratio)); }
                 else            { fitH = size; fitW = Mathf.Max(1, Mathf.RoundToInt(size * ratio)); }
@@ -786,6 +819,7 @@ namespace VPB
             if (bytes != null)
             {
                 int td = turboJpegScaleDenom <= 1 ? 1 : TurboJpegNative.NormalizeScaleDenom(turboJpegScaleDenom);
+                while (SavingPaused) yield return null;
                 SaveThumbnail(path, bytes, bytes.Length, size, size, format, lastWriteTime, td);
             }
         }
@@ -810,15 +844,15 @@ namespace VPB
                         string key = kvp.Key;
                         bool keep = false;
 
-                        if (key.StartsWith("VAR:/"))
+                        if (key.StartsWith("VAR:/", StringComparison.Ordinal))
                         {
-                            int secondSlash = key.IndexOf(":/", 5);
+                            int secondSlash = key.IndexOf(":/", 5, StringComparison.Ordinal);
                             string pkgNameWithExt = "";
                             if (secondSlash > 5)
                             {
                                 pkgNameWithExt = key.Substring(5, secondSlash - 5);
                             }
-                            else if (key.EndsWith(".var") || key.EndsWith(".zip"))
+                            else if (key.EndsWith(".var", StringComparison.Ordinal) || key.EndsWith(".zip", StringComparison.Ordinal))
                             {
                                 pkgNameWithExt = key.Substring(5);
                             }
@@ -991,6 +1025,167 @@ namespace VPB
             {
                 try { cacheLock.Dispose(); } catch { }
             }
+        }
+    }
+
+    internal static class VpbVarThumbnailInvalidator
+    {
+        private const int MaxQueuedImagePaths = 20000;
+        private const int MaxDrainPerFrame = 64;
+        private static readonly int[] ThumbnailScaleDenoms = { 1, 2, 4, 8 };
+
+        private static readonly object s_Lock = new object();
+        private static readonly Dictionary<string, long> s_InvalidatedStampByUid = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Queue<string> s_PendingImagePaths = new Queue<string>();
+        private static readonly HashSet<string> s_PendingVarFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static volatile bool s_PendingWork;
+
+        internal static void NotifyPackagesReplaced(IList<VarPackage> changed)
+        {
+            if (changed == null || changed.Count == 0) return;
+
+            HashSet<string> varFileNames = null;
+            List<VarPackage> fresh = null;
+            lock (s_Lock)
+            {
+                for (int i = 0; i < changed.Count; i++)
+                {
+                    VarPackage pkg = changed[i];
+                    if (pkg == null) continue;
+                    string uid = pkg.Uid;
+                    if (string.IsNullOrEmpty(uid)) continue;
+
+                    long stamp;
+                    try { stamp = pkg.LastWriteTime.ToBinary() ^ pkg.Size; }
+                    catch { continue; }
+
+                    long prev;
+                    if (s_InvalidatedStampByUid.TryGetValue(uid, out prev) && prev == stamp) continue;
+                    s_InvalidatedStampByUid[uid] = stamp;
+
+                    string varFile = null;
+                    try { varFile = Path.GetFileName(pkg.Path ?? ""); } catch { }
+                    if (!string.IsNullOrEmpty(varFile))
+                    {
+                        if (varFileNames == null) varFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        varFileNames.Add(varFile);
+                    }
+
+                    if (fresh == null) fresh = new List<VarPackage>();
+                    fresh.Add(pkg);
+                }
+            }
+
+            if (varFileNames != null)
+            {
+                lock (s_Lock)
+                {
+                    foreach (string varFile in varFileNames)
+                        s_PendingVarFileNames.Add(varFile);
+                    s_PendingWork = true;
+                }
+            }
+
+            if (fresh != null) QueueImagePaths(fresh);
+        }
+
+        private static void QueueImagePaths(List<VarPackage> packages)
+        {
+            for (int i = 0; i < packages.Count; i++)
+            {
+                VarPackage pkg = packages[i];
+                string varPath = pkg.Path;
+                if (string.IsNullOrEmpty(varPath)) continue;
+
+                List<string> names;
+                List<long> ticks;
+                List<long> sizes;
+                if (!pkg.TryGetCachedFileEntryData(out names, out ticks, out sizes) || names == null) continue;
+
+                for (int n = 0; n < names.Count; n++)
+                {
+                    string internalPath = names[n];
+                    if (!IsImagePath(internalPath)) continue;
+                    lock (s_Lock)
+                    {
+                        if (s_PendingImagePaths.Count >= MaxQueuedImagePaths) return;
+                        s_PendingImagePaths.Enqueue(varPath + ":/" + internalPath);
+                        s_PendingWork = true;
+                    }
+                }
+            }
+        }
+
+        private static bool IsImagePath(string internalPath)
+        {
+            if (string.IsNullOrEmpty(internalPath)) return false;
+            return internalPath.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
+                || internalPath.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)
+                || internalPath.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static void DrainMainThread()
+        {
+            if (!s_PendingWork) return;
+
+            HashSet<string> varFileNames = null;
+            lock (s_Lock)
+            {
+                if (s_PendingVarFileNames.Count > 0)
+                {
+                    varFileNames = new HashSet<string>(s_PendingVarFileNames, StringComparer.OrdinalIgnoreCase);
+                    s_PendingVarFileNames.Clear();
+                }
+            }
+
+            if (varFileNames != null)
+            {
+                try
+                {
+                    GalleryThumbnailCache inst = GalleryThumbnailCache.Instance;
+                    if (inst != null) inst.InvalidateThumbnailsForPackageFiles(varFileNames);
+                }
+                catch { }
+            }
+
+            for (int i = 0; i < MaxDrainPerFrame; i++)
+            {
+                string imgPath;
+                lock (s_Lock)
+                {
+                    if (s_PendingImagePaths.Count == 0)
+                    {
+                        s_PendingWork = s_PendingVarFileNames.Count > 0;
+                        return;
+                    }
+                    imgPath = s_PendingImagePaths.Dequeue();
+                }
+                ClearInMemoryThumbnail(imgPath);
+            }
+        }
+
+        private static void ClearInMemoryThumbnail(string imgPath)
+        {
+            try
+            {
+                if (CustomImageLoaderThreaded.singleton != null)
+                {
+                    for (int i = 0; i < ThumbnailScaleDenoms.Length; i++)
+                    {
+                        int d = ThumbnailScaleDenoms[i];
+                        CustomImageLoaderThreaded.singleton.ClearCacheThumbnail(imgPath, d, false);
+                        CustomImageLoaderThreaded.singleton.ClearCacheThumbnail(imgPath, d, true);
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                if (ImageLoaderThreaded.singleton != null)
+                    ImageLoaderThreaded.singleton.ClearCacheThumbnail(imgPath);
+            }
+            catch { }
         }
     }
 }

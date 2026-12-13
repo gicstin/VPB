@@ -1,4 +1,4 @@
-﻿using SimpleJSON;
+using SimpleJSON;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -8,36 +8,42 @@ using System.Text.RegularExpressions;
 
 namespace VPB
 {
-	/// <summary>
-	/// Utility class for extracting dependencies from JSON metadata.
-	/// Used by both VAR packages and scene JSON files.
-	/// </summary>
 	public static class DependencyExtractor
 	{
-		// Regex pattern for matching dependency references: Author.Name.version
-		// Use word boundary before and negative lookahead after to avoid matching file extensions (.dll, .cs, etc)
-		// Note: real-world UIDs can start with digits and may contain '-' in the name.
-		private static readonly Regex DepPattern = new Regex(@"\b([A-Za-z0-9_][A-Za-z0-9_-]*)\.([A-Za-z0-9_][A-Za-z0-9_-]*)\.(latest|min\d+|\d+)(?![A-Za-z0-9_-])", RegexOptions.Compiled);
+		private const string Word = @"[A-Za-z0-9_][A-Za-z0-9_-]*";
+		private const string PackageVersion = @"\.(?<name>" + Word + @")\.(?<version>latest|min\d+|\d+)";
+		private const string SpacedUid = @"(?<author>" + Word + @"(?: +" + Word + @")+)" + PackageVersion;
+		private static readonly Regex BareSpacedUid = new Regex("^" + SpacedUid + @"\z", RegexOptions.Compiled);
+		private static readonly Regex DepPattern = new Regex(
+			@"(?:^|(?<=[""'/\\]))" + SpacedUid + @"(?=:/|""\s*:|\.var\b)"
+			+ @"|""(?i:uid)""\s*:\s*""" + SpacedUid + @"(?="")"
+			+ @"|\b(?<author>" + Word + ")" + PackageVersion + @"(?![A-Za-z0-9_-])", RegexOptions.Compiled);
 
-		/// <summary>
-		/// Recursively walks every string value in a JSONNode and extracts dependency references.
-		/// </summary>
 		public static void ScanAllStringsForDependencies(JSONNode node, HashSet<string> dependencies)
 		{
 			if (node == null) return;
 
-			// Try to interpret as object
 			var obj = node.AsObject;
 			if (obj != null)
 			{
 				foreach (string key in obj.Keys)
 				{
-					ScanAllStringsForDependencies(obj[key], dependencies);
+					JSONNode child = obj[key];
+					if (string.Equals(key, "uid", StringComparison.OrdinalIgnoreCase) && child != null && !string.IsNullOrEmpty(child.Value))
+					{
+						Match bare = BareSpacedUid.Match(child.Value);
+						if (bare.Success)
+						{
+							if (IsValidDepMatch(bare.Groups["author"].Value, bare.Groups["name"].Value, bare.Groups["version"].Value))
+								dependencies.Add(child.Value);
+							continue;
+						}
+					}
+					ScanAllStringsForDependencies(child, dependencies);
 				}
 				return;
 			}
 
-			// Try to interpret as array
 			var arr = node.AsArray;
 			if (arr != null)
 			{
@@ -54,11 +60,12 @@ namespace VPB
 				ExtractDependenciesWithRegex(value, dependencies);
 		}
 
-		/// <summary>
-		/// Applies the dep regex to a string and adds all valid matches to the set.
-		/// Matches pattern: Author.Name.version (e.g., "MacGruber.Life.latest" or "vs1.vs1_H102.1")
-		/// </summary>
 		public static void ExtractDependenciesWithRegex(string value, HashSet<string> dependencies)
+		{
+			ExtractDependenciesWithRegex(value, dependencies, 0, int.MaxValue);
+		}
+
+		private static void ExtractDependenciesWithRegex(string value, HashSet<string> dependencies, int previousEnd, int scanEnd)
 		{
 			if (string.IsNullOrEmpty(value))
 				return;
@@ -67,9 +74,12 @@ namespace VPB
 			{
 				foreach (Match m in DepPattern.Matches(value))
 				{
-					var author = m.Groups[1].Value;
-					var name = m.Groups[2].Value;
-					var version = m.Groups[3].Value;
+					int end = m.Index + m.Length;
+					if (end <= previousEnd) continue;
+					if (end > scanEnd) break;
+					var author = m.Groups["author"].Value;
+					var name = m.Groups["name"].Value;
+					var version = m.Groups["version"].Value;
 
 					if (IsValidDepMatch(author, name, version))
 						dependencies.Add($"{author}.{name}.{version}");
@@ -78,10 +88,7 @@ namespace VPB
 			catch { }
 		}
 
-		/// <summary>
-		/// Validates a regex match: both author and name must contain at least one letter.
-		/// Version must be "latest", "minN", or start with a digit.
-		/// </summary>
+		/// <summary>Validates a regex match: both author and name must contain at least one letter.</summary>
 		public static bool IsValidDepMatch(string author, string name, string version)
 		{
 			// Version must be "latest", "minN", or start with a digit
@@ -95,7 +102,6 @@ namespace VPB
 			if (!author.Any(char.IsLetter) || !name.Any(char.IsLetter))
 				return false;
 
-			// Reject if author or name is a known file extension
 			var ext = new[] { "dll", "cs", "exe", "jpg", "png", "json", "var", "bat", "cmd", "sh", "ps1" };
 			if (ext.Contains(author, StringComparer.OrdinalIgnoreCase) ||
 				ext.Contains(name, StringComparer.OrdinalIgnoreCase))
@@ -104,11 +110,7 @@ namespace VPB
 			return true;
 		}
 
-		/// <summary>
-		/// Fast extraction of dependency patterns from raw text using regex only.
-		/// Skips JSON parsing for performance on large scene files.
-		/// Uses a timeout to prevent regex backtracking on pathological inputs.
-		/// </summary>
+		/// <summary>Fast extraction of dependency patterns from raw text using regex only.</summary>
 		public static HashSet<string> ExtractDependenciesFromRawText(string content)
 		{
 			HashSet<string> dependencies = new HashSet<string>();
@@ -121,13 +123,12 @@ namespace VPB
 
 				foreach (Match m in DepPattern.Matches(content))
 				{
-					// Safety timeout: if regex is taking too long, stop
 					if (sw.ElapsedMilliseconds > 500)
 						break;
 
-					var author = m.Groups[1].Value;
-					var name = m.Groups[2].Value;
-					var version = m.Groups[3].Value;
+					var author = m.Groups["author"].Value;
+					var name = m.Groups["name"].Value;
+					var version = m.Groups["version"].Value;
 
 					if (IsValidDepMatch(author, name, version))
 					{
@@ -145,11 +146,6 @@ namespace VPB
 			return dependencies;
 		}
 
-		/// <summary>
-		/// Extract dependencies from a text file without loading it all into memory.
-		/// Reads incrementally and feeds the regex scanner with a small overlap window
-		/// to avoid missing matches that cross buffer boundaries.
-		/// </summary>
 		public static HashSet<string> ExtractDependenciesFromFile(string filePath, int maxDependencies = 150, int maxMilliseconds = 1500)
 		{
 			HashSet<string> dependencies = new HashSet<string>();
@@ -161,7 +157,7 @@ namespace VPB
 
 				// Keep some overlap between chunks to avoid losing matches at boundaries.
 				const int overlapChars = 512;
-				const int bufferChars = 64 * 1024; // 64Ki chars (~128KB)
+				const int bufferChars = 64 * 1024;
 				char[] buffer = new char[bufferChars];
 				string tail = "";
 
@@ -176,7 +172,9 @@ namespace VPB
 						if (read <= 0) break;
 
 						string chunk = tail + new string(buffer, 0, read);
-						ExtractDependenciesWithRegex(chunk, dependencies);
+						int previousEnd = Math.Max(0, tail.Length - overlapChars / 2);
+						int scanEnd = reader.EndOfStream ? chunk.Length : Math.Max(0, chunk.Length - overlapChars / 2);
+						ExtractDependenciesWithRegex(chunk, dependencies, previousEnd, scanEnd);
 
 						if (chunk.Length > overlapChars)
 							tail = chunk.Substring(chunk.Length - overlapChars, overlapChars);
@@ -193,11 +191,6 @@ namespace VPB
 			return dependencies;
 		}
 
-		/// <summary>
-		/// Extracts all dependencies from a JSON string.
-		/// Fast mode: only checks explicit "dependencies" key (for performance).
-		/// Slow mode: recursively scans all strings for embedded dependency patterns.
-		/// </summary>
 		public static HashSet<string> ExtractDependenciesFromJson(string jsonContent, bool fastModeOnly = true)
 		{
 			HashSet<string> dependencies = new HashSet<string>();
@@ -207,7 +200,6 @@ namespace VPB
 				JSONNode root = JSON.Parse(jsonContent);
 				if (root != null)
 				{
-					// First try explicit "dependencies" key (fast)
 					JSONClass depObj = root["dependencies"].AsObject;
 					if (depObj != null)
 					{
@@ -220,7 +212,6 @@ namespace VPB
 						}
 					}
 
-					// Recursively scan all strings for embedded dependency patterns
 					if (!fastModeOnly)
 					{
 						ScanAllStringsForDependencies(root, dependencies);
@@ -235,9 +226,6 @@ namespace VPB
 			return dependencies;
 		}
 
-		/// <summary>
-		/// Recursively extracts dependencies from nested dependencies objects.
-		/// </summary>
 		private static void ExtractDependenciesFromDependenciesObject(JSONClass jc, HashSet<string> depends)
 		{
 			foreach (string key in jc.Keys)

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -6,8 +6,6 @@ using UnityEngine.EventSystems;
 
 namespace VPB
 {
-    /// <summary>Commits a deferred settings slider's value when the drag/click is released.
-    /// Lives on the slider host alongside the Slider so it receives the same pointer-up/end-drag events.</summary>
     internal sealed class SettingsSliderReleaseCommit : MonoBehaviour, IPointerUpHandler, IEndDragHandler
     {
         public Action OnRelease;
@@ -77,8 +75,6 @@ namespace VPB
         }
     }
 
-    /// <summary>Pointer-down, not Button.onClick — VR laser + ScrollRect drag often cancels click.
-    /// Do not add IDragHandler: steals list drag and drops idle-rim restore on pointer-exit.</summary>
     internal sealed class SettingsPointerDownAction : MonoBehaviour, IPointerDownHandler
     {
         public Action OnDown;
@@ -108,9 +104,6 @@ namespace VPB
         {
             public string Key;
             public string GroupKey;
-            /// <summary>Authoring sub-classifier. After <c>RemapSettingDefinitionGroups</c> this holds the
-            /// fine-grained group key (e.g. <c>hover</c>) used for behavioural special-cases; the legacy
-            /// <c>categories</c> group also uses it pre-remap to pick <c>options</c> vs <c>visibility</c>.</summary>
             public string SubGroupKey;
             public string Label;
             public string Tooltip;
@@ -127,22 +120,17 @@ namespace VPB
             public int Decimals;
             public bool AllowNegative;
 
-            /// <summary>Slider only: when true, the live value is shown while dragging but
-            /// <see cref="SetFloat"/> is committed on pointer/drag release. Used by settings whose
-            /// change rebuilds the settings list rows (UI scale) — applying live would destroy the
-            /// slider mid-drag and drop the gesture.</summary>
+            /// <summary>Slider only: when true, the live value is shown while dragging but SetFloat is committed on pointer/drag release.</summary>
             public bool DeferLiveApply;
 
             public string[] Options;
             public Func<string> GetString;
             public Action<string> SetString;
 
-            /// <summary>When non-null and returns false, row omitted from settings list (e.g. slider hidden until parent toggle on).</summary>
             public Func<bool> RowVisible;
             public bool WrapValue;
             public bool SingleLine;
 
-            /// <summary>Fired when a Button-type row is clicked (primary or secondary click).</summary>
             public Action OnAction;
             public Func<bool> ActionEnabled;
 
@@ -151,7 +139,6 @@ namespace VPB
             public Func<Color> GetColor;
             public Action<Color> SetColor;
 
-            /// <summary>True when this row has a factory default and may show Reset.</summary>
             public bool HasDefault;
             public bool DefaultBool;
             public float DefaultFloat;
@@ -217,10 +204,6 @@ namespace VPB
             _internalSettingsDefsCacheSig = int.MinValue;
         }
 
-        // ── Settings group consolidation ──
-        // Each row's original fine-grained group key is mapped onto one of a small set of broad
-        // groups shown as a single layer of top-level settings tabs (no sub-tabs). row[0] is the
-        // displayed group key; row[1..] are the fine keys folded into it, in authoring order.
         private static readonly string[][] SettingsGroupStructure = new[]
         {
             new[] { "appearance",      "visuals", "hover" },
@@ -235,7 +218,7 @@ namespace VPB
             new[] { "performance",     "performance", "plugin_zstd", "plugin_scan_whitelist" },
             new[] { "troubleshooting", "diag_logs" },
             new[] { "updater",         "updater" },
-            new[] { "maintenance",     "helpers", "ba_migration" },
+            new[] { "maintenance",     "helpers", "pkg_versions", "ba_migration", "plugin_insights" },
         };
 
         private static Dictionary<string, string> _settingsFineToGroup;
@@ -275,7 +258,6 @@ namespace VPB
             }
         }
 
-        /// <summary>Toggle chip label. Canonical ON/OFF stay as stored state; display follows locale.</summary>
         private static string FormatSettingsToggleLabel(bool on)
         {
             return on
@@ -283,8 +265,6 @@ namespace VPB
                 : VPBTranslation.T("settings.toggle.off", "OFF");
         }
 
-        /// <summary>Cycle chip label. Stored option strings stay English; display is translated.
-        /// English keeps compact uppercase chips; other locales use natural script (no forced caps).</summary>
         private static string FormatSettingsCycleOption(string value)
         {
             string display = TranslateSettingsCycleOption(value);
@@ -434,7 +414,6 @@ namespace VPB
             return value;
         }
 
-        /// <summary>Atlas role for settings group chips. Label stays primary; glyph is redundant landmark.</summary>
         private static string SettingsGroupIcon(string key)
         {
             switch (key)
@@ -476,17 +455,9 @@ namespace VPB
         }
 
 #if DEBUG
-        // Fine keys already flagged as unmapped, so the dev warning fires at most once per key
-        // (the remap runs on every settings-defs cache rebuild).
         private static HashSet<string> _settingsUnmappedFineWarned;
 #endif
 
-        /// <summary>Re-point each definition's GroupKey onto its single-layer display group. The fine
-        /// key is preserved in SubGroupKey (used only for the hover live-preview special-case). The
-        /// legacy two-level "categories" group is split into "cat_general" (-> Browsing) and
-        /// "cat_visibility" (-> its own tab). A missing/unmapped key falls back to "maintenance" so no
-        /// setting is ever left without a group; in DEBUG this is reported once per key so a new fine
-        /// group is added to <see cref="SettingsGroupStructure"/> rather than silently absorbed.</summary>
         private void RemapSettingDefinitionGroups(List<InternalSettingDefinition> defs)
         {
             if (defs == null) return;
@@ -525,7 +496,7 @@ namespace VPB
 
         private int ComputeInternalSettingsDefsCacheSignature()
         {
-            int sig = 0;
+            int sig = DependencySkipRules.Saved.Revision;
             try
             {
                 string loc = VPBTranslation.CurrentLocale;
@@ -683,11 +654,19 @@ namespace VPB
             public bool EnableDragDrop;
             public bool GalleryAutoGenderFilter;
             public bool GalleryCollapseOnSceneLaunch;
+            public bool GalleryRememberRatingFilter;
+            public int GalleryLastRatingPresenceFilterMode;
+            public bool GalleryApplyDefaultFilterPresetOnStart;
             public bool ClothingReplaceUseGeometry;
             public int ClothingReplaceStrictness;
             public bool VerticalMoveKeysEnabled;
+            public bool OutlinerZUpAxes;
+            public bool OutlinerAutoTargets;
+            public bool OutlinerTargetsRootOnly;
             public bool DataPackLookapediaEnabled;
             public bool DataPackHubTagsEnabled;
+            public string HubFetchMissingMode;
+            public int HubFetchMissingMaxMB;
             public bool RequireDragHoldBeforeMove;
             public float DragHoldThreshold;
             public float HoldToLaunchHoldSeconds;
@@ -719,6 +698,7 @@ namespace VPB
             public bool GalleryGridLabelsEnabled;
             public bool GalleryGridLabelsAutoHideAtHighDensity;
             public bool GalleryGridHoverBadgesEnabled;
+            public bool GalleryDepStatusBadgeEnabled;
             public float GalleryGridLabelFontSize;
             public float GalleryGridSpacingX;
             public float GalleryGridSpacingY;
@@ -766,6 +746,8 @@ namespace VPB
             public string PluginClearConsoleKey;
             public bool PluginDownscale8kTo4k;
             public bool PluginScanWhitelistEnabled;
+            public bool PluginForceLatestAllDependencies;
+            public bool PluginForceExactPackageVersions;
             public string[] ShortcutPatterns;
             public bool ShortcutsRequireWindowFocus;
             public bool ShortcutsNeedVisiblePane;
@@ -1174,20 +1156,40 @@ namespace VPB
                 Key = "datapacks.lookapedia", GroupKey = "plugin_datapacks",
                 Label = VPBTranslation.T("settings.datapack_lookapedia", "Look-A-Pedia lookalike data"),
                 Tooltip = VPBTranslation.T("settings.tip.datapack_lookapedia",
-                    "Imports the shipped Look-A-Pedia community database and matches it against packages in your library. Adds a Looks like section at the top of the Tags list — click a name, no syntax. Type a character name in gallery search to find misnamed looks. Select an item to see Looks like in the detail strip. Shares Hub resource ids with the Hub data pack, so a Look-A-Pedia row with no filename still attaches when Hub knows the var. looks: / hubtag: / lap: still work for experts. Turning this off deletes the imported rows."),
+                    "Matches Look-A-Pedia names to packages in your library. On first launch VPB fetches the catalog and keeps it locally for offline browsing. Later updates are manual. Adds a Looks like section at the top of the Tags list — click a name, no syntax. Type a character name in gallery search to find misnamed looks. Select an item to see Looks like in the detail strip. Shares Hub resource ids with the Hub data pack, so a Look-A-Pedia row with no filename still attaches when Hub knows the var. looks: / hubtag: / lap: still work for experts. Turning this off deletes the imported rows."),
                 ControlType = InternalSettingControlType.Toggle, GetBool = () => VPBConfig.Instance.DataPackLookapediaEnabled,
                 SetBool = v => {
                     VPBConfig.Instance.DataPackLookapediaEnabled = v;
                     RequestDataPackSync();
+                    if (v) VpbLookapediaUpdate.Start(Gallery.singleton, false);
                     VPBConfig.Instance.TriggerChange();
                 }
             });
             defs.Add(new InternalSettingDefinition {
+                Key = "datapacks.lookapediaUpdate", GroupKey = "plugin_datapacks",
+                Label = LookapediaActionLabel(false),
+                Tooltip = VPBTranslation.T("settings.tip.datapack_lookapedia_update",
+                    "Fetch the latest lookalikes and update your filters. This may take a minute. VPB checks automatically on first launch only."),
+                ControlType = InternalSettingControlType.Button,
+                RowVisible = () => VPBConfig.Instance.DataPackLookapediaEnabled,
+                ActionEnabled = () => !VpbLookapediaUpdate.Running,
+                OnAction = () => ConfirmLookapediaAction(false, LookapediaSettingsConfirmHost())
+            });
+            defs.Add(new InternalSettingDefinition {
+                Key = "datapacks.lookapediaClear", GroupKey = "plugin_datapacks",
+                Label = LookapediaActionLabel(true),
+                Tooltip = LookapediaActionWarning(true),
+                ControlType = InternalSettingControlType.Button,
+                RowVisible = () => VPBConfig.Instance.DataPackLookapediaEnabled,
+                ActionEnabled = () => !VpbLookapediaUpdate.Running,
+                OnAction = () => ConfirmLookapediaAction(true, LookapediaSettingsConfirmHost())
+            });
+            defs.Add(new InternalSettingDefinition {
                 Key = "datapacks.lookapediaStatus", GroupKey = "plugin_datapacks",
                 Label = VPBTranslation.T("settings.datapack_lookapedia_status", "Look-A-Pedia pack status"),
-                Tooltip = VPBTranslation.T("settings.tip.datapack_lookapedia_status", "Version of the shipped pack, how many entries it holds, and how many of them matched a package you actually have."),
+                Tooltip = VPBTranslation.T("settings.tip.datapack_lookapedia_status", "Version of the saved Look-A-Pedia catalog, entry count and matches in your library."),
                 ControlType = InternalSettingControlType.ReadOnlyText,
-                GetString = () => VpbDataPackService.StatusLineFor(VpbDataPackService.PackIndexLookapedia),
+                GetString = () => VpbLookapediaUpdate.Status ?? VpbDataPackService.StatusLineFor(VpbDataPackService.PackIndexLookapedia),
                 RowVisible = () => VPBConfig.Instance.DataPackLookapediaEnabled
             });
             defs.Add(new InternalSettingDefinition {
@@ -1326,6 +1328,98 @@ namespace VPB
             });
 
             defs.Add(new InternalSettingDefinition {
+                Key = "desktop.outlinerRailWidth", GroupKey = "desktop",
+                Label = VPBTranslation.T("settings.outliner.rail_width", "Scene Overview rail width"),
+                Tooltip = VPBTranslation.T("settings.tip.outliner.rail_width",
+                    "Width of the Scene Overview when docked as a side rail. Drag the inner edge of the rail to change it live."),
+                ControlType = InternalSettingControlType.Slider,
+                GetFloat = () => VPBConfig.Instance != null
+                    ? VPBConfig.ClampOutlinerWidth(VPBConfig.Instance.OutlinerWidth)
+                    : GalleryUiDesignTokens.OutlinerRailWidthRef,
+                SetFloat = v =>
+                {
+                    if (VPBConfig.Instance == null) return;
+                    VPBConfig.Instance.OutlinerWidth = VPBConfig.ClampOutlinerWidth(v);
+                    ApplyOutlinerLayout();
+                },
+                Min = GalleryUiDesignTokens.OutlinerRailMinWidthRef,
+                Max = GalleryUiDesignTokens.OutlinerRailMaxWidthRef,
+                Step = 10f,
+                Decimals = 0
+            });
+            defs.Add(new InternalSettingDefinition {
+                Key = "desktop.outlinerZUpAxes", GroupKey = "desktop",
+                Label = VPBTranslation.T("settings.outliner.zup_axes", "Scene Overview: Z is up"),
+                Tooltip = VPBTranslation.T("settings.tip.outliner.zup_axes",
+                    "Label the transform rows the DAZ/Blender way — Z for height, Y for depth. Display only; the scene itself is unchanged."),
+                ControlType = InternalSettingControlType.Toggle,
+                GetBool = () => VPBConfig.Instance != null && VPBConfig.Instance.OutlinerZUpAxes,
+                SetBool = v =>
+                {
+                    if (VPBConfig.Instance == null) return;
+                    VPBConfig.Instance.OutlinerZUpAxes = v;
+                    VPBConfig.Instance.TriggerChange();
+                    InvalidateOutlinerCards();
+                    RebuildOutlinerInspector();
+                }
+            });
+
+            defs.Add(new InternalSettingDefinition {
+                Key = "desktop.outlinerAutoTargets", GroupKey = "desktop",
+                Label = VPBTranslation.T("settings.outliner.auto_targets", "Scene Overview: show targets while editing"),
+                Tooltip = VPBTranslation.T("settings.tip.outliner.auto_targets",
+                    "Switch VaM to Edit mode and light up the move targets when you pick an atom in the Scene Overview, and flash them while you nudge one. Turn off to leave VaM's target state alone."),
+                ControlType = InternalSettingControlType.Toggle,
+                GetBool = () => VPBConfig.Instance != null && VPBConfig.Instance.OutlinerAutoTargets,
+                SetBool = v =>
+                {
+                    if (VPBConfig.Instance == null) return;
+                    VPBConfig.Instance.OutlinerAutoTargets = v;
+                    VPBConfig.Instance.TriggerChange();
+                }
+            });
+            defs.Add(new InternalSettingDefinition {
+                Key = "desktop.outlinerTargetsRootOnly", GroupKey = "desktop",
+                Label = VPBTranslation.T("settings.outliner.targets_root_only", "Scene Overview: root target only"),
+                Tooltip = VPBTranslation.T("settings.tip.outliner.targets_root_only",
+                    "When targets are limited to the selection, show just the atom's root control instead of every body controller."),
+                ControlType = InternalSettingControlType.Toggle,
+                GetBool = () => VPBConfig.Instance != null && VPBConfig.Instance.OutlinerTargetsRootOnly,
+                SetBool = v =>
+                {
+                    if (VPBConfig.Instance == null) return;
+                    VPBConfig.Instance.OutlinerTargetsRootOnly = v;
+                    VPBConfig.Instance.TriggerChange();
+                }
+            });
+            defs.Add(new InternalSettingDefinition {
+                Key = "desktop.outlinerIncludeParkedTargets", GroupKey = "desktop",
+                Label = VPBTranslation.T("settings.outliner.parked_targets", "Scene Overview: include parked targets"),
+                Tooltip = VPBTranslation.T("settings.tip.outliner.parked_targets",
+                    "VaM's 'hide inactive targets' preference, inverted. On shows every controller including parked ones; off hides the ones VaM considers inactive."),
+                ControlType = InternalSettingControlType.Toggle,
+                GetBool = () => !VPB.Outliner.OutlinerTargets.HideInactiveTargets(),
+                SetBool = v =>
+                {
+                    VPB.Outliner.OutlinerTargets.SetHideInactiveTargets(!v);
+                    ApplyOutlinerTargets(true);
+                }
+            });
+            defs.Add(new InternalSettingDefinition {
+                Key = "desktop.outlinerShowHiddenAtoms", GroupKey = "desktop",
+                Label = VPBTranslation.T("settings.outliner.show_hidden_atoms", "Scene Overview: show hidden atoms"),
+                Tooltip = VPBTranslation.T("settings.tip.outliner.show_hidden_atoms",
+                    "VaM's 'show hidden atoms' preference. On lists atoms flagged hidden in the tree and lets their targets show."),
+                ControlType = InternalSettingControlType.Toggle,
+                GetBool = () => VPB.Outliner.OutlinerTargets.ShowHiddenAtoms(),
+                SetBool = v =>
+                {
+                    VPB.Outliner.OutlinerTargets.SetShowHiddenAtoms(v);
+                    QueueOutlinerRebuild();
+                }
+            });
+
+            defs.Add(new InternalSettingDefinition {
                 Key = "desktop.fixedEnforceDockEnabled", GroupKey = "desktop", Label = VPBTranslation.T("settings.desktop.fixed_enforce_dock", "Always enforce fixed dock side"),
                 Tooltip = VPBTranslation.T("settings.tip.desktop.fixed_enforce_dock", "When enabled, dock side ignores which anchor button you click."),
                 ControlType = InternalSettingControlType.Toggle, GetBool = () => VPBConfig.Instance.DesktopFixedEnforceDockSide,
@@ -1403,12 +1497,7 @@ namespace VPB
                 ControlType = InternalSettingControlType.Cycle,
                 Options = new[] { "Compound", "Isolate" },
                 GetString = () => VPBConfig.NormalizeGalleryUserTagFilterCombineMode(VPBConfig.Instance.GalleryUserTagFilterCombineMode),
-                SetString = v => {
-                    VPBConfig.Instance.GalleryUserTagFilterCombineMode = VPBConfig.NormalizeGalleryUserTagFilterCombineMode(v);
-                    VPBConfig.Instance.TriggerChange();
-                    try { RefreshFiles(true, false, false, "user_tag_filter_combine"); } catch { }
-                    try { UpdateTabs(); } catch { }
-                }
+                SetString = value => SetUserTagFilterCombineMode(value, false)
             });
             defs.Add(new InternalSettingDefinition {
                 Key = "lists.scrollButtons", GroupKey = "lists", Label = VPBTranslation.T("settings.gallery_scroll_buttons", "VR scroll buttons"),
@@ -1474,6 +1563,36 @@ namespace VPB
                     VPBConfig.Instance.TriggerChange();
                     try { UpdateTabs(); } catch { }
                 }
+            });
+            AppendPackageVersionSettingDefinitions(defs);
+            defs.Add(new InternalSettingDefinition {
+                Key = "helpers.hubFetchMissingMode", GroupKey = "helpers",
+                Label = VPBTranslation.T("settings.hub_fetch_missing_mode", "Fetch missing packages from the Hub"),
+                Tooltip = VPBTranslation.T("settings.tip.hub_fetch_missing_mode", "Before launching an item, download the packages it needs but you do not have. Ask = show what would be downloaded first. Always = download without asking. Dependencies of the downloads are resolved too. Needs the Hub enabled in VaM."),
+                ControlType = InternalSettingControlType.Cycle,
+                Options = new[] { "Off", "Ask", "Always" },
+                GetString = () => VpbHubDependencyFetcher.NormalizeMode(VPBConfig.Instance.HubFetchMissingMode),
+                SetString = v => {
+                    VPBConfig.Instance.HubFetchMissingMode = VpbHubDependencyFetcher.NormalizeMode(v);
+                    try { VPBConfig.Instance.Save(false); } catch { }
+                    VPBConfig.Instance.TriggerChange();
+                },
+                DefaultString = "Ask", HasDefault = true
+            });
+            defs.Add(new InternalSettingDefinition {
+                Key = "helpers.hubFetchMissingMaxMB", GroupKey = "helpers",
+                Label = VPBTranslation.T("settings.hub_fetch_missing_max_mb", "Hub download limit (MB; 0 = no limit)"),
+                Tooltip = VPBTranslation.T("settings.tip.hub_fetch_missing_max_mb", "Largest total download the automatic fetch may start. Set 0 for no limit. Over the limit, Ask still lets you accept; Always skips the fetch and loads without the missing packages. Always also skips packages whose sizes the Hub does not report."),
+                ControlType = InternalSettingControlType.Slider,
+                GetFloat = () => VPBConfig.Instance.HubFetchMissingMaxMB,
+                SetFloat = v => {
+                    VPBConfig.Instance.HubFetchMissingMaxMB = Mathf.Clamp(Mathf.RoundToInt(v), 0, 20000);
+                    try { VPBConfig.Instance.Save(false); } catch { }
+                    VPBConfig.Instance.TriggerChange();
+                },
+                Min = 0f, Max = 10000f, Step = 50f, Decimals = 0,
+                DefaultFloat = 1500f, HasDefault = true,
+                RowVisible = () => VpbHubDependencyFetcher.AutoFetchEnabled
             });
             defs.Add(new InternalSettingDefinition {
                 Key = "helpers.consolidateCreatorNames", GroupKey = "helpers",
@@ -1614,6 +1733,66 @@ namespace VPB
                 }
             });
             defs.Add(new InternalSettingDefinition {
+                Key = "insights.open", GroupKey = "plugin_insights",
+                Label = VPBTranslation.T("settings.insights.open", "Open Package Insights"),
+                Tooltip = VPBTranslation.T("settings.tip.insights.open",
+                    "Integrity findings, undeclared dependencies, bundled plugin code, and a search for which package holds a given file."),
+                ControlType = InternalSettingControlType.Button,
+                OnAction = () => { try { ShowInsightsFloat(null, InsightsFloatTab.Overview); } catch { } }
+            });
+            defs.Add(new InternalSettingDefinition {
+                Key = "insights.autoScan", GroupKey = "plugin_insights",
+                Label = VPBTranslation.T("settings.insights.auto_scan", "Scan packages at startup"),
+                Tooltip = VPBTranslation.T("settings.tip.insights.auto_scan",
+                    "Off by default. When ON, VPB reads each package once shortly after launch to collect findings. It runs on a background thread at low priority and skips packages that have not changed since the last scan."),
+                ControlType = InternalSettingControlType.Toggle,
+                GetBool = () => VPBConfig.Instance.InsightsAutoScan,
+                SetBool = v => { VPBConfig.Instance.InsightsAutoScan = v; VPBConfig.Instance.TriggerChange(); }
+            });
+            defs.Add(new InternalSettingDefinition {
+                Key = "plugin.loadBlockRules", GroupKey = "plugin_insights",
+                Label = PluginBlockEditorTitle(),
+                Tooltip = VPBTranslation.T("gallery.pluginblock.tip", "Choose which plugin scripts VPB should skip when loading."),
+                ControlType = InternalSettingControlType.Button,
+                ActionLabel = () => VPBTranslation.T("settings.row.manage", "MANAGE"),
+                OnAction = () => OpenPluginBlockEditor(_settingsFloatPanelRT, null)
+            });
+            defs.Add(new InternalSettingDefinition {
+                Key = "insights.confirmUnreviewed", GroupKey = "plugin_insights",
+                Label = VPBTranslation.T("settings.insights.confirm_unreviewed", "Confirm before loading unreviewed plugin code"),
+                Tooltip = VPBTranslation.T("settings.tip.insights.confirm_unreviewed",
+                    "When ON, launching a scene from a package that bundles scripts, a DLL or an assetbundle you have not marked reviewed opens the report first. The second attempt proceeds."),
+                ControlType = InternalSettingControlType.Toggle,
+                GetBool = () => VPBConfig.Instance.InsightsConfirmUnreviewedPlugins,
+                SetBool = v => { VPBConfig.Instance.InsightsConfirmUnreviewedPlugins = v; VPBConfig.Instance.TriggerChange(); }
+            });
+            defs.Add(new InternalSettingDefinition {
+                Key = "insights.rescan", GroupKey = "plugin_insights",
+                Label = VPBTranslation.T("settings.insights.rescan", "Rescan all packages now"),
+                Tooltip = VPBTranslation.T("settings.tip.insights.rescan",
+                    "Ignores cached results and reads every package again. Use after editing the keyword list."),
+                ControlType = InternalSettingControlType.Button,
+                OnAction = () => { try { InsightsStartFullScan(true); } catch { } },
+                ActionEnabled = () => !VpbPackageInsightScanner.IsRunning
+            });
+            defs.Add(new InternalSettingDefinition {
+                Key = "insights.keywords", GroupKey = "plugin_insights",
+                Label = VPBTranslation.T("settings.insights.keywords", "Create editable script keyword file"),
+                Tooltip = VPBTranslation.T("settings.tip.insights.keywords",
+                    "Writes the built-in keyword list to Saves/PluginData/VPB/insight_keywords.txt so you can add or remove entries. Rescan afterwards to apply."),
+                ControlType = InternalSettingControlType.Button,
+                OnAction = () =>
+                {
+                    string path;
+                    if (VpbInsightKeywords.TryWriteDefaultUserFile(out path))
+                        ShowTemporaryStatus(string.Format(
+                            VPBTranslation.T("insights.status.keywords_written", "Keyword list written to {0}"), path), 5f);
+                    else
+                        ShowTemporaryStatus(VPBTranslation.T("insights.status.keywords_failed",
+                            "Could not write the keyword list."), 3f);
+                }
+            });
+            defs.Add(new InternalSettingDefinition {
                 Key = "lists.pluginThumbs", GroupKey = "lists", Label = VPBTranslation.T("settings.plugin_gallery_grid_thumbnails", "Plugin thumbnails in grid"),
                 Tooltip = VPBTranslation.T("settings.tip.plugin_gallery_grid_thumbnails", "Use sister-image thumbnails for plugin files in grid."),
                 ControlType = InternalSettingControlType.Toggle, GetBool = () => VPBConfig.Instance.PluginGalleryGridThumbnails,
@@ -1682,6 +1861,17 @@ namespace VPB
                 }
             });
             defs.Add(new InternalSettingDefinition {
+                Key = "grid.randomPrefersSimilar", GroupKey = "grid",
+                Label = VPBTranslation.T("settings.gallery_random_prefers_similar", "Random favours similar items"),
+                Tooltip = VPBTranslation.T("settings.tip.gallery_random_prefers_similar", "Bias the Random button toward items similar to the one you last applied, instead of drawing evenly from the whole category. Off = a plain uniform draw."),
+                ControlType = InternalSettingControlType.Toggle, GetBool = () => VPBConfig.Instance.GalleryRandomPrefersSimilar,
+                SetBool = v => {
+                    VPBConfig.Instance.GalleryRandomPrefersSimilar = v;
+                    if (IsSettingsPanelOpen()) RefreshInternalSettingsListRows(true);
+                    VPBConfig.Instance.TriggerChange();
+                }
+            });
+            defs.Add(new InternalSettingDefinition {
                 Key = "search.scope", GroupKey = "search", Label = VPBTranslation.T("settings.gallery_search_scope", "Search Scope"),
                 Tooltip = VPBTranslation.T("settings.tip.gallery_search_scope", "What the gallery search box matches against. Path + Name = current; Name only = less verbose; Name starts with = prefix only."),
                 ControlType = InternalSettingControlType.Cycle, Options = new[] { "Path + Name", "Name only", "Name starts with" },
@@ -1709,6 +1899,48 @@ namespace VPB
                     ApplySourceFilterScopeFromSettings(v);
                     VPBConfig.Instance.TriggerChange();
                 }
+            });
+            defs.Add(new InternalSettingDefinition {
+                Key = "search.rememberRatingFilter", GroupKey = "search",
+                Label = VPBTranslation.T("settings.gallery_remember_rating_filter", "Remember star filter"),
+                Tooltip = VPBTranslation.T(
+                    "settings.tip.gallery_remember_rating_filter",
+                    "On (default): the title-bar ★ filter comes back the way you left it — Rated only, Not rated, or off — instead of resetting to All every time VaM starts. Right-click the ★ still clears it, and that is remembered too. Off: every VaM start opens with the ★ filter off."),
+                ControlType = InternalSettingControlType.Toggle,
+                GetBool = () => VPBConfig.Instance.GalleryRememberRatingFilter,
+                SetBool = v => {
+                    VPBConfig.Instance.GalleryRememberRatingFilter = v;
+                    if (!v) VPBConfig.Instance.GalleryLastRatingPresenceFilterMode = 0;
+                    VPBConfig.Instance.TriggerChange();
+                }
+            });
+            defs.Add(new InternalSettingDefinition {
+                Key = "search.defaultFilterPreset", GroupKey = "search",
+                Label = VPBTranslation.T("settings.gallery_default_filter_preset", "Open default filter preset"),
+                Tooltip = VPBTranslation.T(
+                    "settings.tip.gallery_default_filter_preset",
+                    "On (default): the filter preset you marked as default is applied once, when the gallery first opens after VaM starts — your category, search, tags and sort are already in place. Mark one in Filter Presets: edit a preset row and press the rocket. Only one preset can be the default; pressing the rocket again clears it. With no preset marked, nothing happens."),
+                ControlType = InternalSettingControlType.Toggle,
+                GetBool = () => VPBConfig.Instance.GalleryApplyDefaultFilterPresetOnStart,
+                SetBool = v => {
+                    VPBConfig.Instance.GalleryApplyDefaultFilterPresetOnStart = v;
+                    VPBConfig.Instance.TriggerChange();
+                }
+            });
+            defs.Add(new InternalSettingDefinition {
+                Key = "search.defaultFilterPresetName", GroupKey = "search",
+                Label = VPBTranslation.T("settings.gallery_default_filter_preset_name", "Default filter preset"),
+                Tooltip = VPBTranslation.T(
+                    "settings.tip.gallery_default_filter_preset_name",
+                    "Which preset opens with the gallery. Set it from Filter Presets: edit a preset row and press the rocket. None = the gallery opens on your usual category with no preset applied."),
+                ControlType = InternalSettingControlType.ReadOnlyText,
+                GetString = () => {
+                    string n = DefaultQuickFilterDisplayName();
+                    return string.IsNullOrEmpty(n)
+                        ? VPBTranslation.T("settings.gallery_default_filter_preset_none", "None")
+                        : n;
+                },
+                RowVisible = () => VPBConfig.Instance != null && VPBConfig.Instance.GalleryApplyDefaultFilterPresetOnStart
             });
 
             defs.Add(new InternalSettingDefinition {
@@ -1771,6 +2003,14 @@ namespace VPB
                 Tooltip = VPBTranslation.T("settings.tip.grid_hover_badges", "Show colored rating digit on grid hover for quick rate. Off keeps dense grids faster."),
                 ControlType = InternalSettingControlType.Toggle, GetBool = () => VPBConfig.Instance.GalleryGridHoverBadgesEnabled,
                 SetBool = v => { VPBConfig.Instance.GalleryGridHoverBadgesEnabled = v; VPBConfig.Instance.TriggerChange(); }
+            });
+            defs.Add(new InternalSettingDefinition {
+                Key = "grid.depStatusBadge", GroupKey = "grid",
+                Label = VPBTranslation.T("settings.grid_dep_status_badge", "Missing-package mark"),
+                Tooltip = VPBTranslation.T("settings.tip.grid_dep_status_badge", "Mark items whose dependencies are not installed, without hovering: amber count in the lower-right corner, red ! when the item itself is not on disk. Complete items stay unmarked. Search 'missing' or 'complete' to filter by it."),
+                ControlType = InternalSettingControlType.Toggle,
+                GetBool = () => VPBConfig.Instance.GalleryDepStatusBadgeEnabled,
+                SetBool = v => { VPBConfig.Instance.GalleryDepStatusBadgeEnabled = v; RefreshAllDepStatusBadges(); }
             });
             defs.Add(new InternalSettingDefinition {
                 Key = "grid.autoHideHighDensity", GroupKey = "grid", Label = VPBTranslation.T("settings.grid_labels_auto_hide_high_density", "Hide labels at max grid density"),
@@ -2037,11 +2277,7 @@ namespace VPB
                 RowVisible = () => VPBConfig.Instance != null && VPBConfig.Instance.GalleryAnchorToVamMenu
             });
 
-            // VR wrist watch rows deliberately do not TriggerChange: the watch re-reads every one of
-            // these from config each frame (QuickMenuPullWatchSettings), while a config-changed
-            // broadcast costs a full gallery chrome/layout pass on every panel — once per slider step
-            // while dragging, which is the watch-settings frame-rate collapse. Dependent RowVisible
-            // gates still re-evaluate via RefreshInternalSettingsListRows on the toggle/button paths.
+            // VR wrist watch rows deliberately do not TriggerChange.
             defs.Add(new InternalSettingDefinition {
                 Key = "vr.watchVisible", GroupKey = "vr", Label = VPBTranslation.T("settings.vr.watch_visible", "Show VR wrist watch"),
                 Tooltip = VPBTranslation.T("settings.tip.vr.watch_visible", "Wrist face: core HUD actions in the center, 8 assignable buttons on the sides, pager for watch pages only (HUD grid pages stay). Look at inner wrist to show (Glance)."),
@@ -2086,8 +2322,6 @@ namespace VPB
                 SetBool = v => { VPBConfig.Instance.QuickMenuVrWatchFaceUser = v; },
                 RowVisible = () => VPBConfig.Instance.QuickMenuVrWatchVisible
             });
-            // Manual tilt sits directly under the toggle that reveals it: with billboarding off the
-            // face is welded to a fixed wrist rotation, and these three are the only way to aim it.
             defs.Add(new InternalSettingDefinition {
                 Key = "vr.watchRotX", GroupKey = "vr", Label = VPBTranslation.T("settings.vr.watch_rot_x", "Watch tilt X (pitch)"),
                 Tooltip = VPBTranslation.T("settings.tip.vr.watch_rotation", "Degrees added to the face's own axes on top of the wrist rotation. X tips the top toward or away from you, Y swings it left/right, Z rolls it. Not mirrored when the watch changes hands. Hidden while Watch faces player is on, which aims the face for you."),
@@ -2311,7 +2545,6 @@ namespace VPB
                 }
             }
 
-            // ── Auto-Updater ──
             var updater = VamHookPlugin.singleton != null ? VamHookPlugin.singleton.Updater : null;
             if (updater != null)
             {
@@ -2478,11 +2711,19 @@ namespace VPB
                 EnableDragDrop = VPBConfig.Instance.EnableDragDrop,
                 GalleryAutoGenderFilter = VPBConfig.Instance.GalleryAutoGenderFilter,
                 GalleryCollapseOnSceneLaunch = VPBConfig.Instance.GalleryCollapseOnSceneLaunch,
+                GalleryRememberRatingFilter = VPBConfig.Instance.GalleryRememberRatingFilter,
+                GalleryLastRatingPresenceFilterMode = VPBConfig.Instance.GalleryLastRatingPresenceFilterMode,
+                GalleryApplyDefaultFilterPresetOnStart = VPBConfig.Instance.GalleryApplyDefaultFilterPresetOnStart,
                 ClothingReplaceUseGeometry = VPBConfig.Instance.ClothingReplaceUseGeometry,
                 ClothingReplaceStrictness = VPBConfig.Instance.ClothingReplaceStrictness,
                 VerticalMoveKeysEnabled = VPBConfig.Instance.VerticalMoveKeysEnabled,
+                OutlinerZUpAxes = VPBConfig.Instance.OutlinerZUpAxes,
+                OutlinerAutoTargets = VPBConfig.Instance.OutlinerAutoTargets,
+                OutlinerTargetsRootOnly = VPBConfig.Instance.OutlinerTargetsRootOnly,
                 DataPackLookapediaEnabled = VPBConfig.Instance.DataPackLookapediaEnabled,
                 DataPackHubTagsEnabled = VPBConfig.Instance.DataPackHubTagsEnabled,
+                HubFetchMissingMode = VPBConfig.Instance.HubFetchMissingMode,
+                HubFetchMissingMaxMB = VPBConfig.Instance.HubFetchMissingMaxMB,
                 ShortcutsRequireWindowFocus = VPBConfig.Instance.ShortcutsRequireWindowFocus,
                 ShortcutsNeedVisiblePane = VPBConfig.Instance.ShortcutsNeedVisiblePane,
                 CategoryNumberKeysEnabled = VPBConfig.Instance.CategoryNumberKeysEnabled,
@@ -2517,6 +2758,7 @@ namespace VPB
                 GalleryGridLabelsEnabled = VPBConfig.Instance.GalleryGridLabelsEnabled,
                 GalleryGridLabelsAutoHideAtHighDensity = VPBConfig.Instance.GalleryGridLabelsAutoHideAtHighDensity,
                 GalleryGridHoverBadgesEnabled = VPBConfig.Instance.GalleryGridHoverBadgesEnabled,
+                GalleryDepStatusBadgeEnabled = VPBConfig.Instance.GalleryDepStatusBadgeEnabled,
                 GalleryGridLabelFontSize = VPBConfig.Instance.GalleryGridLabelFontSize,
                 GalleryGridSpacingX = VPBConfig.Instance.GalleryGridSpacingX,
                 GalleryGridSpacingY = VPBConfig.Instance.GalleryGridSpacingY,
@@ -2583,17 +2825,10 @@ namespace VPB
         public void NotifyUpdaterStatusChanged()
         {
             InvalidateInternalSettingsDefsCache();
-            try { FooterPluginInfoRefreshChrome(); } catch { }
-            if (_footerPluginInfoHovering)
-            {
-                _footerPluginInfoTooltipKey = int.MinValue;
-                try { FooterPluginInfoPollHoverTooltip(); } catch { }
-            }
             if (IsSettingsPanelOpen())
                 RefreshInternalSettingsListRows(true);
         }
 
-        /// <summary>Open gallery Settings floating window (title bar gear / shortcuts). Toggle: Save+close when already open.</summary>
         public void OpenSettingsSideTab()
         {
             if (IsSettingsPanelOpen())
@@ -2611,7 +2846,6 @@ namespace VPB
             try { TryShowBaMigrationPromptOnSettingsEnter(); } catch { }
         }
 
-        /// <summary>Open gallery Settings on a specific category tab (e.g. updater).</summary>
         public void OpenSettingsGroup(string groupKey)
         {
             _settingsGroupExplicit = true;
@@ -2641,6 +2875,39 @@ namespace VPB
                 global, perPackage);
         }
 
+        private static string LookapediaActionLabel(bool rebuild)
+        {
+            return rebuild
+                ? VPBTranslation.T("settings.datapack_lookapedia_clear", "Clear Look-A-Pedia cache")
+                : VPBTranslation.T("settings.datapack_lookapedia_update", "Update from Look-A-Pedia");
+        }
+
+        private static string LookapediaActionWarning(bool rebuild)
+        {
+            return rebuild
+                ? VPBTranslation.T("settings.datapack_lookapedia_clear_warning",
+                    "Download a fresh catalog, replace every cached Look-A-Pedia entry and rebuild the package matches? This may take a minute.")
+                : VPBTranslation.T("settings.datapack_lookapedia_update_warning",
+                    "Download the latest Look-A-Pedia catalog and update the filters? This may take a minute.");
+        }
+
+        private GameObject LookapediaSettingsConfirmHost()
+        {
+            return _settingsFloatRoot != null && _settingsFloatRoot.activeInHierarchy ? _settingsFloatRoot : backgroundBoxGO;
+        }
+
+        private void ConfirmLookapediaAction(bool rebuild, GameObject host)
+        {
+            if (!VPBConfig.Instance.DataPackLookapediaEnabled) return;
+            if (VpbLookapediaUpdate.Running)
+            {
+                ShowTemporaryStatus(VpbLookapediaUpdate.Status ?? LookapediaActionLabel(rebuild), 4f);
+                return;
+            }
+            DisplayConfirmAt(host, LookapediaActionLabel(rebuild), LookapediaActionWarning(rebuild),
+                () => VpbLookapediaUpdate.Start(Gallery.singleton, true, rebuild, this));
+        }
+
         private static void RequestDataPackSync()
         {
             var cfg = VPBConfig.Instance;
@@ -2649,11 +2916,20 @@ namespace VPB
         }
 
         private int _dataPackStatusRevisionSeen = -1;
+        private int _floatDataPackStatusRevisionSeen = -1;
         private bool _dataPackIndexReadySeen;
+        private int _lookapediaRevisionSeen;
 
         private void DataPackStatusRowTick()
         {
             int rev = VpbDataPackService.StatusRevision;
+            if (_floatsOnly)
+            {
+                if (rev == _floatDataPackStatusRevisionSeen) return;
+                _floatDataPackStatusRevisionSeen = rev;
+                if (IsSettingsPanelOpen()) RefreshInternalSettingsListRows(true);
+                return;
+            }
             if (rev == _dataPackStatusRevisionSeen) return;
             _dataPackStatusRevisionSeen = rev;
 
@@ -2662,8 +2938,11 @@ namespace VPB
             VpbLocalDatabase.InvalidateDataPackLookOverlayCache();
 
             bool ready = VpbLocalDatabase.DataPackIndexReady;
-            if (ready != _dataPackIndexReadySeen)
+            int catalogRevision = VpbDataPackService.LookapediaRevision;
+            bool catalogChanged = catalogRevision != _lookapediaRevisionSeen;
+            if (ready != _dataPackIndexReadySeen || catalogChanged)
             {
+                _lookapediaRevisionSeen = catalogRevision;
                 _dataPackIndexReadySeen = ready;
                 try
                 {
@@ -2674,7 +2953,7 @@ namespace VPB
                     }
                 }
                 catch { }
-                if (HasActiveNameFilter())
+                if (catalogChanged || HasActiveNameFilter())
                 {
                     try { RefreshFiles(true, false, false, "datapack_ready"); } catch { }
                 }
@@ -2703,10 +2982,6 @@ namespace VPB
             return _settingsFloatRoot != null && _settingsFloatRoot.activeInHierarchy;
         }
 
-        /// <summary>
-        /// Settings list filter: backing <see cref="settingsFilter"/> is source of truth.
-        /// Live side-rail field wins only while focused (typing). Title search never owns this.
-        /// </summary>
         private string CanonicalSettingsSideSearchText()
         {
             if (!IsSettingsPanelOpen())
@@ -2730,11 +3005,7 @@ namespace VPB
             ExitInternalSettingsMode(true);
         }
 
-        /// <summary>
-        /// Drop settings rows from the middle pane before any Grid restore / browse Refresh.
-        /// Prevents InternalSettingRowEntry cells painting as gallery tiles during the async handoff
-        /// (esp. VR, where browse Refresh can lag chrome/layout churn).
-        /// </summary>
+        /// <summary>Drop settings rows from the middle pane before any Grid restore / browse Refresh.</summary>
         private void ClearMiddlePaneOfSettingsRows()
         {
             try
@@ -2754,7 +3025,6 @@ namespace VPB
                 }
                 if (rgv != null)
                 {
-                    // Keep 1-col list config until browse Refresh commits real layout — empty grid is OK.
                     try { ApplyInternalSettingsListGridConfig(rgv, deferRefresh: true); } catch { }
                     rgv.SetItemCount(0, deferRefresh: false);
                 }
@@ -2849,7 +3119,6 @@ namespace VPB
             return rows;
         }
 
-        /// <summary>Show semi-transparent hover preview frame while adjusting hover settings (sliders update live).</summary>
         private void NotifyInternalSettingsHoverPreviewChanged()
         {
             if (!internalSettingsSessionActive || VPBConfig.Instance == null)
@@ -2945,10 +3214,6 @@ namespace VPB
             return s <= 0f ? 1f : s;
         }
 
-        /// <summary>
-        /// Step for slider nudge / −+ steppers. Prefer authored <see cref="InternalSettingDefinition.Step"/>;
-        /// else derive from decimals and span (0–100 → 1, 0.5–1.5 → 0.1, large spans → coarser).
-        /// </summary>
         private static float ResolveSettingsSliderStep(InternalSettingDefinition def)
         {
             if (def == null) return 1f;
@@ -3033,9 +3298,6 @@ namespace VPB
             catch { }
         }
 
-        /// <param name="settleLayout">Force the control row to lay out now. Needed when re-binding a row
-        /// that is already on screen (value changed, recycled row); wasted work on a freshly created row,
-        /// which the next normal layout pass sizes anyway.</param>
         private void RebuildSettingsRowControls(GameObject btnGO, InternalSettingDefinition def, bool settleLayout = true)
         {
             if (btnGO == null || def == null) return;
@@ -3060,8 +3322,6 @@ namespace VPB
             Transform detailsTr = listRowTr.Find("Details");
             if (detailsTr == null) return;
 
-            // Scale row label text ("ListRow/Name") for settings rows; base list UI scales elsewhere,
-            // but settings rows rebuild controls and were skipping label font scaling.
             try
             {
                 Transform nameTr = listRowTr.Find("Name");
@@ -3185,7 +3445,6 @@ namespace VPB
                     def.SetString(next);
                     try
                     {
-                        // Update label immediately; pooled list rows can keep old text until rebind.
                         var t = cycleBtn != null ? cycleBtn.GetComponentInChildren<Text>(true) : null;
                         if (t != null) t.text = FormatSettingsCycleOption(next);
                     }
@@ -3196,7 +3455,6 @@ namespace VPB
                 });
                 try
                 {
-                    // Ensure control row sizes settle immediately (prevents clipping when switching cycle values).
                     if (settleLayout)
                     {
                         LayoutRebuilder.ForceRebuildLayoutImmediate(detailsTr as RectTransform);
@@ -3258,9 +3516,6 @@ namespace VPB
                 float handleW = 20f * uiS;
                 float trackEndPad = handleW * 0.5f;
 
-                // Full-height transparent raycast target so the whole control row area (not just the
-                // thin bar) receives hover, click, and drag events. Pointer events bubble up to the
-                // Slider on sliderHost, which fixes click-drag being swallowed by the parent scroll view.
                 GameObject hitbox = new GameObject("Hitbox");
                 hitbox.transform.SetParent(sliderHost.transform, false);
                 var hitImg = UI.AddImage(hitbox, new Color(1f, 1f, 1f, 0f));
@@ -3308,7 +3563,6 @@ namespace VPB
 
                 GameObject stepperHost = new GameObject("SettingsValueStepper");
                 stepperHost.transform.SetParent(controls.transform, false);
-                // Gestalt: − field + read as one spin unit (Galitz spin + slider hybrid; Fitts square hits).
                 UI.AddHLG(stepperHost, spacing: UI.GapHair(uiS), childAlignment: TextAnchor.MiddleRight, childForceExpandWidth: false);
                 float stepBtnW = GalleryUiDesignTokens.ButtonSizeRef;
                 float inputW = 78f;
@@ -3376,8 +3630,7 @@ namespace VPB
                     v = SnapSettingsSliderValue(v, def.Min, def.Max, step, decimals);
                     if (input != null) input.text = v.ToString(fmt);
                     syncStepperEnabled();
-                    // Deferred sliders (e.g. UI scale) only show the live value while dragging; applying
-                    // would rebuild the settings list rows and destroy this slider mid-drag. Commit on release.
+                    // Deferred sliders (e.g. UI scale) only show the live value while dragging.
                     if (deferLive) return;
                     def.SetFloat(v);
                     if (string.Equals(def.SubGroupKey, "hover", StringComparison.OrdinalIgnoreCase))
@@ -3391,8 +3644,6 @@ namespace VPB
                         def.SetFloat(slider.value);
                         if (string.Equals(def.SubGroupKey, "hover", StringComparison.OrdinalIgnoreCase))
                             NotifyInternalSettingsHoverPreviewChanged();
-                        // UI-scale sliders defer until release; ApplyInnerPaneScale → RescaleSettingsFloatIfOpen
-                        // already rebuilds rows once. Do not Refresh again (double Destroy+rebuild hitch).
                         try { ApplyInnerPaneScale(); } catch { }
                         syncStepperEnabled();
                     };
@@ -3400,7 +3651,7 @@ namespace VPB
                 input.onEndEdit.AddListener(s =>
                 {
                     float parsed;
-                    if (!float.TryParse(s, out parsed))
+                    if (!VpbNumberText.TryParseFloat(s, out parsed))
                     {
                         input.text = slider.value.ToString(fmt);
                         return;
@@ -3553,8 +3804,7 @@ namespace VPB
         private void SaveInternalSettingsSession()
         {
             if (!internalSettingsSessionActive) return;
-            if (!TryCommitPluginSettingsOnSave())
-                return;
+            try { TryCommitPluginSettingsOnSave(); } catch { }
             internalSettingsBackup = CreateInternalSettingsSnapshot();
             try { VPBConfig.Instance.Save(false); } catch { }
             VPBConfig.Instance.TriggerChange();
@@ -3570,7 +3820,6 @@ namespace VPB
         {
             PersistSettingsLastGroup();
             settingsModifiedOnly = false;
-            // Live property sheet: Close / X / Esc keep current values. Revert is a separate footer action.
             SaveInternalSettingsSession();
 
             if (leftActiveContent == ContentType.Settings)
@@ -3580,17 +3829,13 @@ namespace VPB
 
             HideSettingsFloat();
 
-            // Do not ApplySidePanelDefaultsFromConfig here — that re-syncs Last*/Default side rails
-            // (incl. Import) and reopens Scene Import after Cancel/Save even when user closed it.
-            // Settings is a float; Default* still apply on cold pane open. Scale/chrome restore
-            // already ran in Cancel/Save session helpers; UpdateLayout below refreshes rails as-is.
+            // Do not ApplySidePanelDefaultsFromConfig here; it reopens closed side rails.
             try { SetTitleSearchInputTextWithoutNotify(titleSearchInput, GetTitleSearchBrowseFieldText(), _titleBarSearchOnValueChanged); } catch { }
             try { UpdateLayout(); } catch { }
             try { UpdateTabs(); } catch { }
             try { RefreshTboxConditionalActionButtons(); } catch { }
         }
 
-        /// <summary>Restore snapshot from window-open, stay open, start a fresh revert baseline.</summary>
         private void RevertInternalSettingsSession()
         {
             if (!internalSettingsSessionActive || internalSettingsBackup == null) return;
@@ -3635,14 +3880,22 @@ namespace VPB
             VPBConfig.Instance.EnableDragDrop = b.EnableDragDrop;
             VPBConfig.Instance.GalleryAutoGenderFilter = b.GalleryAutoGenderFilter;
             VPBConfig.Instance.GalleryCollapseOnSceneLaunch = b.GalleryCollapseOnSceneLaunch;
+            VPBConfig.Instance.GalleryRememberRatingFilter = b.GalleryRememberRatingFilter;
+            VPBConfig.Instance.GalleryLastRatingPresenceFilterMode = b.GalleryLastRatingPresenceFilterMode;
+            VPBConfig.Instance.GalleryApplyDefaultFilterPresetOnStart = b.GalleryApplyDefaultFilterPresetOnStart;
             VPBConfig.Instance.ClothingReplaceUseGeometry = b.ClothingReplaceUseGeometry;
             VPBConfig.Instance.ClothingReplaceStrictness = b.ClothingReplaceStrictness;
             VPBConfig.Instance.VerticalMoveKeysEnabled = b.VerticalMoveKeysEnabled;
+            VPBConfig.Instance.OutlinerZUpAxes = b.OutlinerZUpAxes;
+            VPBConfig.Instance.OutlinerAutoTargets = b.OutlinerAutoTargets;
+            VPBConfig.Instance.OutlinerTargetsRootOnly = b.OutlinerTargetsRootOnly;
             if (VPBConfig.Instance.DataPackLookapediaEnabled != b.DataPackLookapediaEnabled
                 || VPBConfig.Instance.DataPackHubTagsEnabled != b.DataPackHubTagsEnabled)
             {
                 VPBConfig.Instance.DataPackLookapediaEnabled = b.DataPackLookapediaEnabled;
                 VPBConfig.Instance.DataPackHubTagsEnabled = b.DataPackHubTagsEnabled;
+                VPBConfig.Instance.HubFetchMissingMode = b.HubFetchMissingMode;
+                VPBConfig.Instance.HubFetchMissingMaxMB = b.HubFetchMissingMaxMB;
                 RequestDataPackSync();
             }
             VPBConfig.Instance.ShortcutsRequireWindowFocus = b.ShortcutsRequireWindowFocus;
@@ -3679,6 +3932,7 @@ namespace VPB
             VPBConfig.Instance.GalleryGridLabelsEnabled = b.GalleryGridLabelsEnabled;
             VPBConfig.Instance.GalleryGridLabelsAutoHideAtHighDensity = b.GalleryGridLabelsAutoHideAtHighDensity;
             VPBConfig.Instance.GalleryGridHoverBadgesEnabled = b.GalleryGridHoverBadgesEnabled;
+            VPBConfig.Instance.GalleryDepStatusBadgeEnabled = b.GalleryDepStatusBadgeEnabled;
             VPBConfig.Instance.GalleryGridLabelFontSize = b.GalleryGridLabelFontSize;
             VPBConfig.Instance.GalleryGridSpacingX = b.GalleryGridSpacingX;
             VPBConfig.Instance.GalleryGridSpacingY = b.GalleryGridSpacingY;
@@ -3713,7 +3967,6 @@ namespace VPB
             VPBConfig.Instance.GalleryScanWlTempBorderColorB = b.GalleryScanWlTempBorderColorB;
             VPBConfig.Instance.GalleryScanWlTempBorderColorA = b.GalleryScanWlTempBorderColorA;
             VPBConfig.Instance.GalleryOnlyWhenVamMenuVisible = b.GalleryOnlyWhenVamMenuVisible;
-            // Live pane state — rewriting config alone would leave the gallery dark with the pref off.
             SetFloatsOnlyAllPanes(b.GalleryFloatsOnlyMode);
             VPBConfig.Instance.GalleryAnchorToVamMenu = b.GalleryAnchorToVamMenu;
             VPBConfig.Instance.LayoutPresetRevertBarSeconds = b.LayoutPresetRevertBarSeconds;
@@ -3736,8 +3989,6 @@ namespace VPB
             {
                 ApplyInnerPaneScale();
                 categoriesCached = false;
-                // Layout restore + browse RefreshFiles owned by SyncInternalSettingsListView /
-                // ExitInternalSettingsMode — avoid Grid refresh while settings rows still bound.
                 try { _detailStripCacheKey = ""; DetailStripRefresh(); } catch { }
             }
             ApplyGalleryTransparencyToAllPanels();
@@ -3749,10 +4000,6 @@ namespace VPB
             internalSettingsBackup = null;
         }
 
-        /// <summary>
-        /// Shows a one-time BA migration prompt overlay on this panel.
-        /// Called by Gallery after initial FileManager refresh when BA data dir is detected.
-        /// </summary>
         internal void ShowBaMigrationPrompt()
         {
             if (this == null || gameObject == null) return;
@@ -3760,7 +4007,6 @@ namespace VPB
             {
                 if (backgroundBoxGO == null) return;
 
-                // Outer overlay — dims the gallery panel
                 GameObject overlay = new GameObject("BA_MigrationPrompt");
                 overlay.transform.SetParent(backgroundBoxGO.transform, false);
                 RectTransform overlayRt = overlay.AddComponent<RectTransform>();
@@ -3773,7 +4019,6 @@ namespace VPB
                 overlay.AddComponent<UnityEngine.UI.GraphicRaycaster>();
                 try { SetLayerRecursive(overlay, backgroundBoxGO.layer); } catch { }
 
-                // Dialog box
                 GameObject box = new GameObject("DialogBox");
                 box.transform.SetParent(overlay.transform, false);
                 RectTransform boxRt = box.AddComponent<RectTransform>();
@@ -3784,7 +4029,6 @@ namespace VPB
                 UnityEngine.UI.Image boxBg = box.AddComponent<UnityEngine.UI.Image>();
                 boxBg.color = UI.ChromeDark;
 
-                // Layout for text + buttons
                 UnityEngine.UI.VerticalLayoutGroup vl = box.AddComponent<UnityEngine.UI.VerticalLayoutGroup>();
                 vl.padding = new RectOffset(16, 16, 16, 16);
                 vl.spacing = 12f;
@@ -3792,14 +4036,12 @@ namespace VPB
                 vl.childForceExpandWidth = true;
                 vl.childForceExpandHeight = false;
 
-                // Message text
                 Text msg = UI.CreateLabel(box, VPBTranslation.T("ba.prompt.msg",
                     "BrowserAssist data detected.\nImport available in Settings.\nOpen Settings → BrowserAssist section."), GalleryUiDesignTokens.FontRef, Color.white, TextAnchor.MiddleCenter, name: "Message");
                 UnityEngine.UI.LayoutElement textLe = msg.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
                 textLe.preferredHeight = 130f;
                 textLe.flexibleWidth = 1f;
 
-                // Button row
                 GameObject btnRow = new GameObject("BtnRow");
                 btnRow.transform.SetParent(box.transform, false);
                 UnityEngine.UI.LayoutElement rowLe = btnRow.AddComponent<UnityEngine.UI.LayoutElement>();
@@ -3819,7 +4061,6 @@ namespace VPB
                     catch { }
                 }
 
-                // TAKE ME THERE button
                 UI.CreateUIButton(btnRow, 240f, 44f, VPBTranslation.T("ba.prompt.take_me_there", "Take me there"),
                     18, -140f, 0f, AnchorPresets.middleCenter, () =>
                     {
@@ -3828,7 +4069,6 @@ namespace VPB
                         try { OpenSettingsGroup("ba_migration"); } catch { }
                     });
 
-                // OK button
                 UI.CreateUIButton(btnRow, 140f, 44f, VPBTranslation.T("ba.prompt.ok", "OK"),
                     18, 160f, 0f, AnchorPresets.middleCenter, () =>
                     {
@@ -3851,7 +4091,6 @@ namespace VPB
             ShowBaMigrationPrompt();
         }
 
-        // Canonical token <-> UI cycle label for the GallerySearchScope setting; keeps storage stable while letting localization tweak the label.
         private static string GallerySearchScopeToLabel(string canonical)
         {
             if (canonical == "NameOnly") return "Name only";

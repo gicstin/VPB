@@ -13,6 +13,28 @@ namespace VPB.Tests.Vam
         private readonly ITestOutputHelper _out;
         public SortStateTests(VamFixture vam, ITestOutputHelper output) { _out = output; }
 
+        [Fact]
+        public void NewlyIndexedVersionSortsAboveYesterdayEvenWithAnOlderFileDate()
+        {
+            using (var install = new TempInstall("gallery-updated"))
+            {
+                var created = new DateTime(2026, 11, 4, 0, 0, 0, DateTimeKind.Utc);
+                var yesterday = created.AddDays(1);
+                var today = created.AddDays(2);
+                var update = new PackageListEntry("Test.Look.2", "", created, 1,
+                    created.ToBinary(), today.ToBinary(), created.ToBinary());
+                var other = new PackageListEntry("Test.Other.1", "", yesterday, 1,
+                    yesterday.ToBinary(), yesterday.ToBinary(), yesterday.ToBinary());
+                var files = new List<FileEntry> { other, update };
+                GallerySortManager.TrySortFilesEntryFieldsOnly(files,
+                    new SortState(SortType.DateUpdated, SortDirection.Descending), true);
+                Assert.Same(update, files[0]);
+                GallerySortManager.TrySortFilesEntryFieldsOnly(files,
+                    new SortState(SortType.DateAdded, SortDirection.Descending), true);
+                Assert.Same(other, files[0]);
+            }
+        }
+
         private static readonly Dictionary<string, int> PersistedSortTypeValues = new Dictionary<string, int>
         {
             { "Name", 0 }, { "Date", 1 }, { "Size", 2 }, { "Count", 3 }, { "Score", 4 },

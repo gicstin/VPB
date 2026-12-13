@@ -7,7 +7,6 @@ namespace VPB
 {
     public partial class GalleryPanel
     {
-        // Scene Utils toolbox Compress Cache button (hover count tooltip).
         private int _footerCompressCacheCount = -1;
         private bool _footerCompressCacheHovering;
         private bool _footerCompressCacheCounting;
@@ -46,7 +45,7 @@ namespace VPB
 
         private void FooterCompressCacheHoverTick()
         {
-            if (!_footerCompressCacheHovering || FooterCompressCacheBtn == null) return;
+            if (!_footerCompressCacheHovering || FooterCompressCacheBtn == null || !FooterCompressCacheBtn.activeInHierarchy) return;
             if (_footerCompressCacheCounting) return;
             if (Time.unscaledTime - _footerCompressCacheCountTimer < 2f) return;
             _footerCompressCacheCountTimer = Time.unscaledTime;
@@ -67,7 +66,7 @@ namespace VPB
 
         private void FooterCompressCachePollHoverTooltip()
         {
-            if (!_footerCompressCacheHovering || FooterCompressCacheBtn == null) return;
+            if (!_footerCompressCacheHovering || FooterCompressCacheBtn == null || !FooterCompressCacheBtn.activeInHierarchy) return;
             int key = _footerCompressCacheCounting ? -2 : _footerCompressCacheCount;
             if (key == _footerCompressCacheTooltipKey) return;
             _footerCompressCacheTooltipKey = key;
@@ -85,7 +84,7 @@ namespace VPB
 
         private void FooterCompressCacheUpdateHoverTooltip()
         {
-            if (!_footerCompressCacheHovering || FooterCompressCacheBtn == null) return;
+            if (!_footerCompressCacheHovering || FooterCompressCacheBtn == null || !FooterCompressCacheBtn.activeInHierarchy) return;
             SetHoverTooltip(FooterCompressCacheTooltipText(), FooterCompressCacheBtn);
         }
 

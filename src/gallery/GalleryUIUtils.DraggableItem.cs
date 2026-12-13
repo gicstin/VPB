@@ -14,7 +14,7 @@ using VPB.src.util;
 
 namespace VPB
 {
-    public partial class UIDraggableItem : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerDownHandler
+    public partial class UIDraggableItem : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerDownHandler, IPointerUpHandler
 {
         private static string GetDragActionVerb(ItemType itemType, bool replaceMode)
         {
@@ -32,17 +32,16 @@ namespace VPB
         
         private bool isDraggingItem = false;
         private float _pointerDownTime = -1f;
-        /// <summary>Time from <see cref="OnPointerDown"/> (unscaled); for tap vs hold heuristics on same row.</summary>
         public float LastPointerDownUnscaledTime => _pointerDownTime;
         private GameObject ghostObject;
         private Image ghostBorder;
-        private Text ghostText; // Added text component
+        private Text ghostText;
         private Renderer ghostRenderer;
-        private RawImage ghostImg; // 8b — cached reference to ghost's RawImage for late texture update
+        private RawImage ghostImg;
+        private string _cuaGhostKey;
         private GameObject groundIndicator;
         private Vector3 lastGroundPoint;
         private bool hasGroundPoint;
-        // private Vector3 offset; // Unused
         private float planeDistance;
         private Camera dragCam;
 
@@ -55,11 +54,7 @@ namespace VPB
         /// <summary>True after we forwarded begin-drag to ScrollRect — item drag may still start once hold time + movement qualify.</summary>
         private bool _galleryPassthroughScrollUntilItemDrag;
 
-        /// <summary>
-        /// Screen pixels from press before a gallery row counts as intentional drag-drop (not a slow tap / micro-jitter).
-        /// Unity fires <see cref="OnBeginDrag"/> near ~5–10px; below this we keep forwarding scroll until movement grows.
-        /// VR: <see cref="PointerEventData.position"/> vs <see cref="PointerEventData.pressPosition"/> often barely changes for laser + world canvas; gate skipped when XR active.
-        /// </summary>
+        /// <summary>Screen pixels from press before a gallery row counts as intentional drag-drop (not a slow tap / micro-jitter).</summary>
         private const float GalleryMinScreenPixelsForItemDrag = 22f;
 
         private static bool IsXrPresentationActive()
@@ -94,7 +89,6 @@ namespace VPB
         private static Dictionary<string, HashSet<string>> _globalRegionCache = new Dictionary<string, HashSet<string>>();
         private const int GlobalRegionCacheMaxEntries = 1024;
 
-        /// <summary>Drop clothing/hair region L1 cache (package refresh / soak-test bound).</summary>
         public static void ClearGlobalRegionCache()
         {
             _globalRegionCache.Clear();
@@ -117,7 +111,6 @@ namespace VPB
                 var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 Type t = item.GetType();
 
-                // Common patterns seen in VaM objects / mods
                 object tagsObj = null;
                 FieldInfo f = t.GetField("tags", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
                 if (f != null) tagsObj = f.GetValue(item);
@@ -139,7 +132,6 @@ namespace VPB
                 {
                     if (!string.IsNullOrEmpty(tagStr))
                     {
-                        // Some implementations store comma-separated tags
                         var parts = tagStr.Split(new char[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
                         for (int i = 0; i < parts.Length; i++)
                         {
@@ -149,7 +141,6 @@ namespace VPB
                     }
                 }
 
-                // Body-region style properties sometimes exist
                 string[] extraNames = new string[] { "bodyRegion", "region", "clothingType", "type", "category", "slot" };
                 for (int i = 0; i < extraNames.Length; i++)
                 {
@@ -183,9 +174,47 @@ namespace VPB
             }
         }
 
+        internal bool HasPluginPackageMenu;
+        private PointerEventData _pluginMenuPress;
+        private FileEntry _pluginMenuEntry;
+        private Vector3 _pluginMenuPressLocal;
+        private Vector2 _pluginMenuPressScreen;
+
+        private bool PluginPointerMoved(PointerEventData data)
+        {
+            if ((data.position - _pluginMenuPressScreen).sqrMagnitude > 36f) return true;
+            var hit = data.pointerCurrentRaycast;
+            if (hit.gameObject == null || !hit.gameObject.transform.IsChildOf(transform)) return true;
+            return (transform.InverseTransformPoint(hit.worldPosition) - _pluginMenuPressLocal).sqrMagnitude > 36f;
+        }
+        private bool _pluginMenuConsumed;
+
+        public void OnPointerUp(PointerEventData eventData)
+        {
+            _pluginMenuPress = null;
+        }
+
         public void OnPointerDown(PointerEventData eventData)
         {
             bool isVR = XrUtils.IsVrActive();
+            _pluginMenuConsumed = false;
+            _pluginMenuPress = null;
+            if (HasPluginPackageMenu && FileEntry != null && Panel != null)
+            {
+                if (eventData.button == PointerEventData.InputButton.Right)
+                {
+                    Panel.ShowPluginPackageMenu(FileEntry);
+                    _pluginMenuConsumed = true;
+                    return;
+                }
+                if (isVR && eventData.button == PointerEventData.InputButton.Left)
+                {
+                    _pluginMenuPress = eventData;
+                    _pluginMenuEntry = FileEntry;
+                    _pluginMenuPressScreen = eventData.position;
+                    _pluginMenuPressLocal = transform.InverseTransformPoint(eventData.pointerCurrentRaycast.worldPosition);
+                }
+            }
             if (isVR || eventData.button == PointerEventData.InputButton.Left)
             {
                 _galleryPassthroughScrollUntilItemDrag = false;
@@ -193,10 +222,7 @@ namespace VPB
             }
         }
 
-        /// <summary>
-        /// Hold delay before item drag. Desktop: 0 (movement threshold alone — click-drag must not be stolen by ScrollRect).
-        /// VR: config hold (laser micro-moves otherwise start accidental item drags). 0 when DnD off.
-        /// </summary>
+        /// <summary>Hold delay before item drag.</summary>
         private static float EffectiveDragHoldSeconds()
         {
             var c = VPBConfig.Instance;
@@ -218,6 +244,7 @@ namespace VPB
 
         public void OnBeginDrag(PointerEventData eventData)
         {
+            if (_pluginMenuConsumed || _pluginMenuPress != null) return;
             bool isVR = XrUtils.IsVrActive();
             if (!isVR && eventData.button != PointerEventData.InputButton.Left) return;
             if (VPBConfig.Instance != null && !VPBConfig.Instance.EffectiveEnableDragDrop)
@@ -234,7 +261,6 @@ namespace VPB
                 _galleryPassthroughScrollUntilItemDrag = true;
                 return;
             }
-            // Hold time satisfied (or desktop: no hold) but movement still small — keep scroll until intentional drag distance.
             if (!PressDeltaQualifiesForGalleryItemDrag(eventData))
             {
                 ForwardPointerEventToScrollRect(ResolveGalleryScrollRectForPassthrough(), eventData, ExecuteEvents.beginDragHandler);
@@ -247,7 +273,6 @@ namespace VPB
 
         private void StartGalleryItemDragFromPointer(PointerEventData eventData)
         {
-            // If ScrollRect already owns this gesture, end it so grid does not keep scrolling under the ghost.
             if (_galleryPassthroughScrollUntilItemDrag)
                 StopGalleryScrollPassthrough(eventData);
 
@@ -272,7 +297,6 @@ namespace VPB
             _galleryPassthroughScrollUntilItemDrag = false;
         }
 
-        /// <summary>Warm path: end ScrollRect drag + kill inertia when promoting gesture to item drag.</summary>
         private void StopGalleryScrollPassthrough(PointerEventData eventData)
         {
             ScrollRect sr = ResolveGalleryScrollRectForPassthrough();
@@ -288,7 +312,6 @@ namespace VPB
             _galleryPassthroughScrollUntilItemDrag = false;
         }
 
-        // 8c — full-screen transparent overlay that absorbs pointer events to side panels during drag
         private void CreateDragOverlay()
         {
             Canvas rootCanvas = GetComponentInParent<Canvas>();
@@ -312,6 +335,17 @@ namespace VPB
 
         public void OnDrag(PointerEventData eventData)
         {
+            if (_pluginMenuConsumed) return;
+            if (_pluginMenuPress != null)
+            {
+                if (!PluginPointerMoved(eventData)) return;
+                _pluginMenuPress = null;
+                if (FileEntry != _pluginMenuEntry) { _pluginMenuConsumed = true; return; }
+                if (VPBConfig.Instance != null && VPBConfig.Instance.EffectiveEnableDragDrop)
+                    StartGalleryItemDragFromPointer(eventData);
+                else
+                    ForwardPointerEventToScrollRect(ResolveGalleryScrollRectForPassthrough(), eventData, ExecuteEvents.beginDragHandler);
+            }
             if (isDraggingItem)
             {
                 string msg;
@@ -341,6 +375,20 @@ namespace VPB
 
         private void Update()
         {
+            if (_pluginMenuPress != null)
+            {
+                if (FileEntry != _pluginMenuEntry)
+                {
+                    _pluginMenuPress = null;
+                    _pluginMenuConsumed = true;
+                }
+                else if (Time.unscaledTime - _pointerDownTime >= 0.6f && !PluginPointerMoved(_pluginMenuPress))
+                {
+                    _pluginMenuPress = null;
+                    _pluginMenuConsumed = true;
+                    Panel.ShowPluginPackageMenu(FileEntry);
+                }
+            }
             if (isDraggingItem && (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.Escape)))
                 CancelDrag();
         }
@@ -355,12 +403,14 @@ namespace VPB
             if (Panel != null)
             {
                 try { Panel.ClearPluginsFloatSessionDropHover(); } catch { }
+                try { Panel.ClearOutlinerDropHover(); } catch { }
                 Panel.SetStatus("");
             }
         }
 
         public void OnEndDrag(PointerEventData eventData)
         {
+            if (_pluginMenuConsumed) return;
             if (isDraggingItem)
             {
                 DestroyGhost();
@@ -370,12 +420,12 @@ namespace VPB
                 if (Panel != null)
                 {
                     try { Panel.ClearPluginsFloatSessionDropHover(); } catch { }
+                    try { Panel.ClearOutlinerDropHover(); } catch { }
                     Panel.SetStatus("");
                 }
 
                 ItemType itemType = GetItemType(FileEntry);
                 
-                // Handle subscenes differently - load directly without requiring atom
                 if (itemType == ItemType.SubScene && FileEntry != null)
                 {
                     string cat = Panel != null ? (Panel.CurrentCategoryTitle ?? "") : "";
@@ -394,8 +444,7 @@ namespace VPB
                     }
                     else
                     {
-                        // Do not sync-wipe SubScenes here — RemoveAtom of many SubScenes freezes the main
-                        // thread. LoadSubSceneCoroutine yields removals when replace mode needs a wipe.
+                        // Do not sync-wipe SubScenes here — RemoveAtom of many SubScenes freezes the main thread.
                         LoadSubScene(FileEntry.Uid);
                     }
                 }
@@ -405,7 +454,6 @@ namespace VPB
                     float dist;
                     Atom atom = DetectAtom(eventData, out msg, out dist);
 
-                    // Calculate Drop Position for Context Menu
                     Vector3 dropPos = transform.position;
                     Camera cam = dragCam;
                     if (cam == null) cam = Camera.main;
@@ -430,19 +478,28 @@ namespace VPB
                 else if (itemType == ItemType.CUA && FileEntry != null)
                 {
                     string msg;
-                    Atom atom = DetectAtom(eventData, out msg);
-                    if (atom != null && atom.type == "CustomUnityAsset")
+                    float dist;
+                    Atom atom = DetectAtom(eventData, out msg, out dist);
+                    bool fromPointer;
+                    Atom cuaTarget = ResolveCuaDropTarget(atom, out fromPointer);
+                    if (cuaTarget != null)
                     {
-                        LoadCUAIntoAtom(atom, FileEntry.Uid);
+                        LoadCUAIntoAtom(cuaTarget, FileEntry.Uid);
                     }
                     else
                     {
-                        // Dropped on empty space: fall back to the panel's CUA Target before spawning a new atom,
-                        // so repeat picks keep replacing the same CUA instead of stacking duplicates.
-                        Atom fallback = null;
-                        try { if (Panel != null) fallback = Panel.ResolveCuaTargetAtom(); } catch { }
-                        if (fallback != null) LoadCUAIntoAtom(fallback, FileEntry.Uid);
-                        else LoadCUA(FileEntry.Uid);
+                        Vector3? spawnPos = null;
+                        Camera cam = dragCam;
+                        if (cam == null) cam = Camera.main;
+                        if (cam != null)
+                        {
+                            Ray ray = cam.ScreenPointToRay(eventData.position);
+                            Vector3 floorPoint;
+                            spawnPos = SpawnAtomElement.TryRaycastFloor(ray, out floorPoint)
+                                ? floorPoint
+                                : ray.GetPoint(dist);
+                        }
+                        LoadCUA(FileEntry.Uid, spawnPos);
                     }
                 }
                 else
@@ -462,9 +519,14 @@ namespace VPB
 
                     ItemType itemTypeForDrop = itemType;
 
-                    // Appearance on person-like → apply (fast path). Empty / non-person → context menu
-                    // (spawn / apply-to-selected). Fixes empty-space appearance drops never opening menu.
-                    if (itemTypeForDrop == ItemType.Appearance && FileEntry != null)
+                    if (itemTypeForDrop == ItemType.Plugins && FileEntry != null && IsPluginScriptEntry(FileEntry)
+                        && Panel != null && Panel.TryConsumePluginsFloatSessionDrop(eventData, FileEntry))
+                    {
+                    }
+                    else if (Panel != null && Panel.TryConsumeOutlinerDrop(eventData, this))
+                    {
+                    }
+                    else if (itemTypeForDrop == ItemType.Appearance && FileEntry != null)
                     {
                         if (atom != null && SceneUtils.IsPersonLikeAtom(atom))
                         {
@@ -476,17 +538,14 @@ namespace VPB
                             HandleDropWithContext(atom, FileEntry, dropPos);
                         }
                     }
-                    // Scripts: Person → person PluginManager; UI strip / void → SessionPluginManager (not Scene).
                     else if (itemTypeForDrop == ItemType.Plugins && FileEntry != null && IsPluginScriptEntry(FileEntry))
                     {
-                        if (Panel != null && Panel.TryConsumePluginsFloatSessionDrop(eventData, FileEntry))
-                        {
-                            // Add-new or replace handled by Plugins float session strip.
-                        }
-                        else if (atom != null && SceneUtils.IsPersonLikeAtom(atom))
+                        if (CanHostPlugin(atom))
                             LoadPlugins(atom);
-                        else
+                        else if (atom == null)
                             LoadPluginsAsSession();
+                        else
+                            Panel?.ShowTemporaryStatus("This atom cannot host plugins.", 2f);
                     }
                     else if (atom != null && FileEntry != null)
                     {
@@ -528,16 +587,21 @@ namespace VPB
 
         public void OnDisable()
         {
+            _pluginMenuPress = null;
             _galleryScrollRectPassthrough = null;
             _galleryPassthroughScrollUntilItemDrag = false;
-            // Only cancel if this component still owns the active item drag. Pane auto-hide
-            // used to SetActive(false) mid-drag; that path is suppressed while IsDragging.
+            // Only cancel if this component still owns the active item drag.
             if (isDraggingItem)
             {
                 DestroyGhost();
                 DestroyGroundIndicator();
                 isDraggingItem = false;
-                if (Panel != null) Panel.SetStatus("");
+                if (Panel != null)
+                {
+                    try { Panel.ClearPluginsFloatSessionDropHover(); } catch { }
+                    try { Panel.ClearOutlinerDropHover(); } catch { }
+                    Panel.SetStatus("");
+                }
                 dragCam = null;
             }
         }
@@ -549,7 +613,12 @@ namespace VPB
                 DestroyGhost();
                 DestroyGroundIndicator();
                 isDraggingItem = false;
-                if (Panel != null) Panel.SetStatus("");
+                if (Panel != null)
+                {
+                    try { Panel.ClearPluginsFloatSessionDropHover(); } catch { }
+                    try { Panel.ClearOutlinerDropHover(); } catch { }
+                    Panel.SetStatus("");
+                }
                 dragCam = null;
             }
         }
@@ -579,18 +648,14 @@ namespace VPB
             }
             else if (itemType == ItemType.CUA)
             {
-                 if (atom != null && atom.type == "CustomUnityAsset")
-                 {
-                     statusMsg = $"Drop to load into {atom.name}";
-                 }
+                 bool cuaFromPointer;
+                 Atom cuaTarget = ResolveCuaDropTarget(atom, out cuaFromPointer);
+                 if (cuaTarget != null)
+                     statusMsg = cuaFromPointer
+                         ? $"Replacing asset on {cuaTarget.name}"
+                         : $"Replacing asset on {cuaTarget.name} (Target) — undo restores it";
                  else
-                 {
-                     Atom cuaTarget = null;
-                     try { if (Panel != null) cuaTarget = Panel.ResolveCuaTargetAtom(); } catch { }
-                     statusMsg = cuaTarget != null
-                         ? $"Drop to load into {cuaTarget.name}"
-                         : $"Drop to create new Custom Unity Asset";
-                 }
+                     statusMsg = "Adding new Custom Unity Asset";
             }
             else if (itemType == ItemType.Plugins && FileEntry != null && IsPluginScriptEntry(FileEntry))
             {
@@ -599,24 +664,56 @@ namespace VPB
                 if (Panel != null)
                     floatDropMsg = Panel.DescribePluginsFloatSessionDrop(eventData, pluginName);
                 if (!string.IsNullOrEmpty(floatDropMsg))
+                {
                     statusMsg = floatDropMsg;
-                else if (atom != null && SceneUtils.IsPersonLikeAtom(atom))
-                    statusMsg = "Adding " + pluginName + " to " + atom.name;
+                    if (Panel != null)
+                    {
+                        Panel.SetPluginsFloatSessionDropHover(eventData);
+                        Panel.ClearOutlinerDropHover();
+                    }
+                }
                 else
-                    statusMsg = "Release for session: " + pluginName;
+                {
+                    if (Panel != null) Panel.ClearPluginsFloatSessionDropHover();
+                    string outlinerMsg = Panel != null ? Panel.DescribeOutlinerDrop(eventData, pluginName) : null;
+                    if (!string.IsNullOrEmpty(outlinerMsg))
+                    {
+                        statusMsg = outlinerMsg;
+                        if (Panel != null) Panel.SetOutlinerDropHover(eventData);
+                    }
+                    else
+                    {
+                        if (Panel != null) Panel.ClearOutlinerDropHover();
+                        if (CanHostPlugin(atom))
+                            statusMsg = "Adding " + pluginName + " to " + atom.name;
+                        else
+                            statusMsg = atom == null ? "Release for session: " + pluginName : "This atom cannot host plugins.";
+                    }
+                }
             }
-            else if (atom != null && atom.type == "Person")
+            else
             {
-                 bool replaceMode = (Panel != null && Panel.DragDropReplaceMode);
-                 string action = GetDragActionVerb(itemType, replaceMode);
-                 if (itemType == ItemType.ClothingPreset || itemType == ItemType.HairPreset)
-                 {
-                     statusMsg = $"{action} Preset {FileEntry.Name} to {atom.name}";
-                 }
-                 else
-                 {
-                     statusMsg = $"{action} {FileEntry.Name} to {atom.name}";
-                 }
+                string itemName = FileEntry != null && !string.IsNullOrEmpty(FileEntry.Name)
+                    ? FileEntry.Name : "item";
+                string outlinerMsg = Panel != null ? Panel.DescribeOutlinerDrop(eventData, itemName) : null;
+                if (!string.IsNullOrEmpty(outlinerMsg))
+                {
+                    statusMsg = outlinerMsg;
+                    if (Panel != null) Panel.SetOutlinerDropHover(eventData);
+                }
+                else
+                {
+                    if (Panel != null) Panel.ClearOutlinerDropHover();
+                    if (atom != null && atom.type == "Person")
+                    {
+                        bool replaceMode = (Panel != null && Panel.DragDropReplaceMode);
+                        string action = GetDragActionVerb(itemType, replaceMode);
+                        if (itemType == ItemType.ClothingPreset || itemType == ItemType.HairPreset)
+                            statusMsg = $"{action} Preset {FileEntry.Name} to {atom.name}";
+                        else
+                            statusMsg = $"{action} {FileEntry.Name} to {atom.name}";
+                    }
+                }
             }
             return atom;
         }
@@ -627,23 +724,135 @@ namespace VPB
             return DetectAtom(eventData, out statusMsg, out dummy);
         }
 
+        private Atom ResolveCuaDropTarget(Atom pointerAtom, out bool fromPointer)
+        {
+            fromPointer = false;
+            if (Panel == null || !Panel.DragDropReplaceMode) return null;
+
+            if (pointerAtom != null && pointerAtom.type == "CustomUnityAsset")
+            {
+                fromPointer = true;
+                return pointerAtom;
+            }
+            Atom fallback = null;
+            try { fallback = Panel.ResolveCuaTargetAtom(); } catch { }
+            return fallback;
+        }
+
+        internal static JSONStorableUrl ResolveCuaAssetUrlParam(Atom atom)
+        {
+            if (atom == null) return null;
+            JSONStorableUrl p = atom.GetUrlJSONParam("assetUrl");
+            if (p != null) return p;
+            JSONStorable assetStorable = atom.GetStorableByID("asset");
+            return assetStorable != null ? assetStorable.GetUrlJSONParam("assetUrl") : null;
+        }
+
+        internal static JSONStorableStringChooser ResolveCuaAssetNameParam(Atom atom)
+        {
+            if (atom == null) return null;
+            JSONStorableStringChooser p = atom.GetStringChooserJSONParam("assetName");
+            if (p != null) return p;
+            JSONStorable assetStorable = atom.GetStorableByID("asset");
+            return assetStorable != null ? assetStorable.GetStringChooserJSONParam("assetName") : null;
+        }
+
+        internal static System.Collections.IEnumerator SelectCuaAssetCoroutine(string atomUid, string preferredName)
+        {
+            float deadline = Time.realtimeSinceStartup + 60f;
+            JSONStorableStringChooser chooser = null;
+
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                Atom atom = SuperController.singleton != null ? SuperController.singleton.GetAtomByUid(atomUid) : null;
+                if (atom == null) yield break;
+
+                JSONStorableStringChooser candidate = ResolveCuaAssetNameParam(atom);
+                if (candidate != null && candidate.choices != null && candidate.choices.Count > 1)
+                {
+                    chooser = candidate;
+                    break;
+                }
+                yield return null;
+            }
+
+            if (chooser == null)
+            {
+                LogUtil.LogWarning("[VPB] CUA " + atomUid + ": bundle produced no selectable asset (no prefab or scene) — atom stays empty.");
+                yield break;
+            }
+
+            List<string> choices = chooser.choices;
+            string pick = null;
+            if (!string.IsNullOrEmpty(preferredName) && choices.Contains(preferredName))
+            {
+                pick = preferredName;
+            }
+            else
+            {
+                for (int i = 0; i < choices.Count; i++)
+                {
+                    if (!string.Equals(choices[i], "None", StringComparison.Ordinal)) { pick = choices[i]; break; }
+                }
+            }
+
+            if (pick == null)
+            {
+                LogUtil.LogWarning("[VPB] CUA " + atomUid + ": asset list held only \"None\".");
+                yield break;
+            }
+
+            LogUtil.LogVerbose("[DragDropDebug] Auto-setting assetName to: " + pick);
+            chooser.val = pick;
+        }
+
         public void LoadCUA(string path)
+        {
+            LoadCUA(path, null);
+        }
+
+        public void LoadCUA(string path, Vector3? spawnPos)
         {
             // Usage recorded in LoadCUAIntoAtom when the asset is actually applied (avoid double-count).
             string normalizedPath = UI.NormalizePath(path);
             LogUtil.LogVerbose($"[DragDropDebug] Loading CUA: {normalizedPath}");
-            if (Panel != null) Panel.StartCoroutine(LoadCUACoroutine(normalizedPath));
-            else StartCoroutine(LoadCUACoroutine(normalizedPath));
+            if (Panel != null) Panel.StartCoroutine(LoadCUACoroutine(normalizedPath, spawnPos));
+            else StartCoroutine(LoadCUACoroutine(normalizedPath, spawnPos));
         }
 
-        private System.Collections.IEnumerator LoadCUACoroutine(string path)
+        private System.Collections.IEnumerator LoadCUACoroutine(string path, Vector3? spawnPos)
         {
+            HashSet<string> before = new HashSet<string>();
+            foreach (Atom a in SuperController.singleton.GetAtoms())
+                if (a != null && a.uid != null) before.Add(a.uid);
+
             yield return SuperController.singleton.AddAtomByType("CustomUnityAsset", Path.GetFileNameWithoutExtension(path), true, true, true);
-            
-            Atom newAtom = SuperController.singleton.GetSelectedAtom();
-            if (newAtom != null && newAtom.type == "CustomUnityAsset")
+            yield return new WaitForEndOfFrame();
+
+            Atom newAtom = null;
+            foreach (Atom a in SuperController.singleton.GetAtoms())
             {
-                LoadCUAIntoAtom(newAtom, path);
+                if (a == null || a.type != "CustomUnityAsset") continue;
+                if (a.uid != null && !before.Contains(a.uid)) { newAtom = a; break; }
+            }
+
+            if (newAtom == null)
+            {
+                LogUtil.LogError("[VPB] Could not find newly created CustomUnityAsset atom");
+                yield break;
+            }
+
+            if (spawnPos.HasValue && newAtom.mainController != null)
+            {
+                try { newAtom.mainController.transform.position = spawnPos.Value; }
+                catch { }
+            }
+
+            LoadCUAIntoAtom(newAtom, path);
+
+            if (Panel != null)
+            {
+                try { Panel.RefreshTargetDropdown(); } catch { }
             }
         }
 
@@ -664,7 +873,6 @@ namespace VPB
                 yield return new WaitForSeconds(1.0f);
             }
 
-            // Refresh atom reference
             Atom targetAtom = SuperController.singleton.GetAtomByUid(atomUid);
             if (targetAtom == null)
             {
@@ -673,54 +881,16 @@ namespace VPB
             }
 
             string normalizedPath = UI.NormalizePath(path);
-            JSONStorableUrl urlParam = targetAtom.GetUrlJSONParam("assetUrl");
-            if (urlParam == null)
-            {
-                // Try getting from "asset" storable explicitly
-                JSONStorable assetStorable = targetAtom.GetStorableByID("asset");
-                if (assetStorable != null)
-                {
-                    urlParam = assetStorable.GetUrlJSONParam("assetUrl");
-                }
-            }
+            JSONStorableUrl urlParam = ResolveCuaAssetUrlParam(targetAtom);
 
             if (urlParam != null)
             {
+                PushUndoSnapshotForCua(targetAtom);
+
                 LogUtil.LogVerbose("[DragDropDebug] Setting assetUrl to " + normalizedPath);
                 urlParam.val = normalizedPath;
-                
-                // Automatically set assetName if possible
-                bool done = false;
-                List<string> assetNames = null;
-                yield return CustomAssetLoader.GetAssetBundleContent(path, (names) => {
-                     assetNames = names;
-                     done = true;
-                });
-                
-                while (!done) yield return null;
-                
-                if (assetNames != null && assetNames.Count > 0)
-                {
-                     LogUtil.LogVerbose($"[DragDropDebug] Found {assetNames.Count} assets in bundle.");
-                     JSONStorableString nameParam = targetAtom.GetStringJSONParam("assetName");
-                     if (nameParam == null)
-                     {
-                          JSONStorable assetStorable = targetAtom.GetStorableByID("asset");
-                          if (assetStorable != null) nameParam = assetStorable.GetStringJSONParam("assetName");
-                     }
-                     
-                     if (nameParam != null)
-                     {
-                          // Sort assets alphabetically to match VaM UI
-                          assetNames.Sort();
-                          
-                          // Default to the first asset (Position 1)
-                          string match = assetNames[0];
-                          
-                          LogUtil.LogVerbose($"[DragDropDebug] Auto-setting assetName to: {match}");
-                          nameParam.val = match;
-                     }
-                }
+
+                yield return SelectCuaAssetCoroutine(atomUid, null);
             }
             else
             {
@@ -853,6 +1023,11 @@ namespace VPB
             ApplyClothingToAtom(target, FileEntry.Uid);
         }
 
+        internal static bool CanHostPlugin(Atom atom)
+        {
+            return atom != null && atom.GetStorableByID("PluginManager") is MVRPluginManager;
+        }
+
         public void LoadPlugins(Atom target)
         {
             if (target == null)
@@ -863,7 +1038,6 @@ namespace VPB
             try { VpbLocalDatabase.TryRecordItemUse(VpbLocalDatabase.BuildUsageKey(FileEntry), "plugins"); } catch { }
             LogUtil.Log($"[VPB] LoadPlugins: Applying {FileEntry.Name} to {target.uid}");
 
-            // Session scripts (.cs/.cslist/.dll) need CreatePlugin + URL — not PluginPresets clothing path.
             if (IsPluginScriptEntry(FileEntry))
             {
                 ApplyPluginScriptToAtom(target, FileEntry);
@@ -886,10 +1060,50 @@ namespace VPB
             ApplyClothingToAtom(target, FileEntry.Uid);
         }
 
-        /// <summary>
-        /// Load script onto VaM SessionPluginManager (persists across scenes). Void / non-person drops.
-        /// Not ScenePluginManager — that saves with the scene only.
-        /// </summary>
+        internal bool ApplyToOutlinerAtom(Atom atom)
+        {
+            if (atom == null || FileEntry == null) return false;
+            ItemType t = GetItemType(FileEntry);
+            if (t == ItemType.Plugins)
+            {
+                LoadPlugins(atom);
+                return true;
+            }
+            if (!SceneUtils.IsPersonLikeAtom(atom)) return false;
+            switch (t)
+            {
+                case ItemType.Clothing:
+                case ItemType.ClothingItem:
+                case ItemType.ClothingPreset:
+                    LoadClothing(atom);
+                    return true;
+                case ItemType.Hair:
+                case ItemType.HairItem:
+                case ItemType.HairPreset:
+                    LoadHair(atom);
+                    return true;
+                case ItemType.Appearance:
+                    LoadAppearance(atom);
+                    return true;
+                case ItemType.Skin:
+                case ItemType.BreastPhysics:
+                    LoadSkin(atom);
+                    return true;
+                case ItemType.Morphs:
+                    LoadMorphs(atom);
+                    return true;
+                case ItemType.Pose:
+                    LoadPose(atom);
+                    return true;
+                case ItemType.General:
+                case ItemType.Animation:
+                    ApplyClothingToAtom(atom, FileEntry.Uid);
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         public void LoadPluginsAsSession()
         {
             if (FileEntry == null) return;
@@ -921,8 +1135,6 @@ namespace VPB
                 return;
             }
             try { VpbLocalDatabase.TryRecordItemUse(VpbLocalDatabase.BuildUsageKey(FileEntry), "plugins"); } catch { }
-            // UIAssist/BA Start gate needs type SessionPluginManager. Older VaM keeps type CoreControl
-            // on the same host — promote before CreatePlugin so script Start() sees the modern type.
             Atom hostForGate = sessionAtom ?? sessionMgr.containingAtom;
             EnsureSessionHostTypeForPluginGate(hostForGate);
             try
@@ -951,16 +1163,10 @@ namespace VPB
             catch { }
         }
 
-        /// <summary>
-        /// Session PluginManager = Main Menu TabSessionPlugins binding, else CoreControl.PluginManager
-        /// when it is NOT the ScenePluginManager instance.
-        /// Scene plugins live on SuperController/ScenePluginManager — never use that for session loads.
-        /// </summary>
         internal static MVRPluginManager GetSessionPluginManager()
         {
             MVRPluginManager sceneMgr = GetScenePluginManagerInstance();
 
-            // 1) Manager whose UI is parented under TabSessionPlugins (authoritative).
             MVRPluginManager tabMgr = FindPluginManagerBoundToMainMenuTab("TabSessionPlugins");
             if (tabMgr != null && !RefEqPluginManager(tabMgr, sceneMgr))
             {
@@ -1042,9 +1248,6 @@ namespace VPB
             try { return object.ReferenceEquals(a, b); } catch { return false; }
         }
 
-        /// <summary>
-        /// Find MVRPluginManager whose UITransform / pluginListPanel lives under main-menu tab.
-        /// </summary>
         private static MVRPluginManager FindPluginManagerBoundToMainMenuTab(string tabName)
         {
             if (string.IsNullOrEmpty(tabName) || SuperController.singleton == null) return null;
@@ -1084,7 +1287,6 @@ namespace VPB
                     catch { }
                 }
 
-                // Fallback: manager component under the tab itself (rare).
                 try { return tabTr.GetComponentInChildren<MVRPluginManager>(true); } catch { return null; }
             }
             catch { return null; }
@@ -1102,7 +1304,6 @@ namespace VPB
             return false;
         }
 
-        /// <summary>True if atom is CoreControl by name/uid (session plugin host).</summary>
         private static bool IsCoreControlNamed(Atom a)
         {
             if (a == null) return false;
@@ -1114,10 +1315,6 @@ namespace VPB
                 || string.Equals(u, "CoreControl", StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>
-        /// Session host atom: CoreControl name/uid with type SessionPluginManager (modern)
-        /// or type CoreControl (legacy — GiveMeFPS).
-        /// </summary>
         private static bool IsSessionPluginHostAtom(Atom a)
         {
             if (a == null || !IsCoreControlNamed(a)) return false;
@@ -1135,11 +1332,6 @@ namespace VPB
             return string.Equals(t, "SessionPluginManager", StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>
-        /// UIAssist/BrowserAssist require type == SessionPluginManager. Older installs keep
-        /// type CoreControl on the session host — promote so plugin Start() gates pass.
-        /// Only touch the manager's containingAtom (not a random CoreControl).
-        /// </summary>
         private static void EnsureSessionHostTypeForPluginGate(Atom host)
         {
             if (host == null || !IsCoreControlNamed(host)) return;
@@ -1166,7 +1358,6 @@ namespace VPB
             {
                 if (SuperController.singleton == null) return null;
 
-                // Prefer containingAtom of TabSessionPlugins-bound manager.
                 try
                 {
                     MVRPluginManager tabMgr = FindPluginManagerBoundToMainMenuTab("TabSessionPlugins");
@@ -1176,7 +1367,6 @@ namespace VPB
                 }
                 catch { }
 
-                // Gold: uid CoreControl (modern SessionPluginManager or legacy CoreControl type).
                 Atom byUid = null;
                 try { byUid = SuperController.singleton.GetAtomByUid("CoreControl"); } catch { byUid = null; }
                 if (IsSessionPluginHostAtom(byUid))
@@ -1225,7 +1415,6 @@ namespace VPB
             return null;
         }
 
-        /// <summary>True for Custom/Scripts session plugins (.cs / .cslist / .dll), including VAR-internal paths.</summary>
         private static bool IsPluginScriptEntry(FileEntry entry)
         {
             if (entry == null || string.IsNullOrEmpty(entry.Path)) return false;
@@ -1234,7 +1423,6 @@ namespace VPB
             string internalPath = p;
             if (varSep >= 0 && varSep + 2 < p.Length)
             {
-                // Skip Windows drive "C:/..." — real VAR sep is further along.
                 if (!(varSep == 1 && char.IsLetter(p[0])))
                     internalPath = p.Substring(varSep + 2);
                 else
@@ -1248,13 +1436,10 @@ namespace VPB
                 && p.IndexOf("Custom/Scripts/", StringComparison.OrdinalIgnoreCase) < 0)
                 return false;
             string lower = internalPath.ToLowerInvariant();
-            return lower.EndsWith(".cs") || lower.EndsWith(".cslist") || lower.EndsWith(".dll");
+            return lower.EndsWith(".cs", StringComparison.Ordinal) || lower.EndsWith(".cslist", StringComparison.Ordinal) || lower.EndsWith(".dll", StringComparison.Ordinal);
         }
 
-        /// <summary>
-        /// Install / on-demand whitelist-register package, then CreatePlugin + set script URL on person's PluginManager.
-        /// Matches VaM UI "Add Plugin" after package is visible to native FileManager.
-        /// </summary>
+        /// <summary>Install / on-demand whitelist-register package, then CreatePlugin + set script URL on person's PluginManager.</summary>
         private void ApplyPluginScriptToAtom(Atom atom, FileEntry entry)
         {
             if (atom == null || entry == null) return;
@@ -1269,10 +1454,6 @@ namespace VPB
             ApplyPluginScriptToManager(mgr, entry, undoAtomUid: atom.uid);
         }
 
-        /// <summary>
-        /// Shared CreatePlugin + URL path for Person PluginManager or SessionPluginManager.
-        /// undoAtomUid null → undo removes from SessionPluginManager.
-        /// </summary>
         private void ApplyPluginScriptToManager(MVRPluginManager mgr, FileEntry entry, string undoAtomUid)
         {
             if (mgr == null || entry == null) return;
@@ -1347,7 +1528,6 @@ namespace VPB
                 return;
             }
 
-            // Person drop closure (session toast lives in LoadPluginsAsSession).
             if (Panel != null && !string.IsNullOrEmpty(undoAtomUid))
             {
                 try
@@ -1398,7 +1578,8 @@ namespace VPB
                     {
                         LogUtil.LogWarning("[VPB] LoadPlugins undo failed: " + ex.Message);
                     }
-                });
+                }, VPBTranslation.T("gallery.undo.add_plugin", "Add plugin")
+                    + (entry != null && !string.IsNullOrEmpty(entry.Name) ? " — " + entry.Name : ""));
             }
             catch { }
         }
@@ -1414,7 +1595,6 @@ namespace VPB
             }
             if (string.IsNullOrEmpty(url)) return null;
             url = UI.NormalizePath(url);
-            // Prefer concrete package-internal form when Path is a loose .var display path.
             if (url.IndexOf(":/", StringComparison.Ordinal) < 0
                 && entry is VarFileEntry vfe
                 && vfe.Package != null
@@ -1465,15 +1645,10 @@ namespace VPB
                 catch { }
             }
 
-            // Use LoadJSONWithFallback instead of SuperController.LoadJSON directly:
-            // some .var packages have spaces in their name (e.g. "infiniteya.Pose Pack.1")
-            // which VAM's native LoadJSON cannot resolve from a UID path, but VPB can read
-            // directly from the ZipFile stream via FileEntry.OpenStreamReader().
             JSONNode node = UI.LoadJSONWithFallback(normalizedPath, FileEntry);
             if (node == null) return;
             JSONClass presetJSON = node.AsObject;
 
-            // Duo pose: has PeopleCount >= 2 with Person1/Person2/atoms fields
             if (presetJSON["PeopleCount"] != null && presetJSON["PeopleCount"].AsInt >= 2)
             {
                 if (VPBLogger.Verbose || Settings.Instance?.LogVerboseUi?.Value == true) LogUtil.Log($"[VPB] LoadPose: Detected duo pose (PeopleCount={presetJSON["PeopleCount"].Value}), delegating to ApplyDualPose.");
@@ -1481,7 +1656,6 @@ namespace VPB
                 return;
             }
 
-            // Detect if this is a scene file and extract the first Person atom's pose
             if (presetJSON["atoms"] != null)
             {
                 JSONClass extracted = ExtractAtomFromScene(presetJSON, "Person");
@@ -1496,9 +1670,6 @@ namespace VPB
                 }
             }
 
-            // Check whether the storables contain a PosePresets entry (standard VaM preset format)
-            // or are raw bone storables (atom-save format). Raw bone storables must be applied via
-            // atom.Restore(); passing them to PresetManager.LoadPresetFromJSON silently does nothing.
             bool hasPosePresetsStorable = false;
             JSONArray storablesArr = presetJSON["storables"] as JSONArray;
             if (storablesArr != null)
@@ -1510,10 +1681,8 @@ namespace VPB
                 }
             }
 
-
             if (!hasPosePresetsStorable && storablesArr != null)
             {
-                // VPB-refactor: native atom restore, deferred from import-unification
                 LogUtil.Log($"[VPB] LoadPose: No PosePresets storable found; using atom.Restore() for raw storables.");
                 target.PreRestore(true, false);
                 if (!suppressRoot) target.RestoreTransform(presetJSON);
@@ -1576,8 +1745,6 @@ namespace VPB
             ClothingLoadingUtils.RemoveAllClothing(target);
         }
 
-        // VaM SetActiveClothingItem / SetActiveHairItem is (id|item, bool active, bool fromRestore).
-        // Pad fromRestore=false when the resolved MethodInfo has 3+ parameters.
         private static void InvokeSetActiveItem(MethodInfo mi, object dcs, object itemOrUid, bool active)
         {
             if (mi == null || dcs == null) return;
@@ -1679,8 +1846,8 @@ namespace VPB
             {
                 if (string.IsNullOrEmpty(path)) return null;
                 string pl = path.ToLowerInvariant();
-                int idx = pl.IndexOf("/custom/clothing/");
-                if (idx < 0) idx = pl.IndexOf("/clothing/");
+                int idx = pl.IndexOf("/custom/clothing/", StringComparison.Ordinal);
+                if (idx < 0) idx = pl.IndexOf("/clothing/", StringComparison.Ordinal);
                 if (idx < 0) return null;
 
                 string sub = path.Substring(idx);
@@ -1803,7 +1970,6 @@ namespace VPB
                 {
                     if (m.Name != "SetActiveClothingItem") continue;
                     var ps = m.GetParameters();
-                    // VaM: SetActiveClothingItem(item|uid, bool active, bool fromRestore = optional)
                     if (ps.Length >= 2 && ps[1].ParameterType == typeof(bool))
                     {
                         if (ps[0].ParameterType == typeof(DAZClothingItem)) miSetActiveItem = m;
@@ -1837,15 +2003,11 @@ namespace VPB
                 return;
             }
 
-            
-
             bool geometryBoolWasTrue = false;
             bool geometryBoolFound = false;
             bool itemWasActive = false;
             try { itemWasActive = matched.active; } catch { itemWasActive = false; }
 
-            // Prefer ref-style removal: flip the geometry clothing:<uid> bool.
-            // This is the canonical wear/remove signal in VaM and triggers callbacks.
             JSONStorableBool itemJsb = null;
             try
             {
@@ -1860,11 +2022,9 @@ namespace VPB
             {
                 if (string.IsNullOrEmpty(uid)) return null;
                 string u = uid.Replace("\\", "/");
-                // Strip VAR prefix like "Author.Package.1:" if present
-                int colon = u.IndexOf(":/");
+                int colon = u.IndexOf(":/", StringComparison.Ordinal);
                 if (colon >= 0) u = u.Substring(colon + 2);
-                // Remove leading slashes
-                while (u.StartsWith("/")) u = u.Substring(1);
+                while (u.StartsWith("/", StringComparison.Ordinal)) u = u.Substring(1);
                 return u;
             }
 
@@ -1890,7 +2050,6 @@ namespace VPB
             }
             catch { }
 
-            // If the exact uid bool wasn't active, try to find the active clothing bool by normalized uid suffix.
             if (geometry != null && (!geometryBoolFound || !geometryBoolWasTrue) && !string.IsNullOrEmpty(wantedNorm))
             {
                 try
@@ -1914,13 +2073,11 @@ namespace VPB
                         string candNorm = NormalizeClothingUid(uid);
                         if (string.IsNullOrEmpty(candNorm)) continue;
 
-                        // match if exact normalized match or suffix match (handles different root prefixes)
                         if (string.Equals(candNorm, wantedNorm, StringComparison.OrdinalIgnoreCase) ||
                             candNorm.EndsWith(wantedNorm, StringComparison.OrdinalIgnoreCase) ||
                             wantedNorm.EndsWith(candNorm, StringComparison.OrdinalIgnoreCase))
                         {
                             matches++;
-                            // Prefer the longest normalized uid as the most specific
                             if (bestKey == null || candNorm.Length > NormalizeClothingUid(bestKey).Length)
                             {
                                 bestKey = uid;
@@ -1932,7 +2089,6 @@ namespace VPB
                     if (matches > 0 && bestJsb != null && bestKey != null)
                     {
                         bool before = bestJsb.val;
-                        // toggle true->false to ensure callbacks fire
                         bestJsb.val = true;
                         bestJsb.val = false;
                         geometryBoolFound = true;
@@ -1967,7 +2123,6 @@ namespace VPB
                 try { matched.active = false; } catch { }
             }
 
-            // If we couldn't target the exact jsb, try to find active clothing JSBs by filename match.
             if (geometry != null && (!geometryBoolFound || !geometryBoolWasTrue))
             {
                 try
@@ -2029,8 +2184,6 @@ namespace VPB
                 catch { }
             }
 
-            // If the item was already inactive/hidden, try a stronger approach to actually unload/remove.
-            // Some VaM versions keep inactive clothing items in the list; we attempt to force a refresh and/or invoke remove-style APIs via reflection.
             if (!itemWasActive && geometryBoolFound && !geometryBoolWasTrue)
             {
                 try
@@ -2053,7 +2206,6 @@ namespace VPB
                     LogUtil.LogWarning("[VPB] RemoveClothingItemByUid: force refresh exception: " + ex.Message);
                 }
 
-                // Try calling remove/unload methods if present.
                 try
                 {
                     bool invoked = false;
@@ -2126,9 +2278,6 @@ namespace VPB
             }
 
             // Ref implementation refreshes dynamic items after clothing/hair toggles.
-            
-
-            
         }
 
         public void RemoveAllHair(Atom target)
@@ -2375,8 +2524,5 @@ namespace VPB
                 LogUtil.LogError("[VPB] MergeSceneFile error: " + ex.Message);
             }
         }
-
-
     }
-
 }

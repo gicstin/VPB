@@ -13,12 +13,22 @@ namespace VPB
     {
         private Transform importSidebarTypeRadioContainer;
         private Transform importSidebarOptionsPanelHost;
+        private GameObject importSidebarSceneAppearanceOptions;
+        private bool importSidebarApplying;
+        private sealed class PreparedImport
+        {
+            internal VpbResourceType Type;
+            internal VpbResourceType DispatchType;
+            internal ClothingApplyMode Mode;
+            internal string StorableOverride;
+            internal JSONClass Json;
+            internal JSONClass ClothingSupplement;
+        }
         private readonly Dictionary<VpbResourceType, GameObject> importSidebarTypeRadioButtons
             = new Dictionary<VpbResourceType, GameObject>();
         private readonly Dictionary<VpbResourceType, Text> importSidebarTypeRadioLabels
             = new Dictionary<VpbResourceType, Text>();
-        // Per-type item count parsed from the selected source atom (only for introspectable types:
-        // Clothing/Hair/Morphs/Plugins). Absence of a key = "always available, count unknown".
+        // Per-type item count parsed from the selected source atom (only for introspectable types: Clothing/Hair/Morphs/Plugins).
         private readonly Dictionary<VpbResourceType, int> importSidebarSourceTypeCounts
             = new Dictionary<VpbResourceType, int>();
         private Button importSidebarApplyButton;
@@ -30,13 +40,11 @@ namespace VPB
         private readonly List<VpbResourceType> _importSidebarPausedScratch = new List<VpbResourceType>(8);
         private readonly System.Text.StringBuilder _importSidebarStatusSb = new System.Text.StringBuilder(96);
 
-        // Plugin picker: a caption + a pooled list of checkbox rows, rebuilt from the source atom's plugins.
         private GameObject importSidebarPluginChecklistRoot;
         // ContentSizeFitter collapses flexible-only height, so reserve space from live row count.
         private LayoutElement importSidebarPluginChecklistLe;
         // How many rows are visible before the checklist starts to scroll (drives the reserved height).
         private const int ImportSidebarVisiblePluginRows = 8;
-        // Select All / Clear All bulk row above the checklist (visibility tracks the checklist root).
         private GameObject importSidebarPluginBulkRow;
         private const int ImportSidebarMaxPluginRows = 24;
         private readonly List<GameObject> importSidebarPluginRowPool = new List<GameObject>(ImportSidebarMaxPluginRows);
@@ -45,14 +53,11 @@ namespace VPB
 
         private sealed class ImportPluginEntry
         {
-            public string Key;      // plugin#N
-            public string Name;     // parsed from the plugin url
-            public string Label;    // author's pluginLabel, or "" when none was set
-            public bool OnTarget;   // an identical plugin url is already on the target atom
+            public string Key;
+            public string Name;
+            public string Label;
         }
 
-        // CUA picker: same pooled-row scaffold as the plugin picker, listing every CustomUnityAsset in the source.
-        // Two instances — Appearance panel (optional add-on) and standalone CUA type panel — share selection state.
         private sealed class ImportCUAChecklistHandles
         {
             public GameObject ChecklistRoot;
@@ -66,17 +71,15 @@ namespace VPB
         private readonly ImportCUAChecklistHandles importSidebarAppearanceCUAUi = new ImportCUAChecklistHandles();
         private readonly ImportCUAChecklistHandles importSidebarCuaOnlyCUAUi = new ImportCUAChecklistHandles();
         private List<ImportCUAEntry> importSidebarCUAEntries = new List<ImportCUAEntry>();
-        // Checked CUA atom ids to import; per source-atom (sig tracks scene+atom so switching source reseeds to "all").
         private readonly HashSet<string> importSidebarSelectedCUAKeys = new HashSet<string>(StringComparer.Ordinal);
         private string importSidebarCUASelectionSig;
 
         private sealed class ImportCUAEntry
         {
-            public string Id;            // CUA atom id
-            public bool LinksToPerson;   // reaches the selected source person (tagged "on person")
+            public string Id;
+            public bool LinksToPerson;
         }
 
-        // Two-line rows keep unique leaf names visible within 220px dock width.
         private const int ImportSidebarVisibleSceneAtomRows = 6;
         private const float ImportSidebarSceneAtomRowHeightMul = 1.5f;
         private const int ImportSidebarMaxSceneAtomRows = 256;
@@ -100,12 +103,10 @@ namespace VPB
             public string[] SubSceneDescendantIds;
         }
 
-        // Appearance conditional rows (visibility driven by the suppress-clothing toggle).
         private GameObject importSidebarOnlySuppressRealRow;
         private GameObject importSidebarImportCUARow;
         private GameObject importSidebarCUARelativeRow;
 
-        // Re-reads each option toggle's checkbox text on demand so external changes (toolbox Suppress-scale) sync in.
         private readonly List<System.Action> importSidebarOptionToggleRefreshers = new List<System.Action>();
 
         private static readonly VpbResourceType[] ImportSidebarTypeOrder = new VpbResourceType[]
@@ -124,8 +125,6 @@ namespace VPB
             VpbResourceType.General,
         };
 
-        // Adds the type-radio grid + per-type option-panel host into the single body-scroll content (Apply is a
-        // separate pinned button). Host height is set per active type in OnImportSidebarTypeChosen.
         private void BuildImportSidebarOptionsRows(Transform content)
         {
             if (content == null) return;
@@ -140,7 +139,6 @@ namespace VPB
 
         private void BuildImportSidebarTypeRadio(Transform parent)
         {
-            // Bulk-select controls: Select All / Clear All / Multi (chips accumulate when on, single-select when off).
             GameObject bulkRow = new GameObject("BulkSelectRow");
             bulkRow.transform.SetParent(parent, false);
             LayoutElement bulkLe = UI.AddLE(bulkRow, preferredHeight: ImportSidebarBaseRowHeight, flexibleWidth: 1f);
@@ -273,8 +271,6 @@ namespace VPB
             return btnGO;
         }
 
-        // Short label for the current type selection: the single type's name, an "N types" count for several,
-        // or a dash for none.
         private string ImportSidebarSelectedTypesSummary()
         {
             int n = importSidebarMultiSelectedTypes.Count;
@@ -307,7 +303,6 @@ namespace VPB
             }
         }
 
-        // True when the selected type is present on the current source (or count unknown).
         private bool IsImportTypeAvailable(VpbResourceType t)
         {
             int c;
@@ -331,7 +326,7 @@ namespace VPB
 
         private void RefreshTypeRadioVisibility()
         {
-            bool show = currentCategoryTitle == "Scenes";
+            bool show = ImportSidebarCategoryAllowed() || importSidebarDetached;
             if (importSidebarTypeRadioContainer != null)
                 importSidebarTypeRadioContainer.gameObject.SetActive(show);
         }
@@ -344,7 +339,6 @@ namespace VPB
             RectTransform rt = host.AddComponent<RectTransform>();
             importSidebarOptionsPanelHost = rt;
             LayoutElement le = UI.AddLE(host, flexibleWidth: 1f);
-            // Stack active panels vertically; ContentSizeFitter drives the host height to match content.
             VerticalLayoutGroup hostVlg = UI.AddVLG(host, spacing: 0f);
             ContentSizeFitter hostCsf = host.AddComponent<ContentSizeFitter>();
             hostCsf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
@@ -377,7 +371,6 @@ namespace VPB
             VerticalLayoutGroup vlgCaptured = vlg;
             innerPaneScaleActions.Add(s => { if (vlgCaptured != null) vlgCaptured.spacing = ImportSidebarBaseRowSpacing * s; });
 
-            // Caption so stacked panels read as distinct groups (which options belong to which type).
             AddOptionGroupHeader(panel.transform, DisplayNameForType(t));
 
             switch (t)
@@ -393,23 +386,27 @@ namespace VPB
                     importSidebarOnlySuppressRealRow = AddOptionToggle(panel.transform, "  Only disable real clothing",
                         () => importSidebarOnlySuppressRealClothing, v => importSidebarOnlySuppressRealClothing = v, null,
                         VPBTranslation.T("gallery.import.opt.appr_realclothing", "When skipping clothing, still import accessories/hair-like items \u2014 only real garments are skipped."));
-                    importSidebarImportCUARow = AddOptionToggle(panel.transform, "Import atom CUAs",
+                    importSidebarSceneAppearanceOptions = new GameObject("SceneAppearanceOptions");
+                    importSidebarSceneAppearanceOptions.transform.SetParent(panel.transform, false);
+                    UI.AddVLG(importSidebarSceneAppearanceOptions, spacing: 0f);
+                    UI.AddLE(importSidebarSceneAppearanceOptions, flexibleWidth: 1f);
+                    importSidebarImportCUARow = AddOptionToggle(importSidebarSceneAppearanceOptions.transform, "Import atom CUAs",
                         () => importSidebarImportLinkedCUAs,
                         v => { importSidebarImportLinkedCUAs = v; RefreshCUAChecklist(); RefreshAppearanceConditionalRows(); }, null,
                         VPBTranslation.T("gallery.import.opt.appr_cua", "Also import Custom Unity Assets (props: horns, tails, etc.) attached to the source person."));
-                    AddOptionToggle(panel.transform, "Pick CUAs to import",
+                    AddOptionToggle(importSidebarSceneAppearanceOptions.transform, "Pick CUAs to import",
                         () => importSidebarPickCUAs,
                         v => { importSidebarPickCUAs = v; RefreshCUAChecklist(); }, null,
                         VPBTranslation.T("gallery.import.opt.pick_cua", "Show a checklist to choose which CUAs to import instead of importing all of them."));
-                    importSidebarCUARelativeRow = AddOptionToggle(panel.transform, "Place off-person relative to person",
+                    importSidebarCUARelativeRow = AddOptionToggle(importSidebarSceneAppearanceOptions.transform, "Place off-person relative to person",
                         () => importSidebarCUARelativeToPerson,
                         v => importSidebarCUARelativeToPerson = v, null,
                         VPBTranslation.T("gallery.import.opt.cua_relative", "Position CUAs that aren't parented to a bone relative to the target person rather than at their absolute scene coordinates."));
-                    AddOptionToggle(panel.transform, "Merge load",
+                    AddOptionToggle(importSidebarSceneAppearanceOptions.transform, "Merge load",
                         () => importSidebarCuaMergeLoad, v => importSidebarCuaMergeLoad = v, null,
                         VPBTranslation.T("gallery.import.opt.cua_merge", "Add the imported CUAs alongside the target's existing ones instead of replacing them."));
-                    BuildImportSidebarCUAChecklist(panel.transform, importSidebarAppearanceCUAUi);
-                    AddOptionToggle(panel.transform, "Delete current atom CUAs",
+                    BuildImportSidebarCUAChecklist(importSidebarSceneAppearanceOptions.transform, importSidebarAppearanceCUAUi);
+                    AddOptionToggle(importSidebarSceneAppearanceOptions.transform, "Delete current atom CUAs",
                         () => importSidebarDeleteTargetCUAs, v => importSidebarDeleteTargetCUAs = v,
                         GalleryUiColorTokens.AccentDangerStrong,
                         VPBTranslation.T("gallery.import.opt.cua_delete", "Destructive: remove all CUAs currently on the target person before importing."));
@@ -468,7 +465,7 @@ namespace VPB
                         () => importSidebarClearExistingPlugins,
                         v => importSidebarClearExistingPlugins = v,
                         null,
-                        VPBTranslation.T("gallery.import.opt.plugin_clear", "Remove the target's current plugins first. Off = merge (existing plugins are kept and duplicates updated in place)."));
+                        VPBTranslation.T("gallery.import.opt.plugin_clear", "Remove the target's current plugins first. When off, each selected slot adds a new instance, even if the same script is already on the target."));
                     BuildImportSidebarPluginChecklist(panel.transform);
                     break;
 
@@ -597,7 +594,6 @@ namespace VPB
             }
         }
 
-        // One-line summary of what importing a given resource type does, shown in the status bar on hover.
         private static string DescribeImportType(VpbResourceType t)
         {
             switch (t)
@@ -618,7 +614,6 @@ namespace VPB
             }
         }
 
-        // Status-bar tooltip for a type radio cell: name + what it imports + whether clicking adds or removes it.
         private string BuildImportTypeTooltip(VpbResourceType t)
         {
             bool available = IsImportTypeAvailable(t);
@@ -641,8 +636,6 @@ namespace VPB
             return DisplayNameForType(t) + ": " + DescribeImportType(t) + "  \u2014  " + action;
         }
 
-        // Pooled checklist rows are re-skinned per entry and their labels are visually truncated, so the tooltip
-        // reads the row's live label text (full, untruncated) at hover time and drops the "[x]/[ ]" checkbox glyph.
         private static string ImportChecklistRowTooltip(Text label)
         {
             if (label == null) return null;
@@ -653,7 +646,6 @@ namespace VPB
             return s + "  \u2014  " + VPBTranslation.T("gallery.import.pick_row_tip", "click to include/exclude from import");
         }
 
-        // Status-bar tooltip for a source/target atom row: full (untruncated) uid + the role clicking it assigns.
         private string ImportAtomRowTooltip(Text label, bool isSource)
         {
             if (label == null) return null;
@@ -684,8 +676,6 @@ namespace VPB
             UI.EnsureFloatChromeHoverBorder(row, inward: true);
             UI.SetControlSelectedRim(row, get());
 
-            // labelColor stays an override for the destructive "Delete target linked CUAs" row,
-            // which must visibly stand out from neutral toggles.
             Color tc = labelColor ?? UI.PopupText;
             Text t = AddSimpleLabelText(row.transform, "", ImportSidebarBaseFontSize, tc);
             t.text = (get() ? "[x] " : "[ ] ") + label;
@@ -742,8 +732,6 @@ namespace VPB
 
         private void BuildImportSidebarPluginChecklist(Transform parent)
         {
-            // Select All / Clear All bulk row: a fixed peer above the scroll so the user can include/exclude every
-            // source plugin in one click, then refine per-row. Its visibility tracks the checklist (gate ON).
             importSidebarPluginBulkRow = BuildImportSidebarSelectClearBulkRow(
                 parent, "PluginBulkRow",
                 VPBTranslation.T("gallery.import.select_all_plugins", "Select All"),
@@ -798,11 +786,9 @@ namespace VPB
             if (importSidebarPluginChecklistLe == null) return;
             int visibleRows = Mathf.Min(importSidebarPluginEntries.Count, ImportSidebarVisiblePluginRows);
             float s = ChromeScale;
-            // +1 for the "Plugins in source" caption row; 2px inter-row spacing matches the scroll's VLG spacing.
             importSidebarPluginChecklistLe.preferredHeight = (visibleRows + 1) * (ImportSidebarBaseRowHeight + 2f) * s;
         }
 
-        // Skins the pooled rows from the already-enumerated entries; no atom re-parse (the toggle path uses this).
         private void RenderPluginChecklistRows()
         {
             for (int i = 0; i < importSidebarPluginRowPool.Count; i++)
@@ -819,7 +805,6 @@ namespace VPB
             string num = e.Key.StartsWith("plugin#", StringComparison.Ordinal) ? e.Key.Substring(7) : e.Key;
             string text = (selected ? "[x] #" : "[ ] #") + num + "  " + e.Name;
             if (!string.IsNullOrEmpty(e.Label)) text += " (" + e.Label + ")";
-            if (e.OnTarget) text += "  (on target)";
 
             Text t = row.GetComponentInChildren<Text>();
             if (t != null) t.text = text;
@@ -842,8 +827,6 @@ namespace VPB
             RefreshApplyButtonEnabled();
         }
 
-        // Check every source plugin (import all). Operates on the enumerated entries so it covers rows beyond the
-        // visible pool too. The selection sig is left intact so a later source-atom change still re-seeds normally.
         private void ImportSidebarSelectAllPlugins()
         {
             importSidebarSelectedPluginKeys.Clear();
@@ -852,15 +835,12 @@ namespace VPB
             RefreshApplyButtonEnabled();
         }
 
-        // Uncheck every source plugin (exclude all). With the gate on, an empty selection imports no plugins.
         private void ImportSidebarClearAllPlugins()
         {
             importSidebarSelectedPluginKeys.Clear();
             RenderPluginChecklistRows();
             RefreshApplyButtonEnabled();
         }
-
-        // ---- CUA picker (mirrors the plugin picker; lists every CustomUnityAsset in the source scene) ----
 
         private void BuildImportSidebarCUAChecklist(Transform parent, ImportCUAChecklistHandles ui)
         {
@@ -925,8 +905,6 @@ namespace VPB
             return row;
         }
 
-        // Rebuilds the CUA checklist from the source scene. Appearance shows picker only with import+picked gates;
-        // standalone CUA type shows picker when "Pick CUAs" is on. Both lists share the same checked ids.
         private void RefreshCUAChecklist()
         {
             bool showAppearance = importSidebarMultiSelectedTypes.Contains(VpbResourceType.Appearance)
@@ -945,7 +923,6 @@ namespace VPB
             string sig = (importSidebarSourceScene != null ? importSidebarSourceScene.Uid : "") + "|" + (importSidebarSourceAtomId ?? "");
             if (sig != importSidebarCUASelectionSig)
             {
-                // Opting into "Pick CUAs" starts with nothing checked (see RefreshPluginChecklist rationale).
                 importSidebarSelectedCUAKeys.Clear();
                 importSidebarCUASelectionSig = sig;
             }
@@ -1031,8 +1008,6 @@ namespace VPB
             RenderCUAChecklistRows();
             RefreshApplyButtonEnabled();
         }
-
-        // ---- Scene atom picker (every non-Person atom in the source scene) ----
 
         private void BuildImportSidebarSceneAtomSearchRow(Transform parent)
         {
@@ -1193,8 +1168,7 @@ namespace VPB
                 importSidebarSceneAtomSearchRow.SetActive(showPicker);
             SetCUAChecklistVisible(importSidebarSceneAtomUi, showPicker);
 
-            // Only build/enumerate when the picker is actually shown (matches the plugin/CUA pickers, which bail
-            // before parsing when their gate is off — avoids an unnecessary scene parse on the gate-off path).
+            // Build only when picker is shown, avoiding a scene parse when gated off.
             if (!showPicker) return;
 
             importSidebarSceneAtomEntries = BuildSourceSceneAtomEntries();
@@ -1202,7 +1176,6 @@ namespace VPB
             string sig = (importSidebarSourceScene != null ? importSidebarSourceScene.Uid : "") + "|" + (importSidebarSourceAtomId ?? "");
             if (sig != importSidebarSceneAtomSelectionSig)
             {
-                // Opting into "Pick atoms" starts with nothing checked (see RefreshPluginChecklist rationale).
                 importSidebarSelectedSceneAtomKeys.Clear();
                 importSidebarSceneAtomSelectionSig = sig;
                 importSidebarSceneAtomSearchFilter = string.Empty;
@@ -1263,7 +1236,6 @@ namespace VPB
             }
         }
 
-        // Leaf-first labels preserve unique text when dock width clips shared parent prefixes.
         private static void SplitSceneAtomUid(string id, out string leaf, out string parent)
         {
             parent = null;
@@ -1446,7 +1418,6 @@ namespace VPB
             return result;
         }
 
-        // Free-standing CUAs are outside Person JSON, so discovery waits for cached full-scene JSON.
         private List<ImportCUAEntry> BuildSourceCUAEntries()
         {
             var result = new List<ImportCUAEntry>();
@@ -1458,10 +1429,9 @@ namespace VPB
             return result;
         }
 
-        // Returns cached source scene JSON, or starts a background load and returns null until ready.
-        // Apply paths that cannot wait keep their own sync fallback (see StartImportSelectedSceneAtoms).
         private JSONClass EnsureLoadedSceneJSON()
         {
+            if (!ImportSidebarHasSceneSource) return null;
             if (importSidebarLoadedSceneJSON != null) return importSidebarLoadedSceneJSON;
             if (importSidebarSourceScene == null) return null;
             if (!importSidebarSceneJsonLoading)
@@ -1471,11 +1441,12 @@ namespace VPB
 
         private JSONClass EnsureLoadedSceneJSONSync()
         {
+            if (!ImportSidebarHasSceneSource) return null;
             if (importSidebarLoadedSceneJSON != null) return importSidebarLoadedSceneJSON;
             if (importSidebarSourceScene == null) return null;
             try
             {
-                using (FileEntryStreamReader r = importSidebarSourceScene.OpenStreamReader())
+                using (FileEntryStreamReader r = ImportSidebarApplySource.OpenStreamReader())
                 {
                     JSONNode parsed = JSON.Parse(r.ReadToEnd());
                     importSidebarLoadedSceneJSON = parsed != null ? parsed.AsObject : null;
@@ -1491,9 +1462,8 @@ namespace VPB
         private List<ImportPluginEntry> BuildSourcePluginEntries()
         {
             var result = new List<ImportPluginEntry>();
-            // Scene memory can provide atom JSON without a FileEntry, so either source keeps picker available.
             if (importSidebarSourceScene == null && importSidebarLoadedSceneJSON == null) return result;
-            JSONClass preset = BuildPresetJSONForCurrentSelection();
+            JSONClass preset = GetImportSidebarPresetView();
             JSONArray storables = (preset != null && preset["storables"] != null) ? preset["storables"].AsArray : null;
             if (storables == null) return result;
 
@@ -1520,7 +1490,6 @@ namespace VPB
             }
             if (pluginsDict == null) return result;
 
-            HashSet<string> targetUrls = GetTargetPluginUrls();
             foreach (string key in pluginsDict.Keys)
             {
                 string url = pluginsDict[key] != null ? pluginsDict[key].Value : "";
@@ -1528,20 +1497,13 @@ namespace VPB
                 {
                     Key = key,
                     Name = ParsePluginName(url),
-                    Label = labels.ContainsKey(key) ? labels[key] : "",
-                    OnTarget = !string.IsNullOrEmpty(url) && targetUrls.Contains(url.Trim())
+                    Label = labels.ContainsKey(key) ? labels[key] : ""
                 });
             }
-            // Matching plugins first, then by slot number.
-            result.Sort((a, b) =>
-            {
-                if (a.OnTarget != b.OnTarget) return a.OnTarget ? -1 : 1;
-                return PluginKeyNumber(a.Key).CompareTo(PluginKeyNumber(b.Key));
-            });
+            result.Sort((a, b) => VpbImport.PluginSlotNumber(a.Key).CompareTo(VpbImport.PluginSlotNumber(b.Key)));
             return result;
         }
 
-        // Every plugin#N key in the source preset's PluginManager storable (used when "Pick plugins" is off).
         private static List<string> AllSourcePluginKeys(JSONClass preset)
         {
             var keys = new List<string>();
@@ -1560,79 +1522,6 @@ namespace VPB
             return keys;
         }
 
-        private HashSet<string> GetTargetPluginUrls()
-        {
-            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (importSidebarTargetAtom == null) return set;
-            try
-            {
-                JSONStorable pm = importSidebarTargetAtom.GetStorableByID("PluginManager");
-                if (pm != null)
-                {
-                    JSONClass j = pm.GetJSON();
-                    JSONClass plugins = (j != null && j["plugins"] != null) ? j["plugins"].AsObject : null;
-                    if (plugins != null)
-                        foreach (string k in plugins.Keys)
-                        {
-                            string u = plugins[k] != null ? plugins[k].Value : "";
-                            if (!string.IsNullOrEmpty(u)) set.Add(u.Trim());
-                        }
-                }
-            }
-            catch (Exception ex) { LogUtil.LogWarning("[VPB import] target plugin scan failed: " + ex.Message); }
-            return set;
-        }
-
-        private static int PluginKeyNumber(string key)
-        {
-            int h = key != null ? key.IndexOf('#') : -1;
-            int n;
-            return (h >= 0 && int.TryParse(key.Substring(h + 1), out n)) ? n : int.MaxValue;
-        }
-
-        // First existing URL slot wins so merge updates one live plugin instead of appending a duplicate.
-        private Dictionary<string, string> GetTargetPluginUrlToKey()
-        {
-            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (importSidebarTargetAtom == null) return map;
-            try
-            {
-                JSONStorable pm = importSidebarTargetAtom.GetStorableByID("PluginManager");
-                if (pm != null)
-                {
-                    JSONClass j = pm.GetJSON();
-                    JSONClass plugins = (j != null && j["plugins"] != null) ? j["plugins"].AsObject : null;
-                    if (plugins != null)
-                        foreach (string k in plugins.Keys)
-                        {
-                            string u = plugins[k] != null ? plugins[k].Value : "";
-                            if (string.IsNullOrEmpty(u)) continue;
-                            u = u.Trim();
-                            if (!map.ContainsKey(u)) map[u] = k;
-                        }
-                }
-            }
-            catch (Exception ex) { LogUtil.LogWarning("[VPB import] target plugin url->key scan failed: " + ex.Message); }
-            return map;
-        }
-
-        // VaM compacts plugin slots during merge, so appended sources start at target count rather than highest slot.
-        private int GetTargetPluginCount()
-        {
-            if (importSidebarTargetAtom == null) return 0;
-            try
-            {
-                JSONStorable pm = importSidebarTargetAtom.GetStorableByID("PluginManager");
-                if (pm != null)
-                {
-                    JSONClass j = pm.GetJSON();
-                    JSONClass plugins = (j != null && j["plugins"] != null) ? j["plugins"].AsObject : null;
-                    if (plugins != null) return plugins.Count;
-                }
-            }
-            catch (Exception ex) { LogUtil.LogWarning("[VPB import] target plugin count scan failed: " + ex.Message); }
-            return 0;
-        }
 
         private static string ParsePluginName(string url)
         {
@@ -1645,10 +1534,11 @@ namespace VPB
             return string.IsNullOrEmpty(f) ? "(plugin)" : f;
         }
 
-        // "only suppress real" is meaningful only while clothing is locked (suppress-clothing ON). "import linked CUAs"
-        // applies as a separate additive clothing merge after the appearance load, so it is valid in either mode.
+        // "only suppress real" is meaningful only while clothing is locked (suppress-clothing ON).
         private void RefreshAppearanceConditionalRows()
         {
+            if (importSidebarSceneAppearanceOptions != null)
+                importSidebarSceneAppearanceOptions.SetActive(ImportSidebarHasSceneSource);
             if (importSidebarOnlySuppressRealRow != null)
                 importSidebarOnlySuppressRealRow.SetActive(importSidebarSuppressClothingLoad);
             if (importSidebarImportCUARow != null)
@@ -1667,7 +1557,6 @@ namespace VPB
 
         private void BuildImportSidebarApplyButton(Transform parent)
         {
-            // Reason strip (above Apply) — shows why Apply is disabled.
             GameObject reasonGO = new GameObject("ApplyReason");
             reasonGO.transform.SetParent(parent, false);
             importSidebarApplyReasonRT = reasonGO.AddComponent<RectTransform>();
@@ -1727,7 +1616,6 @@ namespace VPB
         private void OnImportSidebarMultiSelectClicked()
         {
             importSidebarMultiSelectTypes = !importSidebarMultiSelectTypes;
-            // Leaving multi-select with several types picked: collapse to the active (last-clicked) type.
             if (!importSidebarMultiSelectTypes && importSidebarMultiSelectedTypes.Count > 1)
             {
                 importSidebarMultiSelectedTypes.Clear();
@@ -1755,6 +1643,7 @@ namespace VPB
 
         private void OnImportSidebarTypeChosen(VpbResourceType t, bool additive)
         {
+            if (importSidebarApplying) return;
             bool available = IsImportTypeAvailable(t);
             bool already = importSidebarMultiSelectedTypes.Contains(t);
 
@@ -1768,12 +1657,13 @@ namespace VPB
                 if (already)
                     importSidebarMultiSelectedTypes.Remove(t);
                 else
-                    importSidebarMultiSelectedTypes.Add(t);
+                    if (ImportSidebarHasSceneSource) importSidebarMultiSelectedTypes.Add(t);
+                    else VpbImportSource.Select(importSidebarMultiSelectedTypes, t);
             }
             else
             {
                 importSidebarMultiSelectedTypes.Clear();
-                importSidebarMultiSelectedTypes.Add(t);
+                VpbImportSource.Select(importSidebarMultiSelectedTypes, t);
             }
 
             importSidebarPresetType = t;
@@ -1791,9 +1681,9 @@ namespace VPB
 
         private void SyncImportSidebarOptionPanelsToSelection()
         {
+            RefreshAppearanceConditionalRows();
             foreach (var kv in importSidebarOptionPanels)
             {
-                // Hide options for paused (unavailable) types — nothing useful to configure.
                 bool show = importSidebarMultiSelectedTypes.Contains(kv.Key) && IsImportTypeAvailable(kv.Key);
                 kv.Value.SetActive(show);
             }
@@ -1806,6 +1696,7 @@ namespace VPB
                 bool available = IsImportTypeAvailable(kv.Key);
                 bool active = importSidebarMultiSelectedTypes.Contains(kv.Key);
                 bool paused = active && !available;
+                kv.Value.SetActive(ImportSidebarHasSceneSource || available);
 
                 Button btn = kv.Value.GetComponent<Button>();
                 // Allow deselect of paused chips; block selecting empty types.
@@ -1826,6 +1717,7 @@ namespace VPB
                     else lbl.color = available ? UI.TextPrimary : ImportSidebarUnavailableText;
                 }
             }
+            SyncImportSidebarTypeRadioGridWidth(ChromeScale);
         }
 
         // Chip caption with a count badge for introspectable types ("Plugins (2)"); bare name otherwise.
@@ -1842,7 +1734,7 @@ namespace VPB
         {
             importSidebarSourceTypeCounts.Clear();
 
-            JSONClass scene = importSidebarLoadedSceneJSON;
+            JSONClass scene = ImportSidebarHasSceneSource ? importSidebarLoadedSceneJSON : null;
             if (scene != null)
             {
                 int cuaCount = 0;
@@ -1857,9 +1749,17 @@ namespace VPB
                     atomCount++;
                 importSidebarSourceTypeCounts[VpbResourceType.Atoms] = atomCount;
             }
-            // else: CUA/Atoms counts stay unknown (chips remain selectable) until async JSON arrives.
 
-            FillPersonDerivedTypeCounts();
+            if (ImportSidebarHasSceneSource) FillPersonDerivedTypeCounts();
+            else
+            {
+                JSONClass preset = GetImportSidebarPresetView();
+                if (preset != null)
+                    foreach (VpbResourceType type in ImportSidebarTypeOrder)
+                        importSidebarSourceTypeCounts[type] = VpbImportSource.Count(preset, type);
+            }
+            RefreshAppearanceConditionalRows();
+            RefreshTypeRadioVisibility();
 
             _importSidebarPausedScratch.Clear();
             foreach (VpbResourceType t in importSidebarMultiSelectedTypes)
@@ -1890,34 +1790,12 @@ namespace VPB
             try { RefreshImportSidebarWizardHeader(); } catch { }
         }
 
-        // Clothing/Hair/Morphs/Plugins counts from the selected Person atom — prefer DB cache / in-memory
-        // scene node; never trigger a full-scene parse just for chip labels.
         private void FillPersonDerivedTypeCounts()
         {
             if (string.IsNullOrEmpty(importSidebarSourceAtomId)) return;
 
-            JSONArray storables = null;
-            if (importSidebarLoadedSceneJSON != null)
-            {
-                JSONClass atom = FindPersonAtomNodeInLoadedScene(importSidebarSourceAtomId);
-                if (atom != null && atom["storables"] != null)
-                    storables = atom["storables"].AsArray;
-            }
-
-            if (storables == null && importSidebarSourceScene != null)
-            {
-                string atomJson = VpbLocalDatabase.TryReadSceneAtomJson(importSidebarSourceScene, importSidebarSourceAtomId);
-                if (!string.IsNullOrEmpty(atomJson))
-                {
-                    try
-                    {
-                        JSONClass cached = JSON.Parse(atomJson).AsObject;
-                        if (cached != null && cached["storables"] != null)
-                            storables = cached["storables"].AsArray;
-                    }
-                    catch { }
-                }
-            }
+            JSONClass preset = GetImportSidebarPresetView();
+            JSONArray storables = preset != null ? preset["storables"] as JSONArray : null;
 
             if (storables == null) return;
 
@@ -1969,7 +1847,6 @@ namespace VPB
             foreach (JSONNode item in arr)
             {
                 JSONClass o = item as JSONClass;
-                // Items stored with enabled:"false" are inactive and would import nothing visible.
                 if (o != null && o["enabled"] != null
                     && string.Equals(o["enabled"].Value, "false", StringComparison.OrdinalIgnoreCase))
                     continue;
@@ -1980,8 +1857,11 @@ namespace VPB
 
         private void ImportSidebarSelectAllTypes()
         {
+            importSidebarMultiSelectedTypes.Clear();
             foreach (VpbResourceType t in ImportSidebarTypeOrder)
-                if (IsImportTypeAvailable(t)) importSidebarMultiSelectedTypes.Add(t);
+                if ((ImportSidebarHasSceneSource || t != VpbResourceType.Appearance) && IsImportTypeAvailable(t)) importSidebarMultiSelectedTypes.Add(t);
+            if (importSidebarMultiSelectedTypes.Count == 0 && IsImportTypeAvailable(VpbResourceType.Appearance))
+                importSidebarMultiSelectedTypes.Add(VpbResourceType.Appearance);
             ApplyImportSidebarTypeSelectionChange();
         }
 
@@ -2007,10 +1887,18 @@ namespace VPB
         /// <summary>Human-readable reason Apply is blocked, or null when Apply is ready.</summary>
         private string GetImportSidebarApplyBlockReason()
         {
+            if (importSidebarApplying) return "Import in progress";
+            if (importSidebarSceneJsonLoading) return "Reading source";
+            if (importSidebarSourceError != null) return importSidebarSourceError;
+            if (importSidebarLoadedSceneJSON == null) return "Pick a source scene or appearance";
+            if (!ImportSidebarHasSceneSource && GetImportSidebarPresetView() == null) return "No appearance data";
+            if (importSidebarTargetAtom != null && (SuperController.singleton == null
+                || SuperController.singleton.GetAtomByUid(importSidebarTargetAtom.uid) != importSidebarTargetAtom
+                || importSidebarTargetAtom.type != "Person")) return "Pick a target Person";
             if (ImportSidebarMultiSelectBlocked())
-                return VPBTranslation.T("gallery.import.block.multi_scene", "Select only one scene");
+                return VPBTranslation.T("gallery.import.block.multi_scene", "Select only one source");
             if (importSidebarSourceScene == null)
-                return VPBTranslation.T("gallery.import.block.no_scene", "Pick a source scene");
+                return VPBTranslation.T("gallery.import.block.no_scene", "Pick a source scene or appearance");
             bool needSourceAtom = importSidebarSourcePersonIds.Count > 0;
             if (needSourceAtom && string.IsNullOrEmpty(importSidebarSourceAtomId))
                 return VPBTranslation.T("gallery.import.block.no_source_atom", "Pick a source person");
@@ -2020,6 +1908,10 @@ namespace VPB
                 return VPBTranslation.T("gallery.import.block.no_type", "Pick a resource type");
             if (CountAvailableSelectedImportTypes() == 0)
                 return VPBTranslation.T("gallery.import.block.all_paused", "Selected types empty on source");
+            if (!ImportSidebarHasSceneSource && importSidebarTargetAtom != null)
+                foreach (VpbResourceType type in importSidebarMultiSelectedTypes)
+                    if (IsImportTypeAvailable(type) && ResolveImportPresetManager(importSidebarTargetAtom, type) == null)
+                        return "Target cannot import " + ShortNameForType(type);
             if (importSidebarMultiSelectedTypes.Contains(VpbResourceType.Atoms)
                 && IsImportTypeAvailable(VpbResourceType.Atoms))
             {
@@ -2087,7 +1979,6 @@ namespace VPB
             if (!onlyAtoms)
                 return true;
 
-            // Person-linked CUAs in the scene-atom picker still route through CUAAtomImporter.
             if (importSidebarPickSceneAtoms && importSidebarSelectedSceneAtomKeys.Count > 0
                 && importSidebarSceneAtomEntries != null)
             {
@@ -2106,75 +1997,206 @@ namespace VPB
 
         private void OnImportSidebarApplyClicked()
         {
-            if (importSidebarSourceScene == null)
+            ApplyImportSidebarSelection(null);
+        }
+
+        private void ApplyImportSidebarSelection(List<string> outfitSelection)
+        {
+            string blocked = GetImportSidebarApplyBlockReason();
+            if (blocked != null) { ShowTemporaryStatus(blocked, 3f); return; }
+            if (importSidebarReadRequest == null || !importSidebarReadRequest.IsCurrent())
             {
-                LogUtil.LogWarning("[VPB import] No source scene loaded.");
+                LoadSourceScene(importSidebarSourceScene);
+                ShowTemporaryStatus("Source changed; reloading", 3f);
                 return;
             }
-
-            bool needTargetPerson = ImportSidebarNeedsPersonTarget();
-            if (needTargetPerson && importSidebarTargetAtom == null)
+            if (outfitSelection == null && !ImportSidebarHasSceneSource
+                && importSidebarMultiSelectedTypes.Contains(VpbResourceType.Appearance)
+                && !importSidebarSuppressClothingLoad && ResolveAppearanceClothingApplyModeFromConfig() == ClothingApplyMode.MergeOutfit)
             {
-                LogUtil.LogWarning("[VPB import] No target atom selected.");
-                ShowTemporaryStatus(
-                    VPBTranslation.T("gallery.import.need_target", "Select a target Person atom first."),
-                    2f);
+                int generation = importSidebarSceneJsonLoadGen;
+                Atom target = importSidebarTargetAtom;
+                ShowMergeOutfitPicker(ImportSidebarApplySource, target, GetImportSidebarPresetView());
+                _mergeOutfitApplySelection = selected => {
+                    if (generation != importSidebarSceneJsonLoadGen || target != importSidebarTargetAtom)
+                    { ShowTemporaryStatus("Source or target changed; select Import again", 3f); return; }
+                    ApplyImportSidebarSelection(selected);
+                };
                 return;
             }
-
-            // Snapshot the target atom BEFORE any changes so the user can undo the entire import.
-            if (importSidebarTargetAtom != null)
-            {
-                try
-                {
-                    Action undoAction = CaptureAtomSnapshotAction(importSidebarTargetAtom);
-                    if (undoAction != null) PushUndo(undoAction);
-                }
-                catch { }
-            }
-
             string sourceHostUid = (importSidebarSourceScene is VarFileEntry sceneVar && sceneVar.Package != null)
                 ? sceneVar.Package.Uid : null;
-
-            // Apply each selected AVAILABLE type in sequence, EXCEPT Pose. Paused (0-count) types are skipped.
-            // Pose deferred until other types settle (scale/morphs).
-            bool hasPose = importSidebarMultiSelectedTypes.Contains(VpbResourceType.Pose)
-                && IsImportTypeAvailable(VpbResourceType.Pose);
-            foreach (VpbResourceType t in importSidebarMultiSelectedTypes)
+            Atom selectedTarget = importSidebarTargetAtom;
+            int selectedGeneration = importSidebarSceneJsonLoadGen;
+            var imports = new List<PreparedImport>();
+            var dependencies = new JSONArray();
+            PreparedImport pose = null;
+            bool deferred = false;
+            bool undoCaptured = false;
+            bool morphs = false, morphDependencies = false, clothing = false, hair = false;
+            try
             {
-                if (!IsImportTypeAvailable(t)) continue;
-                if (t == VpbResourceType.Pose || t == VpbResourceType.CUA || t == VpbResourceType.Atoms) continue;
-                ApplyOneTypeImport(t, sourceHostUid);
+                foreach (VpbResourceType type in VpbImportSource.ApplyOrder)
+                {
+                    if (!importSidebarMultiSelectedTypes.Contains(type) || !IsImportTypeAvailable(type)) continue;
+                    if (!ImportSidebarHasSceneSource && importSidebarMultiSelectedTypes.Contains(VpbResourceType.Appearance) && type != VpbResourceType.Appearance) continue;
+                    if (type == VpbResourceType.Appearance && outfitSelection != null)
+                    {
+                        var selected = new HashSet<string>(outfitSelection, StringComparer.OrdinalIgnoreCase);
+                        foreach (VpbResourceType component in new[] { VpbResourceType.Skin, VpbResourceType.Clothing, VpbResourceType.Hair })
+                        {
+                            JSONClass slice = VpbImport.BuildOutfitComponentSlice(GetImportSidebarPresetView(), component, selected);
+                            if (slice == null) continue;
+                            PreparedImport part = PrepareTypeImport(component, sourceHostUid, slice);
+                            if (part == null) throw new InvalidOperationException("Cannot prepare " + component);
+                            part.Mode = ClothingApplyMode.Merge;
+                            imports.Add(part);
+                        }
+                    }
+                    else
+                    {
+                        PreparedImport prepared = PrepareTypeImport(type, sourceHostUid);
+                        if (prepared == null) throw new InvalidOperationException("No import data for " + type);
+                        imports.Add(prepared);
+                    }
+                }
+                foreach (PreparedImport prepared in imports)
+                {
+                    VpbResourceType type = prepared.Type;
+                    dependencies.Add(prepared.Json);
+                    if (prepared.ClothingSupplement != null) dependencies.Add(prepared.ClothingSupplement);
+                    if (type == VpbResourceType.Pose) pose = prepared;
+                    morphs |= (type == VpbResourceType.Appearance && prepared.Mode != ClothingApplyMode.MergeOutfit
+                        && prepared.Mode != ClothingApplyMode.ClothingOnly)
+                        || (type == VpbResourceType.Morphs && importSidebarSubToggles.IncludeAppearanceMorphs);
+                    morphDependencies |= type == VpbResourceType.Morphs || type == VpbResourceType.Pose || type == VpbResourceType.General
+                        || (type == VpbResourceType.Appearance && prepared.Mode != ClothingApplyMode.MergeOutfit && prepared.Mode != ClothingApplyMode.ClothingOnly);
+                    clothing |= (type == VpbResourceType.Appearance && (prepared.Mode != ClothingApplyMode.Keep || prepared.ClothingSupplement != null))
+                        || type == VpbResourceType.Clothing || type == VpbResourceType.General;
+                    hair |= (type == VpbResourceType.Appearance && prepared.Mode != ClothingApplyMode.ClothingOnly)
+                        || type == VpbResourceType.Hair || type == VpbResourceType.General;
+                }
             }
-
-            // CUA import runs from Appearance (optional add-on) or the standalone CUA type. Must run AFTER pose
-            // so anchors land on the final posed skeleton. When Atoms is also selected it supersedes standalone CUA.
-            bool importCUAsFromAppearance = importSidebarMultiSelectedTypes.Contains(VpbResourceType.Appearance)
-                && IsImportTypeAvailable(VpbResourceType.Appearance)
-                && importSidebarImportLinkedCUAs;
-            bool importCUAsStandalone = importSidebarMultiSelectedTypes.Contains(VpbResourceType.CUA)
-                && IsImportTypeAvailable(VpbResourceType.CUA)
-                && !(importSidebarMultiSelectedTypes.Contains(VpbResourceType.Atoms)
-                    && IsImportTypeAvailable(VpbResourceType.Atoms));
-            bool importCUAs = importCUAsFromAppearance || importCUAsStandalone;
-            bool importSceneAtoms = importSidebarMultiSelectedTypes.Contains(VpbResourceType.Atoms)
-                && IsImportTypeAvailable(VpbResourceType.Atoms);
-
-            if (hasPose)
-                StartCoroutine(ApplyDeferredPoseThenSpawnImports(sourceHostUid, importCUAs, importSceneAtoms));
-            else
+            catch (Exception ex)
             {
-                if (importCUAs)
-                    RunCUAImportWithOptionalDelete(importCUAsStandalone);
-                if (importSceneAtoms)
-                    StartImportSelectedSceneAtoms(sourceHostUid);
+                VPBLogger.Perf.LogMessage("[VPB import] preparation failed source="
+                    + (importSidebarSourceScene != null ? importSidebarSourceScene.Uid : "<none>")
+                    + " target=" + (importSidebarTargetAtom != null ? importSidebarTargetAtom.uid : "<none>")
+                    + " | " + ex, showInGame: true);
+                ShowTemporaryStatus("Cannot prepare import: " + ex.Message, 5f);
+                return;
+            }
+            importSidebarApplying = true;
+            RefreshApplyButtonEnabled();
+            bool timePreparation = VPBLogger.Verbose || VpbPerfDiag.CachedEnabled;
+            var preparationClock = timePreparation ? System.Diagnostics.Stopwatch.StartNew() : null;
+            long setupAndUndoMs = 0, prewarmMs = 0, refreshMs = 0, catalogMs = 0;
+            try
+            {
+                VpbVacImport.InstallEmbeddedPackages(importSidebarReadRequest.EmbeddedPackages);
+                if (importSidebarTargetAtom != null)
+                {
+                    Action undo = CaptureImportSnapshotAction(importSidebarTargetAtom, imports);
+                    if (undo == null) throw new InvalidOperationException("Cannot capture import undo");
+                    PushUndo(undo, DescribeUndoTargetAtom("Import", importSidebarTargetAtom));
+                    undoCaptured = true;
+                }
+                if (preparationClock != null) setupAndUndoMs = preparationClock.ElapsedMilliseconds;
+                if (morphs) VamOnDemandLoader.ResetAppearanceMorphValues(importSidebarTargetAtom, "vpb_import_pre_refresh");
+                if (imports.Count > 0)
+                {
+                    JSONClass dependencyRoot = new JSONClass();
+                    dependencyRoot["imports"] = dependencies;
+                    if (morphDependencies && string.IsNullOrEmpty(sourceHostUid))
+                        VarPresetPathFixups.ResolveOwnerlessMorphPaths(dependencyRoot);
+                    string text = JsonSerializationUtil.Serialize(dependencyRoot, 8192);
+                    SceneLoadingUtils.PrewarmAndEnsureForPresetSlice(text, sourceHostUid);
+                    if (preparationClock != null) prewarmMs = preparationClock.ElapsedMilliseconds - setupAndUndoMs;
+                    VamOnDemandLoader.ForceRunPendingCoalescedVamRefresh("vpb_import_slice_prewarm_flush");
+                    if (preparationClock != null) refreshMs = preparationClock.ElapsedMilliseconds - setupAndUndoMs - prewarmMs;
+                    if (clothing || hair) RefreshTargetClothingAndHairCatalog(importSidebarTargetAtom, clothing, hair);
+                    if (preparationClock != null) catalogMs = preparationClock.ElapsedMilliseconds - setupAndUndoMs - prewarmMs - refreshMs;
+                }
+                if (selectedGeneration != importSidebarSceneJsonLoadGen || selectedTarget != importSidebarTargetAtom
+                    || (selectedTarget != null && (SuperController.singleton == null
+                        || SuperController.singleton.GetAtomByUid(selectedTarget.uid) != selectedTarget)))
+                    throw new InvalidOperationException("Source or target changed during import preparation");
+                foreach (PreparedImport prepared in imports)
+                {
+                    VarPresetPathFixups.Apply(prepared.Json, UI.NormalizePath(ImportSidebarApplySource.Uid));
+                    if (prepared.ClothingSupplement != null)
+                        VarPresetPathFixups.Apply(prepared.ClothingSupplement, UI.NormalizePath(ImportSidebarApplySource.Uid));
+                }
+                if (preparationClock != null)
+                    VPBLogger.Perf.LogMessage("[VPB import] preparation target=" + (selectedTarget != null ? selectedTarget.uid : "<none>")
+                        + " total_ms=" + preparationClock.ElapsedMilliseconds + " setup_and_undo_ms=" + setupAndUndoMs
+                        + " reset_and_prewarm_ms=" + prewarmMs + " native_refresh_ms=" + refreshMs
+                        + " clothing_hair_catalog_ms=" + catalogMs, showInGame: true);
+                foreach (PreparedImport prepared in imports)
+                    if (prepared != pose) ApplyOneTypeImport(prepared, sourceHostUid);
+                bool cua = ImportSidebarHasSceneSource && ((importSidebarMultiSelectedTypes.Contains(VpbResourceType.Appearance)
+                    && importSidebarImportLinkedCUAs) || (importSidebarMultiSelectedTypes.Contains(VpbResourceType.CUA)
+                    && IsImportTypeAvailable(VpbResourceType.CUA)));
+                bool atoms = ImportSidebarHasSceneSource && importSidebarMultiSelectedTypes.Contains(VpbResourceType.Atoms)
+                    && IsImportTypeAvailable(VpbResourceType.Atoms);
+                if (atoms && !importSidebarMultiSelectedTypes.Contains(VpbResourceType.Appearance)) cua = false;
+                if (pose != null)
+                {
+                    StartCoroutine(ApplyDeferredPoseThenSpawnImports(sourceHostUid, cua, atoms, pose,
+                        importSidebarSceneJsonLoadGen, importSidebarTargetAtom));
+                    deferred = true;
+                    return;
+                }
+                if (cua) RunCUAImportWithOptionalDelete(!importSidebarMultiSelectedTypes.Contains(VpbResourceType.Appearance));
+                if (atoms) StartImportSelectedSceneAtoms(sourceHostUid);
+            }
+            catch (Exception ex)
+            {
+                LogUtil.LogWarning("[VPB import] Apply failed for "
+                    + (importSidebarSourceScene != null ? importSidebarSourceScene.Uid : "(none)") + ": " + ex);
+                ShowTemporaryStatus("Import failed: " + ex.Message + (undoCaptured ? ". Undo is available." : ""), 5f);
+            }
+            finally
+            {
+                if (!deferred) { importSidebarApplying = false; RefreshApplyButtonEnabled(); }
             }
         }
 
-        // Deletes target-linked CUAs when only the standalone CUA type is selected (Appearance path deletes during
-        // its own apply). Then spawns the chosen source CUAs as native atoms.
+        private Action CaptureImportSnapshotAction(Atom target, List<PreparedImport> imports)
+        {
+            Action appearance = CaptureAtomSnapshotAction(target);
+            if (appearance == null) return null;
+            var additional = new List<PreparedImport>();
+            foreach (PreparedImport import in imports)
+            {
+                if (import.Type != VpbResourceType.Pose && import.Type != VpbResourceType.Plugins
+                    && import.Type != VpbResourceType.BreastPhysics && import.Type != VpbResourceType.Glute
+                    && import.Type != VpbResourceType.General) continue;
+                string managerId = import.StorableOverride ?? import.Type + "Presets";
+                JSONClass snapshot = VpbImport.CapturePresetForUndo(target, managerId);
+                if (snapshot == null) throw new InvalidOperationException("Cannot capture " + import.Type + " undo");
+                additional.Add(new PreparedImport { Type = import.Type, StorableOverride = managerId, Json = snapshot });
+            }
+            return () => {
+                if (target == null || SuperController.singleton == null
+                    || SuperController.singleton.GetAtomByUid(target.uid) != target) return;
+                appearance();
+                foreach (PreparedImport snapshot in additional)
+                    VpbImport.LoadPreset(null, target, VpbResourceType.General, ClothingApplyMode.Replace,
+                        VpbImportSource.Clone(snapshot.Json), storableNameOverride: snapshot.StorableOverride,
+                        skipDependencyPrewarm: true, updateLastRestoredData: false, sourcePrepared: true);
+            };
+        }
+
+        private ClothingApplyMode ResolveAppearanceClothingApplyModeFromConfig()
+        {
+            return VpbImportSource.SidebarClothingMode(importSidebarSuppressClothingLoad, AppearanceClothingApplyMode);
+        }
+
+        // Deletes target-linked CUAs when only the standalone CUA type is selected (Appearance path deletes during its own apply).
         private void RunCUAImportWithOptionalDelete(bool standaloneCuaType)
         {
+            if (!ImportSidebarHasSceneSource) return;
             bool appearanceWillDelete = importSidebarMultiSelectedTypes.Contains(VpbResourceType.Appearance)
                 && importSidebarDeleteTargetCUAs;
             if (standaloneCuaType && importSidebarDeleteTargetCUAs && !appearanceWillDelete)
@@ -2182,47 +2204,50 @@ namespace VPB
 
             string sourceHostUid = (importSidebarSourceScene is VarFileEntry sceneVar && sceneVar.Package != null)
                 ? sceneVar.Package.Uid : null;
-            StartImportLinkedCUAs(importSidebarSourceScene, importSidebarSourceAtomId, importSidebarTargetAtom, sourceHostUid);
+            StartImportLinkedCUAs(ImportSidebarApplySource, importSidebarSourceAtomId, importSidebarTargetAtom, sourceHostUid);
         }
 
-        // Applies the pose once the target skeleton has settled from the appearance load (scale/morphs settle over
-        // several frames), then runs CUA / scene-atom spawns so they anchor to the final pose.
-        private IEnumerator ApplyDeferredPoseThenSpawnImports(string sourceHostUid, bool importCUAs, bool importSceneAtoms)
+        private IEnumerator ApplyDeferredPoseThenSpawnImports(string sourceHostUid, bool importCUAs, bool importSceneAtoms,
+            PreparedImport pose, int generation, Atom target)
         {
-            yield return VPB.src.util.CUAAtomImporter.WaitForPersonSettled(importSidebarTargetAtom);
-            ApplyOneTypeImport(VpbResourceType.Pose, sourceHostUid);
-            yield return VPB.src.util.CUAAtomImporter.WaitForPersonSettled(importSidebarTargetAtom);
-            if (importCUAs)
+            try
             {
-                bool standalone = importSidebarMultiSelectedTypes.Contains(VpbResourceType.CUA)
-                    && IsImportTypeAvailable(VpbResourceType.CUA)
-                    && !(importSidebarMultiSelectedTypes.Contains(VpbResourceType.Atoms)
-                        && IsImportTypeAvailable(VpbResourceType.Atoms));
-                RunCUAImportWithOptionalDelete(standalone);
+                yield return VPB.src.util.CUAAtomImporter.WaitForPersonSettled(target);
+                if (generation != importSidebarSceneJsonLoadGen || target == null || target != importSidebarTargetAtom
+                    || SuperController.singleton == null || SuperController.singleton.GetAtomByUid(target.uid) != target) yield break;
+                ApplyOneTypeImport(pose, sourceHostUid);
+                yield return VPB.src.util.CUAAtomImporter.WaitForPersonSettled(target);
+                if (generation != importSidebarSceneJsonLoadGen || target == null || target != importSidebarTargetAtom
+                    || SuperController.singleton == null || SuperController.singleton.GetAtomByUid(target.uid) != target) yield break;
+                if (importCUAs) RunCUAImportWithOptionalDelete(!importSidebarMultiSelectedTypes.Contains(VpbResourceType.Appearance));
+                if (importSceneAtoms) StartImportSelectedSceneAtoms(sourceHostUid);
             }
-            if (importSceneAtoms)
-                StartImportSelectedSceneAtoms(sourceHostUid);
+            finally { importSidebarApplying = false; RefreshApplyButtonEnabled(); }
         }
 
-        private void ApplyOneTypeImport(VpbResourceType type, string sourceHostUid)
+        private PreparedImport PrepareTypeImport(VpbResourceType type, string sourceHostUid, JSONClass selectedSlice = null)
         {
-            if (!IsImportTypeAvailable(type)) return;
+            if (!IsImportTypeAvailable(type)) return null;
 
-            JSONClass presetJSON = BuildPresetJSONForCurrentSelection();
+            JSONClass presetJSON = selectedSlice ?? (ImportSidebarHasSceneSource ? BuildPresetJSONForCurrentSelection()
+                : VpbImportSource.Slice(GetImportSidebarPresetView(), type));
             if (presetJSON == null)
             {
                 LogUtil.LogWarning("[VPB import] Could not build preset JSON for type " + type);
-                return;
+                return null;
             }
 
+            if (type == VpbResourceType.Clothing && !importSidebarMergeClothingOrHair
+                && importSidebarOnlyReplaceRealClothing && selectedSlice == null)
+            {
+                presetJSON = VpbImport.BuildRealClothingReplacement(presetJSON, importSidebarTargetAtom);
+                if (presetJSON == null) throw new InvalidOperationException("No replacement clothing data");
+            }
             string storableOverride = ResolveStorableOverrideForType(type);
 
-            // Gallery drag-drop mode is unrelated to sidebar intent, so OFF must load source clothing.
             ClothingApplyMode mode;
             if (type == VpbResourceType.Appearance)
-                mode = importSidebarSuppressClothingLoad
-                    ? ClothingApplyMode.Keep
-                    : ClothingApplyMode.Replace;
+                mode = ResolveAppearanceClothingApplyModeFromConfig();
             else if (type == VpbResourceType.Clothing || type == VpbResourceType.Hair)
             {
                 mode = importSidebarMergeClothingOrHair ? ClothingApplyMode.Merge : ClothingApplyMode.Replace;
@@ -2232,14 +2257,11 @@ namespace VPB
                 mode = ClothingApplyMode.Replace;
             }
 
-            // LoadPreset has no subToggles param: prune opted-out sub-trees here, on the fresh deep copy
-            // from BuildPresetJSONForCurrentSelection (never the cached scene JSON).
             presetJSON = VpbImportSubToggleFilter.FilterForType(presetJSON, type, importSidebarSubToggles);
-            // A null here would make LoadPreset fall through to reading the whole scene file and applying every atom.
             if (presetJSON == null)
             {
                 LogUtil.LogWarning("[VPB import] Sub-toggle filter returned null for type " + type + "; skipping.");
-                return;
+                return null;
             }
 
             // Plugin manager needs a plugin-only preset shape because full Person JSON does not import plugin state reliably.
@@ -2254,28 +2276,17 @@ namespace VPB
                 {
                     keys = AllSourcePluginKeys(presetJSON);
                 }
-                JSONClass pluginSlice = VpbImport.BuildSelectedPluginsSlice(presetJSON, keys);
+                JSONClass pluginSlice = VpbImport.BuildSelectedPluginsSlice(presetJSON, keys, sourceHostUid);
                 if (pluginSlice == null)
                 {
                     LogUtil.LogWarning("[VPB import] No plugins to import for type Plugins; skipping.");
-                    return;
+                    return null;
                 }
                 presetJSON = pluginSlice;
 
-                // Existing URLs remap to live slots and only new URLs append, preventing duplicate plugins during merge.
-                if (importSidebarClearExistingPlugins)
-                {
-                    mode = ClothingApplyMode.Replace;
-                }
-                else
-                {
-                    mode = ClothingApplyMode.Merge;
-                    int startNumber = GetTargetPluginCount();
-                    VpbImport.MergePluginSliceKeys(presetJSON, startNumber, GetTargetPluginUrlToKey());
-                }
+                mode = importSidebarClearExistingPlugins ? ClothingApplyMode.Replace : ClothingApplyMode.Merge;
 
-                // Issue #66: rewrite plugin self-references (e.g. trigger receiverAtom) from the source
-                // atom uid to the target atom uid so they don't break when the names differ. Opt-in.
+                // Issue #66: rewrite plugin self-references from source to target atom uid (opt-in).
                 if (importSidebarMigratePluginUIDs
                     && importSidebarTargetAtom != null
                     && !string.IsNullOrEmpty(importSidebarSourceAtomId))
@@ -2284,9 +2295,9 @@ namespace VPB
                         presetJSON, importSidebarSourceAtomId, importSidebarTargetAtom.uid);
                 }
             }
+            else
+                JSONExtensions.ReplaceSelfPrefixWithPackageUidMutable(presetJSON, sourceHostUid);
 
-            // BreastPhysics / Glute / Plugins / Skin lack a dedicated dispatch case: route them through General
-            // by their storable name (General aborts loud if the storable is missing).
             VpbResourceType dispatchType = type;
             if (storableOverride != null
                 && (dispatchType == VpbResourceType.BreastPhysics
@@ -2298,89 +2309,83 @@ namespace VPB
                 dispatchType = VpbResourceType.General;
             }
 
-            // Rewrite SELF: refs (e.g. clothing material customTexture_*Tex) to the source package uid: untouched,
-            // VaM resolves SELF: against the loaded (target) scene's package and the texture fails as "not valid".
-            if (!string.IsNullOrEmpty(sourceHostUid))
-                VPB.src.util.JSONExtensions.ReplaceSelfPrefixWithPackageUidMutable(presetJSON, sourceHostUid);
-
-            // Scope dep prep to this slice (not the 190-dep whole scene). StringBuilder serializer:
-            // SimpleJSON .ToString() is O(N^2) and heap-bombs a multi-MB person atom.
-            string sliceJson = VPB.src.util.JsonSerializationUtil.Serialize(presetJSON, 1 << 20);
-
-            // Clear old look values before bank rebuild because RefreshPackageMorphs restores non-default snapshots.
-            if (type == VpbResourceType.Appearance || type == VpbResourceType.Morphs)
+            if (ResolveImportPresetManager(importSidebarTargetAtom, type) == null)
+                throw new InvalidOperationException("Target cannot import " + type);
+            JSONClass clothingSupplement = null;
+            if (type == VpbResourceType.Appearance && mode == ClothingApplyMode.Keep)
             {
-                try
-                {
-                    VamOnDemandLoader.ResetAppearanceMorphValues(
-                        importSidebarTargetAtom,
-                        "vpb_import_pre_refresh_" + type);
-                }
-                catch (System.Exception ex)
-                {
-                    LogUtil.LogWarning("[VPB import] ResetAppearanceMorphValues failed: " + ex.Message);
-                }
+                if (importSidebarOnlySuppressRealClothing)
+                    clothingSupplement = VpbImport.BuildNonRealClothingSlice(presetJSON);
+                VpbImport.RemoveAppearanceClothing(presetJSON);
             }
+            if (type == VpbResourceType.Appearance && (VPBLogger.Verbose || Settings.Instance?.LogVerboseUi?.Value == true))
+                VPBLogger.Perf.LogMessage("[VPB import] appearance prepared target=" + importSidebarTargetAtom.uid
+                    + " suppress_clothing=" + importSidebarSuppressClothingLoad + " mode=" + mode
+                    + " clothing=" + VpbImportSource.Count(presetJSON, VpbResourceType.Clothing)
+                    + " cosmetics=" + VpbImportSource.Count(clothingSupplement, VpbResourceType.Clothing), showInGame: true);
+            return new PreparedImport { Type = type, DispatchType = dispatchType, Mode = mode,
+                StorableOverride = storableOverride, Json = presetJSON, ClothingSupplement = clothingSupplement };
+        }
 
-            try
-            {
-                SceneLoadingUtils.PrewarmAndEnsureForPresetSlice(sliceJson, sourceHostUid);
-                // Clothing/hair-only stale UIDs skip RefreshPackageMorphs inside ForceRun (Naturalis cost).
-                VamOnDemandLoader.ForceRunPendingCoalescedVamRefresh("vpb_import_slice_prewarm_flush");
-            }
-            catch (System.Exception ex)
-            {
-                LogUtil.LogWarning("[VPB import] Slice dependency prep failed: " + ex.Message);
-            }
-
-            // Registration alone doesn't rebuild VaM's clothing/hair catalog, so newly-prewarmed item packages
-            // would report "is missing"; rebuild the target's catalogs before apply.
-            RefreshTargetClothingAndHairCatalog(importSidebarTargetAtom);
-
-            // Clothing suppression keeps target garments but imports source cosmetics so appearance layers are not lost.
-            if (dispatchType == VpbResourceType.Appearance
-                && importSidebarSuppressClothingLoad
-                && importSidebarOnlySuppressRealClothing)
+        private void ApplyOneTypeImport(PreparedImport prepared, string sourceHostUid)
+        {
+            VpbResourceType type = prepared.Type;
+            VpbResourceType dispatchType = prepared.DispatchType;
+            ClothingApplyMode mode = prepared.Mode;
+            string storableOverride = prepared.StorableOverride;
+            JSONClass presetJSON = prepared.Json;
+            if (prepared.ClothingSupplement != null)
             {
                 try { ClothingLoadingUtils.RemoveClothingByWearClass(importSidebarTargetAtom, ClothingLoadingUtils.ClothingWearClass.Cosmetic); }
                 catch (System.Exception ex) { LogUtil.LogWarning("[VPB import] disable target non-real clothing failed: " + ex.Message); }
 
-                JSONClass nonRealSlice = VpbImport.BuildNonRealClothingSlice(presetJSON);
+                JSONClass nonRealSlice = prepared.ClothingSupplement;
                 if (nonRealSlice != null)
                 {
                     VpbImport.LoadPreset(
-                        sourceEntry: importSidebarSourceScene,
+                        sourceEntry: ImportSidebarApplySource,
                         targetAtom: importSidebarTargetAtom,
                         resourceType: VpbResourceType.Clothing,
                         clothingMode: ClothingApplyMode.Merge,
                         presetJC: nonRealSlice,
-                        skipDependencyPrewarm: true);
+                        skipDependencyPrewarm: true, sourcePrepared: true);
                 }
             }
 
-            VpbImport.LoadPreset(
-                sourceEntry: importSidebarSourceScene,
-                targetAtom: importSidebarTargetAtom,
-                resourceType: dispatchType,
-                clothingMode: mode,
-                presetJC: presetJSON,
-                suppressRoot: importSidebarSubToggles.SuppressRootNodeLoad,
-                storableNameOverride: storableOverride,
-                skipDependencyPrewarm: true,
-                suppressScaleChange: importSidebarSuppressScale);
+            PresetLockStore morphLocks = null;
+            try
+            {
+                if (type == VpbResourceType.Pose && importSidebarSubToggles.SuppressMorphLoad)
+                {
+                    morphLocks = new PresetLockStore();
+                    morphLocks.StorePresetLocks(importSidebarTargetAtom, lockMorphPreset: true);
+                }
+                VpbImport.LoadPreset(
+                    sourceEntry: ImportSidebarApplySource,
+                    targetAtom: importSidebarTargetAtom,
+                    resourceType: dispatchType,
+                    clothingMode: mode,
+                    presetJC: presetJSON,
+                    suppressRoot: importSidebarSubToggles.SuppressRootNodeLoad,
+                    storableNameOverride: storableOverride,
+                    skipDependencyPrewarm: true,
+                    suppressScaleChange: importSidebarSuppressScale,
+                    sourcePrepared: true);
+            }
+            finally
+            {
+                if (morphLocks != null) morphLocks.RestorePresetLocks(importSidebarTargetAtom);
+            }
 
-            // Delete-then-import = replace: removing the target's existing CUAs before spawning the new ones means
-            // delete only catches pre-existing atoms, and import + delete compose into "replace".
-            if (type == VpbResourceType.Appearance && importSidebarDeleteTargetCUAs)
+            if (ImportSidebarHasSceneSource && type == VpbResourceType.Appearance && importSidebarDeleteTargetCUAs)
                 DeleteTargetLinkedCUAs(importSidebarTargetAtom);
         }
 
-        // Reads the whole source scene (CUAs are separate atoms) and spawns each person-linked CUA as a native atom.
         private void StartImportLinkedCUAs(FileEntry source, string sourceAtomId, Atom target, string sourceHostUid)
         {
-            if (source == null || string.IsNullOrEmpty(sourceAtomId) || target == null) return;
+            if (!ImportSidebarHasSceneSource || source == null || string.IsNullOrEmpty(sourceAtomId) || target == null) return;
             JSONClass scene = null;
-            if (source == importSidebarSourceScene)
+            if (source == ImportSidebarApplySource)
             {
                 scene = EnsureLoadedSceneJSON();
                 if (scene == null) scene = EnsureLoadedSceneJSONSync();
@@ -2402,14 +2407,11 @@ namespace VPB
                 }
             }
             if (scene == null) return;
-            // Picker on -> import exactly the checked CUAs; off -> all person-linked CUAs (legacy behavior).
             bool pickerActive = importSidebarPickCUAs
                 && (importSidebarMultiSelectedTypes.Contains(VpbResourceType.CUA)
                     || (importSidebarMultiSelectedTypes.Contains(VpbResourceType.Appearance) && importSidebarImportLinkedCUAs));
             HashSet<string> selectedIds = pickerActive
                 ? new HashSet<string>(importSidebarSelectedCUAKeys, StringComparer.Ordinal) : null;
-            // Match the plugin/scene-atom pickers: with the picker on and nothing checked, skip CUA import
-            // (and say so) rather than silently importing zero.
             if (pickerActive && selectedIds.Count == 0)
             {
                 LogUtil.LogWarning("[VPB][CUA] picker on but nothing checked; skipping CUA import.");
@@ -2420,9 +2422,9 @@ namespace VPB
                 importSidebarCUARelativeToPerson, replaceExisting: !importSidebarCuaMergeLoad));
         }
 
-        // Spawns the checked non-Person atoms from the source scene (CUAs delegate to CUAAtomImporter).
         private void StartImportSelectedSceneAtoms(string sourceHostUid)
         {
+            if (!ImportSidebarHasSceneSource) return;
             if (importSidebarSourceScene == null)
             {
                 LogUtil.LogWarning("[VPB][Atoms][import] abort — sourceScene=null");
@@ -2479,7 +2481,6 @@ namespace VPB
                 = SceneAtomImporter.FilterUidRefsNeedingAttention(broken);
             if (needsAttention.Count == 0 && !importSidebarAlwaysShowRemapPrompt)
             {
-                // Identity destinations need no uid map, but their auto-matched plugin slot moves do.
                 Dictionary<string, Dictionary<string, string>> autoReceiverRemap
                     = SceneAtomImporter.BuildAutoReceiverRemapByUid(broken);
                 int autoRecv = 0;
@@ -2501,13 +2502,10 @@ namespace VPB
             LogUtil.Log("[VPB][Atoms][import] " + needsAttention.Count + " of " + broken.Count
                 + " external UID ref(s) need attention — showing Remap Atom UIDs modal"
                 + (importSidebarAlwaysShowRemapPrompt ? " (always-show on)." : "."));
-            // Show every ref, not just the unresolvable ones: the resolved rows arrive pre-filled and give
-            // the user the context to re-point them, and the header states how many actually need a choice.
             ContinueImportSelectedSceneAtomsAfterRemap(
                 scene, sourceHostUid, selectedIds, null, null, broken, null, 1);
         }
 
-        /// <summary>Safety stop for the remap re-scan loop (co-import chains are shallow in practice).</summary>
         private const int RemapAtomUidsMaxPasses = 8;
 
         // Settled UIDs survive re-scan because no-op answers would otherwise reopen same modal.
@@ -2573,8 +2571,7 @@ namespace VPB
                     more = remaining;
                 }
 
-                // Same rule as the first gate: new refs that land on their own never reopen the prompt,
-                // but their auto receiver remaps still have to be carried into the import.
+                // Same rule as the first gate: new refs that land on their own never reopen the prompt.
                 if (more != null && more.Count > 0 && !importSidebarAlwaysShowRemapPrompt
                     && SceneAtomImporter.FilterUidRefsNeedingAttention(more).Count == 0)
                 {
@@ -2681,10 +2678,9 @@ namespace VPB
                 uidRemap, receiverRemapByUid));
         }
 
-        // Removes live CustomUnityAsset atoms whose control links (transitively through CUA chains) to the target
-        // person. Collect-then-remove so we don't mutate the atom list mid-enumeration.
         private void DeleteTargetLinkedCUAs(Atom target)
         {
+            if (!ImportSidebarHasSceneSource) return;
             if (target == null || SuperController.singleton == null) return;
             List<Atom> toRemove = new List<Atom>();
             foreach (Atom a in SuperController.singleton.GetAtoms())
@@ -2715,21 +2711,19 @@ namespace VPB
             return false;
         }
 
-        // Rebuild the target Person's clothing + hair catalogs so items from packages the slice prewarm just
-        // registered (and loose CUA-converted clothing) resolve on apply instead of reporting "is missing".
-        private void RefreshTargetClothingAndHairCatalog(Atom target)
+        private void RefreshTargetClothingAndHairCatalog(Atom target, bool clothing = true, bool hair = true)
         {
             if (target == null) return;
             try
             {
                 DAZClothingItemControl cc = target.GetComponentInChildren<DAZClothingItemControl>();
-                if (cc != null) cc.RefreshClothingItems();
+                if (clothing && cc != null) cc.RefreshClothingItems();
             }
             catch (System.Exception ex) { LogUtil.LogWarning("[VPB import] RefreshClothingItems failed: " + ex.Message); }
             try
             {
                 DAZHairGroupControl hc = target.GetComponentInChildren<DAZHairGroupControl>();
-                if (hc != null) hc.RefreshHairItems();
+                if (hair && hc != null) hc.RefreshHairItems();
             }
             catch (System.Exception ex) { LogUtil.LogWarning("[VPB import] RefreshHairItems failed: " + ex.Message); }
         }
@@ -2743,72 +2737,7 @@ namespace VPB
 
         private JSONClass BuildPresetJSONForCurrentSelection()
         {
-            // A selected source atom must resolve to exactly that one atom, never the whole scene: a stale
-            // cache hit or read failure here must not fall through to applying every atom to the target.
-            if (!string.IsNullOrEmpty(importSidebarSourceAtomId))
-            {
-                // Parsed this click (cache miss): slice from the in-memory scene.
-                if (importSidebarLoadedSceneJSON != null)
-                    return WrapSourceAtomFromScene(importSidebarLoadedSceneJSON, importSidebarSourceAtomId);
-
-                // Cache hit: fetch just the selected atom's JSON (sig-guarded so an edited scene reads null).
-                string atomJson = VpbLocalDatabase.TryReadSceneAtomJson(importSidebarSourceScene, importSidebarSourceAtomId);
-                if (!string.IsNullOrEmpty(atomJson))
-                {
-                    JSONClass cached = JSON.Parse(atomJson).AsObject;
-                    if (cached != null) return VpbImport.WrapAtomNodeAsPreset(cached);
-                }
-
-                // Stale/missing cache: re-parse the scene file and extract the one selected atom.
-                try
-                {
-                    using (FileEntryStreamReader r = importSidebarSourceScene.OpenStreamReader())
-                    {
-                        JSONClass scene = JSON.Parse(r.ReadToEnd()).AsObject;
-                        return WrapSourceAtomFromScene(scene, importSidebarSourceAtomId);
-                    }
-                }
-                catch (System.Exception ex)
-                {
-                    LogUtil.LogWarning("[VPB import] Failed to re-read source scene for selected atom: " + ex.Message);
-                    return null;
-                }
-            }
-
-            // No selected source atom (non-person preset file): apply the file as-is.
-            try
-            {
-                using (FileEntryStreamReader r = importSidebarSourceScene.OpenStreamReader())
-                {
-                    JSONNode n = JSON.Parse(r.ReadToEnd());
-                    return n != null ? n.AsObject : null;
-                }
-            }
-            catch (System.Exception ex)
-            {
-                LogUtil.LogWarning("[VPB import] Failed to read preset file: " + ex.Message);
-                return null;
-            }
-        }
-
-        private JSONClass WrapSourceAtomFromScene(JSONClass scene, string atomId)
-        {
-            if (scene == null) return null;
-            JSONArray atoms = scene["atoms"] != null ? scene["atoms"].AsArray : null;
-            if (atoms == null) return null;
-            for (int i = 0; i < atoms.Count; i++)
-            {
-                JSONClass a = atoms[i].AsObject;
-                if (a == null) continue;
-                // Match the picker's id derivation so the "Person_"+i fallback resolves too.
-                string pid = (a["id"] != null && !string.IsNullOrEmpty(a["id"].Value)) ? a["id"].Value : ("Person_" + i);
-                if (pid != atomId) continue;
-                // Deep-copy so the filter / WrapAtomNodeAsPreset don't mutate the cached scene. StringBuilder
-                // serializer: SimpleJSON .ToString() is O(N^2) and heap-bombs a multi-MB atom.
-                JSONClass fresh = JSON.Parse(VPB.src.util.JsonSerializationUtil.Serialize(a, 1 << 20)).AsObject;
-                return VpbImport.WrapAtomNodeAsPreset(fresh);
-            }
-            return null;
+            return VpbImportSource.Clone(GetImportSidebarPresetView());
         }
 
         private string ResolveOptionalStorableOverrideForCurrentType()
@@ -2816,10 +2745,18 @@ namespace VPB
             return ResolveStorableOverrideForType(importSidebarPresetType);
         }
 
+        private static MeshVR.PresetManager ResolveImportPresetManager(Atom target, VpbResourceType type)
+        {
+            string id = ResolveStorableOverrideForType(type) ?? type + "Presets";
+            JSONStorable storable = target != null ? target.GetStorableByID(id) : null;
+            return storable != null ? storable.GetComponentInChildren<MeshVR.PresetManager>() : null;
+        }
+
         private static string ResolveStorableOverrideForType(VpbResourceType type)
         {
             switch (type)
             {
+                case VpbResourceType.General:       return "Preset";
                 case VpbResourceType.BreastPhysics: return "FemaleBreastPhysicsPresets";
                 case VpbResourceType.Glute:         return "FemaleGlutePhysicsPresets";
                 case VpbResourceType.Plugins:       return "PluginPresets";

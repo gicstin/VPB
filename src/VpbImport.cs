@@ -33,7 +33,6 @@ namespace VPB
         Replace,
         Merge,
         ClothingOnly,
-        /// <summary>Keep body/skin/hair; merge selected clothing items from appearance onto current outfit.</summary>
         MergeOutfit
     }
 
@@ -44,7 +43,6 @@ namespace VPB
         Skin = 2
     }
 
-    /// <summary>One item listed from an appearance preset for the Merge Outfit picker.</summary>
     internal sealed class AppearanceOutfitPickItem
     {
         public string Uid;
@@ -55,6 +53,8 @@ namespace VPB
 
     internal static class VpbImport
     {
+        internal static bool KeepClothingAppearanceLoadActive { get; private set; }
+
         public static void LoadPreset(
             FileEntry sourceEntry,
             Atom targetAtom,
@@ -65,7 +65,8 @@ namespace VPB
             string storableNameOverride = null,
             bool skipDependencyPrewarm = false,
             bool updateLastRestoredData = true,
-            bool? suppressScaleChange = null)
+            bool? suppressScaleChange = null,
+            bool sourcePrepared = false)
         {
             bool probe = resourceType == VpbResourceType.Appearance;
             if (probe)
@@ -87,18 +88,39 @@ namespace VPB
             }
             catch { }
 
+            bool referrerPushed = BeginForceLatestReferrer(sourceEntry);
             try
             {
                 LoadPresetCore(sourceEntry, targetAtom, resourceType, clothingMode, presetJC,
                     suppressRoot, storableNameOverride, skipDependencyPrewarm,
-                    updateLastRestoredData, suppressScaleChange, probe);
+                    updateLastRestoredData, suppressScaleChange, probe, sourcePrepared);
             }
             finally
             {
+                if (referrerPushed)
+                {
+                    try { PackageReferenceVersionResolver.EndReferrerContext(); } catch { }
+                }
                 if (enteredBlocking)
                 {
                     try { VpbProgressService.ExitBlocking(); } catch { }
                 }
+            }
+        }
+
+        private static bool BeginForceLatestReferrer(FileEntry sourceEntry)
+        {
+            if (sourceEntry == null || !FileManager.IsForceLatestAllEnabled()) return false;
+            try
+            {
+                string uid = PackageReferenceVersionResolver.TryExtractPackageUid(sourceEntry.Uid ?? sourceEntry.Path);
+                if (string.IsNullOrEmpty(uid)) return false;
+                PackageReferenceVersionResolver.BeginReferrerContext(uid);
+                return true;
+            }
+            catch
+            {
+                return false;
             }
         }
 
@@ -129,7 +151,7 @@ namespace VPB
             bool skipDependencyPrewarm,
             bool updateLastRestoredData,
             bool? suppressScaleChange,
-            bool probe)
+            bool probe, bool sourcePrepared)
         {
             if (targetAtom == null)
             {
@@ -178,8 +200,10 @@ namespace VPB
 
             if (probe) AppearanceApplyProbe.Phase("preset_summary", AppearanceApplyProbe.SummarizePreset(preset));
 
+            bool importsMorphs = resourceType == VpbResourceType.Appearance || resourceType == VpbResourceType.Morphs
+                || (resourceType == VpbResourceType.General && storableNameOverride == "MorphPresets");
             bool presetClonedForOwnerlessMorphs = false;
-            if (resourceType == VpbResourceType.Appearance
+            if (!sourcePrepared && importsMorphs
                 && sourceEntry != null
                 && !UI.IsLikelyVarPackageReference(UI.NormalizePath(sourceEntry.Uid)))
             {
@@ -234,8 +258,7 @@ namespace VPB
                 }
             }
 
-            // Must run after prewarm and before LoadPresetFromJSON. VaM batches the package-index
-            // refresh; if it lands after the apply, dependent storables silently drop.
+            // Must run after prewarm and before LoadPresetFromJSON.
             if (!skipDependencyPrewarm)
             {
                 try
@@ -254,15 +277,12 @@ namespace VPB
             }
 
             // Appearance / Morphs: ensure package morphs are in DAZ banks before LoadPresetFromJSON.
-            // Clothing/hair-only coalesced refresh may have skipped RefreshPackageMorphs.
-            if (resourceType == VpbResourceType.Appearance || resourceType == VpbResourceType.Morphs)
+            if (importsMorphs)
             {
                 try
                 {
                     if (probe) AppearanceApplyProbe.Phase("morph_ingest_start",
                         VamOnDemandLoader.DescribePendingCatalogRefreshForProbe());
-                    // Pass preset text so Ensure can mark morph package UIDs even when catalog
-                    // classification missed Morphs/ (incomplete manifest) or pending was cleared.
                     string morphProbeJson = null;
                     if (preset != null)
                     {
@@ -282,7 +302,7 @@ namespace VPB
                 }
             }
 
-            if (resourceType == VpbResourceType.Appearance && sourceEntry != null)
+            if (!sourcePrepared && resourceType == VpbResourceType.Appearance && sourceEntry != null)
             {
                 if (presetJC != null && !presetClonedForOwnerlessMorphs)
                     preset = CloneJsonClassStatic(preset);
@@ -292,14 +312,12 @@ namespace VPB
 
             switch (resourceType)
             {
-                #region Slice A + Slice C owns: Appearance
                 case VpbResourceType.Appearance:
                 {
                     try
                     {
                         if (probe) AppearanceApplyProbe.Phase("appearance_dispatch", "clothingMode=" + clothingMode);
 
-                        // Caller (e.g. import sidebar) can override the global config flag per-apply via suppressScaleChange.
                         bool doSuppressScale = suppressScaleChange ?? (VPBConfig.Instance != null && VPBConfig.Instance.SuppressAppearanceScaleChange);
                         if (doSuppressScale)
                         {
@@ -309,7 +327,6 @@ namespace VPB
                         }
 
                         // Keep live pose: snapshot → strip look pose/controllers → restore after load.
-                        // No embed of FreeControllers into JSON (that made AppearancePresets apply crawl).
                         List<JSONClass> livePoseSnap = null;
                         bool fullLookApply = clothingMode != ClothingApplyMode.ClothingOnly
                             && clothingMode != ClothingApplyMode.MergeOutfit;
@@ -353,8 +370,7 @@ namespace VPB
                         string psNamePre = psName != null ? psName.val : "";
                         if (lpos != null) lpos.val = false;
 
-                        // Also suppress PosePresets loadPresetOnSelect — appearance loads can poke it
-                        // and re-apply a browse-path pose (log: Girl1 PosePresets after AppearancePresets).
+                        // Suppress PosePresets loadPresetOnSelect so appearance loads do not re-apply a browse-path pose.
                         JSONStorable poseStorable = targetAtom.GetStorableByID("PosePresets");
                         JSONStorableBool poseLpos = poseStorable != null ? poseStorable.GetBoolJSONParam("loadPresetOnSelect") : null;
                         bool poseLposPre = poseLpos != null ? poseLpos.val : false;
@@ -365,8 +381,6 @@ namespace VPB
                         if (clothingMode == ClothingApplyMode.MergeOutfit)
                         {
                             if (probe) AppearanceApplyProbe.Phase("merge_outfit_start");
-                            // Merge Outfit without a picker selection merges every enabled clothing item
-                            // from the appearance. Prefer GalleryPanel.ShowMergeOutfitPicker for choose-what.
                             MergeAppearanceOutfitItems(sourceEntry, targetAtom, selectedUids: null, presetJC: preset);
                             if (lpos != null) lpos.val = lposPre;
                             if (psName != null) psName.val = psNamePre;
@@ -378,7 +392,6 @@ namespace VPB
                         if (clothingMode == ClothingApplyMode.ClothingOnly)
                         {
                             if (probe) AppearanceApplyProbe.Phase("clothing_only_start");
-                            // ClothingPresets preserves item material binding while replacing garments and retaining target cosmetics.
                             JSONClass keepCosmetics = null;
                             try
                             {
@@ -459,7 +472,6 @@ namespace VPB
                         }
 
                         // Keep: lock ClothingPresets PMC so VaM's preset loader skips clothing storables during the load.
-                        // Always lock PosePresets so appearance does not re-trigger pose browse/load.
                         PresetLockStore lockStore = null;
                         List<JSONClass> keepClothingMaterialSnapshots = null;
                         lockStore = new PresetLockStore();
@@ -477,7 +489,6 @@ namespace VPB
                         bool mergeLoad = clothingMode == ClothingApplyMode.Merge;
                         MaybeSetLastRestoredData(targetAtom, preset, updateLastRestoredData);
 
-                        // Repeated package refreshes can leave morph values from earlier looks when ingest no-ops.
                         if (!mergeLoad)
                         {
                             try
@@ -498,11 +509,10 @@ namespace VPB
                                 MVR.FileManagement.FileManager.PushLoadDirFromFilePath(UI.NormalizePath(sourcePath));
                             if (probe) AppearanceApplyProbe.Phase("LoadPresetFromJSON_start",
                                 "mergeLoad=" + (mergeLoad ? 1 : 0) + " " + AppearanceApplyProbe.SummarizePreset(preset));
+                            KeepClothingAppearanceLoadActive = lockClothing;
                             InvokeLoadPresetFromJSON(presetManager, preset, mergeLoad);
                             if (probe) AppearanceApplyProbe.Phase("LoadPresetFromJSON_done");
 
-                            // Drop inactive demand morphs from prior looks (Yuna Body/Head etc.) so banks
-                            // do not keep formula-heavy character morphs loaded for the next replace.
                             if (!mergeLoad)
                             {
                                 try
@@ -518,6 +528,7 @@ namespace VPB
                         }
                         finally
                         {
+                            KeepClothingAppearanceLoadActive = false;
                             if (!string.IsNullOrEmpty(sourcePath))
                                 MVR.FileManagement.FileManager.PopLoadDir();
                             if (lpos != null) lpos.val = lposPre;
@@ -551,7 +562,6 @@ namespace VPB
                             catch (Exception ex) { LogUtil.LogWarning("VpbImport: deferred pose restore failed: " + ex.Message); }
                         }
 
-                        // Keep mode already restored materials, so rebinding would requeue every garment texture.
                         if (clothingMode != ClothingApplyMode.Keep)
                         {
                             try { DAZClothingHook.ScheduleAtomCustomTextureResync(targetAtom); }
@@ -573,90 +583,14 @@ namespace VPB
                     }
                     break;
                 }
-                #endregion
 
-                #region Slice A owns: Clothing
                 case VpbResourceType.Clothing:
                 {
                     try
                     {
-                        string storableName = "ClothingPresets";
-
-                        JSONStorable presetStorable = targetAtom.GetStorableByID(storableName);
-                        if (presetStorable == null)
-                        {
-                            LogUtil.LogWarning($"VpbImport: ClothingPresets storable not found on target atom; aborting.");
+                        if (!ApplyPresetToStorable(targetAtom, "ClothingPresets", "ClothingPresets", "Clothing preset", preset,
+                            clothingMode == ClothingApplyMode.Merge, sourceEntry, updateLastRestoredData))
                             return;
-                        }
-
-                        MeshVR.PresetManager presetManager = presetStorable.GetComponentInChildren<MeshVR.PresetManager>();
-                        if (presetManager == null)
-                        {
-                            LogUtil.LogWarning($"VpbImport: PresetManager not found in ClothingPresets storable; aborting.");
-                            return;
-                        }
-
-                        bool mergeLoad = false;
-                        if (clothingMode == ClothingApplyMode.Merge)
-                        {
-                            mergeLoad = true;
-                        }
-
-                        string sourcePath = sourceEntry != null ? sourceEntry.Uid : "";
-
-                        // Native preset load overwrites lock and selection metadata that must survive resource-only apply.
-                        PresetParamsSnapshot snap = CapturePresetParamsSnapshot(targetAtom, storableName);
-
-                        MaybeSetLastRestoredData(targetAtom, preset, updateLastRestoredData);
-
-                        try
-                        {
-                            if (!string.IsNullOrEmpty(sourcePath))
-                            {
-                                MVR.FileManagement.FileManager.PushLoadDirFromFilePath(UI.NormalizePath(sourcePath));
-                            }
-
-                            Exception bridgeError = null;
-                            MethodInfo loadMethod = typeof(MeshVR.PresetManager).GetMethod(
-                                "LoadPresetFromJSON",
-                                BindingFlags.Public | BindingFlags.Instance,
-                                null,
-                                new Type[] { typeof(JSONClass), typeof(bool) },
-                                null);
-
-                            if (loadMethod != null)
-                            {
-                                bool bridgeSuccess = PluginSignatureBridge.TryInvoke(
-                                    loadMethod,
-                                    presetManager,
-                                    new object[] { preset, mergeLoad },
-                                    out bridgeError,
-                                    PluginSignatureBridge.DefaultFakeAssemblyName,
-                                    PluginSignatureBridge.DefaultFakePluginHash);
-
-                                if (bridgeSuccess)
-                                {
-                                    LogUtil.Log($"[VpbImport] Clothing preset applied via bridge (mergeLoad={mergeLoad}).");
-                                }
-                                else
-                                {
-                                    LogUtil.LogWarning($"VpbImport: Bridge invoke failed: {(bridgeError != null ? bridgeError.Message : "unknown error")}");
-                                }
-                            }
-                            else
-                            {
-                                LogUtil.LogWarning("VpbImport: LoadPresetFromJSON method not found on PresetManager.");
-                            }
-                        }
-                        finally
-                        {
-                            if (!string.IsNullOrEmpty(sourcePath))
-                            {
-                                MVR.FileManagement.FileManager.PopLoadDir();
-                            }
-                        }
-
-                        RestorePresetParamsSnapshot(targetAtom, snap);
 
                         try { DAZClothingHook.ScheduleAtomCustomTextureResync(targetAtom); }
                         catch (Exception ex) { LogUtil.LogWarning($"VpbImport: clothing custom texture resync schedule failed: {ex.Message}"); }
@@ -667,14 +601,11 @@ namespace VPB
                     }
                     break;
                 }
-                #endregion
 
-                #region Slice D owns: Pose
                 case VpbResourceType.Pose:
                 {
                     try
                     {
-                        // Extract scene-atom dump if needed (step 5)
                         if (preset["atoms"] != null)
                         {
                             JSONClass extracted = ExtractAtomFromSceneHelper(preset, "Person");
@@ -685,101 +616,18 @@ namespace VPB
                             }
                         }
 
-                        // Optional suppressRoot JSON patch (step 6)
                         if (suppressRoot)
                         {
                             CleanPresetsHelper(preset);
                             if (VPBLogger.Verbose || Settings.Instance?.LogVerboseUi?.Value == true) LogUtil.Log("[VpbImport] Pose dispatch: suppressRoot stripping applied.");
                         }
 
-                        // Pin the primary body controls On when the pose omits their state (see helper). Without this,
-                        // merge-load leaves pre-existing Off/Comply foot/hip states → feet unpinned → toes curl.
                         EnsurePrimaryPoseControlStatesHelper(preset);
 
-                        // Diagnostics: snapshot exactly what we hand to VaM's native pose loader so Ctrl+Shift+P can
-                        // compare the source foot/toe/hand control specs against the live applied state.
                         VPB.src.util.PoseImportDiagnostics.CaptureSource(preset, targetAtom != null ? targetAtom.uid : null);
 
-                        // Resolve target storable and PresetManager (steps 7-8)
-                        string storableName = "PosePresets";
-
-                        JSONStorable presetStorable = targetAtom.GetStorableByID(storableName);
-                        if (presetStorable == null)
-                        {
-                            LogUtil.LogWarning($"VpbImport: PosePresets storable not found on target atom; aborting.");
-                            return;
-                        }
-
-                        MeshVR.PresetManager presetManager = presetStorable.GetComponentInChildren<MeshVR.PresetManager>();
-                        if (presetManager == null)
-                        {
-                            LogUtil.LogWarning($"VpbImport: PresetManager not found in PosePresets storable; aborting.");
-                            return;
-                        }
-
-                        // mergeLoad from clothingMode: Merge -> true, all others -> false (step 9)
-                        bool mergeLoad = false;
-                        if (clothingMode == ClothingApplyMode.Merge)
-                        {
-                            mergeLoad = true;
-                        }
-
-                        string sourcePath = sourceEntry != null ? sourceEntry.Uid : "";
-
-                        // PresetManager.LoadPresetFromJSON overwrites the storable's "storable" lock-state
-                        // child plus loadPresetOnSelect/presetName. Snapshot before, re-apply after.
-                        PresetParamsSnapshot snap = CapturePresetParamsSnapshot(targetAtom, storableName);
-
-                        MaybeSetLastRestoredData(targetAtom, preset, updateLastRestoredData);
-
-                        try
-                        {
-                            if (!string.IsNullOrEmpty(sourcePath))
-                            {
-                                MVR.FileManagement.FileManager.PushLoadDirFromFilePath(UI.NormalizePath(sourcePath));
-                            }
-
-                            Exception bridgeError = null;
-                            MethodInfo loadMethod = typeof(MeshVR.PresetManager).GetMethod(
-                                "LoadPresetFromJSON",
-                                BindingFlags.Public | BindingFlags.Instance,
-                                null,
-                                new Type[] { typeof(JSONClass), typeof(bool) },
-                                null);
-
-                            if (loadMethod != null)
-                            {
-                                bool bridgeSuccess = PluginSignatureBridge.TryInvoke(
-                                    loadMethod,
-                                    presetManager,
-                                    new object[] { preset, mergeLoad },
-                                    out bridgeError,
-                                    PluginSignatureBridge.DefaultFakeAssemblyName,
-                                    PluginSignatureBridge.DefaultFakePluginHash);
-
-                                if (bridgeSuccess)
-                                {
-                                    LogUtil.Log($"[VpbImport] Pose preset applied via bridge (mergeLoad={mergeLoad}).");
-                                }
-                                else
-                                {
-                                    LogUtil.LogWarning($"VpbImport: Bridge invoke failed: {(bridgeError != null ? bridgeError.Message : "unknown error")}");
-                                }
-                            }
-                            else
-                            {
-                                LogUtil.LogWarning("VpbImport: LoadPresetFromJSON method not found on PresetManager.");
-                            }
-                        }
-                        finally
-                        {
-                            if (!string.IsNullOrEmpty(sourcePath))
-                            {
-                                MVR.FileManagement.FileManager.PopLoadDir();
-                            }
-                        }
-
-                        RestorePresetParamsSnapshot(targetAtom, snap);
+                        ApplyPresetToStorable(targetAtom, "PosePresets", "PosePresets", "Pose preset", preset,
+                            clothingMode == ClothingApplyMode.Merge, sourceEntry, updateLastRestoredData);
                     }
                     catch (Exception ex)
                     {
@@ -787,91 +635,13 @@ namespace VPB
                     }
                     break;
                 }
-                #endregion
 
-                #region Slice E owns: Hair
                 case VpbResourceType.Hair:
                 {
                     try
                     {
-                        string storableName = "HairPresets";
-
-                        JSONStorable presetStorable = targetAtom.GetStorableByID(storableName);
-                        if (presetStorable == null)
-                        {
-                            LogUtil.LogWarning($"VpbImport: HairPresets storable not found on target atom; aborting.");
-                            return;
-                        }
-
-                        MeshVR.PresetManager presetManager = presetStorable.GetComponentInChildren<MeshVR.PresetManager>();
-                        if (presetManager == null)
-                        {
-                            LogUtil.LogWarning($"VpbImport: PresetManager not found in HairPresets storable; aborting.");
-                            return;
-                        }
-
-                        bool mergeLoad = false;
-                        if (clothingMode == ClothingApplyMode.Merge)
-                        {
-                            mergeLoad = true;
-                        }
-
-                        string sourcePath = sourceEntry != null ? sourceEntry.Uid : "";
-
-                        // PresetManager.LoadPresetFromJSON overwrites the storable's "storable" lock-state
-                        // child plus loadPresetOnSelect/presetName. Snapshot before, re-apply after.
-                        PresetParamsSnapshot snap = CapturePresetParamsSnapshot(targetAtom, storableName);
-
-                        MaybeSetLastRestoredData(targetAtom, preset, updateLastRestoredData);
-
-                        try
-                        {
-                            if (!string.IsNullOrEmpty(sourcePath))
-                            {
-                                MVR.FileManagement.FileManager.PushLoadDirFromFilePath(UI.NormalizePath(sourcePath));
-                            }
-
-                            Exception bridgeError = null;
-                            MethodInfo loadMethod = typeof(MeshVR.PresetManager).GetMethod(
-                                "LoadPresetFromJSON",
-                                BindingFlags.Public | BindingFlags.Instance,
-                                null,
-                                new Type[] { typeof(JSONClass), typeof(bool) },
-                                null);
-
-                            if (loadMethod != null)
-                            {
-                                bool bridgeSuccess = PluginSignatureBridge.TryInvoke(
-                                    loadMethod,
-                                    presetManager,
-                                    new object[] { preset, mergeLoad },
-                                    out bridgeError,
-                                    PluginSignatureBridge.DefaultFakeAssemblyName,
-                                    PluginSignatureBridge.DefaultFakePluginHash);
-
-                                if (bridgeSuccess)
-                                {
-                                    LogUtil.Log($"[VpbImport] Hair preset applied via bridge (mergeLoad={mergeLoad}).");
-                                }
-                                else
-                                {
-                                    LogUtil.LogWarning($"VpbImport: Bridge invoke failed: {(bridgeError != null ? bridgeError.Message : "unknown error")}");
-                                }
-                            }
-                            else
-                            {
-                                LogUtil.LogWarning("VpbImport: LoadPresetFromJSON method not found on PresetManager.");
-                            }
-                        }
-                        finally
-                        {
-                            if (!string.IsNullOrEmpty(sourcePath))
-                            {
-                                MVR.FileManagement.FileManager.PopLoadDir();
-                            }
-                        }
-
-                        RestorePresetParamsSnapshot(targetAtom, snap);
+                        ApplyPresetToStorable(targetAtom, "HairPresets", "HairPresets", "Hair preset", preset,
+                            clothingMode == ClothingApplyMode.Merge, sourceEntry, updateLastRestoredData);
                     }
                     catch (Exception ex)
                     {
@@ -879,35 +649,27 @@ namespace VPB
                     }
                     break;
                 }
-                #endregion
 
-                #region Slice E owns: ClothingItem
                 case VpbResourceType.ClothingItem:
                 {
                     // Item-level paths convert .vam/.vab to preset JSON before apply; use Clothing branch instead.
                     LogUtil.LogWarning("VpbImport: ClothingItem not yet implemented");
                     return;
                 }
-                #endregion
 
-                #region Slice E owns: HairItem
                 case VpbResourceType.HairItem:
                 {
                     // Item-level paths convert .vam/.vab to preset JSON before apply; use Hair branch instead.
                     LogUtil.LogWarning("VpbImport: HairItem not yet implemented");
                     return;
                 }
-                #endregion
 
-                #region Slice E owns: Morphs
                 case VpbResourceType.Morphs:
                 {
                     LogUtil.LogWarning("VpbImport: Morphs not yet implemented");
                     return;
                 }
-                #endregion
 
-                #region Generic: any PresetManager-backed storable by name (Skin, Morphs, Animation, BreastPhysics, Plugins, ...)
                 case VpbResourceType.General:
                 {
                     try
@@ -918,82 +680,8 @@ namespace VPB
                             return;
                         }
 
-                        string storableName = storableNameOverride;
-
-                        JSONStorable presetStorable = targetAtom.GetStorableByID(storableName);
-                        if (presetStorable == null)
-                        {
-                            LogUtil.LogWarning($"VpbImport: '{storableName}' storable not found on target atom; aborting.");
-                            return;
-                        }
-
-                        MeshVR.PresetManager presetManager = presetStorable.GetComponentInChildren<MeshVR.PresetManager>();
-                        if (presetManager == null)
-                        {
-                            LogUtil.LogWarning($"VpbImport: PresetManager not found in '{storableName}' storable; aborting.");
-                            return;
-                        }
-
-                        bool mergeLoad = false;
-                        if (clothingMode == ClothingApplyMode.Merge)
-                        {
-                            mergeLoad = true;
-                        }
-
-                        string sourcePath = sourceEntry != null ? sourceEntry.Uid : "";
-
-                        PresetParamsSnapshot snap = CapturePresetParamsSnapshot(targetAtom, storableName);
-
-                        MaybeSetLastRestoredData(targetAtom, preset, updateLastRestoredData);
-
-                        try
-                        {
-                            if (!string.IsNullOrEmpty(sourcePath))
-                            {
-                                MVR.FileManagement.FileManager.PushLoadDirFromFilePath(UI.NormalizePath(sourcePath));
-                            }
-
-                            Exception bridgeError = null;
-                            MethodInfo loadMethod = typeof(MeshVR.PresetManager).GetMethod(
-                                "LoadPresetFromJSON",
-                                BindingFlags.Public | BindingFlags.Instance,
-                                null,
-                                new Type[] { typeof(JSONClass), typeof(bool) },
-                                null);
-
-                            if (loadMethod != null)
-                            {
-                                bool bridgeSuccess = PluginSignatureBridge.TryInvoke(
-                                    loadMethod,
-                                    presetManager,
-                                    new object[] { preset, mergeLoad },
-                                    out bridgeError,
-                                    PluginSignatureBridge.DefaultFakeAssemblyName,
-                                    PluginSignatureBridge.DefaultFakePluginHash);
-
-                                if (bridgeSuccess)
-                                {
-                                    LogUtil.Log($"[VpbImport] Generic '{storableName}' preset applied via bridge (mergeLoad={mergeLoad}).");
-                                }
-                                else
-                                {
-                                    LogUtil.LogWarning($"VpbImport: Bridge invoke failed: {(bridgeError != null ? bridgeError.Message : "unknown error")}");
-                                }
-                            }
-                            else
-                            {
-                                LogUtil.LogWarning("VpbImport: LoadPresetFromJSON method not found on PresetManager.");
-                            }
-                        }
-                        finally
-                        {
-                            if (!string.IsNullOrEmpty(sourcePath))
-                            {
-                                MVR.FileManagement.FileManager.PopLoadDir();
-                            }
-                        }
-
-                        RestorePresetParamsSnapshot(targetAtom, snap);
+                        ApplyPresetToStorable(targetAtom, storableNameOverride, "'" + storableNameOverride + "'", "Generic '" + storableNameOverride + "' preset", preset,
+                            clothingMode == ClothingApplyMode.Merge, sourceEntry, updateLastRestoredData, applyManagerOptions: true);
                     }
                     catch (Exception ex)
                     {
@@ -1001,7 +689,6 @@ namespace VPB
                     }
                     break;
                 }
-                #endregion
 
                 default:
                 {
@@ -1011,9 +698,71 @@ namespace VPB
             }
         }
 
-        #region Slice C helpers: appearance preset helpers (PresetLockStore-based)
-        // Bridge required: VaM's FileManagerSecure rejects the BepInEx assembly name on its call-stack check.
-        private static void InvokeLoadPresetFromJSON(MeshVR.PresetManager presetManager, JSONClass preset, bool mergeLoad)
+        private static bool ApplyPresetToStorable(Atom targetAtom, string storableName, string storableLabel, string appliedLabel,
+            JSONClass preset, bool mergeLoad, FileEntry sourceEntry, bool updateLastRestoredData, bool applyManagerOptions = false)
+        {
+            JSONStorable presetStorable = targetAtom.GetStorableByID(storableName);
+            if (presetStorable == null)
+            {
+                LogUtil.LogWarning($"VpbImport: {storableLabel} storable not found on target atom; aborting.");
+                return false;
+            }
+
+            MeshVR.PresetManager presetManager = presetStorable.GetComponentInChildren<MeshVR.PresetManager>();
+            if (presetManager == null)
+            {
+                LogUtil.LogWarning($"VpbImport: PresetManager not found in {storableLabel} storable; aborting.");
+                return false;
+            }
+
+            string sourcePath = sourceEntry != null ? sourceEntry.Uid : "";
+
+            // PresetManager.LoadPresetFromJSON overwrites the storable's "storable" lock-state child plus loadPresetOnSelect/presetName.
+            PresetParamsSnapshot snap = CapturePresetParamsSnapshot(targetAtom, storableName);
+
+            bool includeAppearance = presetManager.includeAppearance;
+            bool includePhysical = presetManager.includePhysical;
+            bool includeOptional = presetManager.includeOptional;
+            JSONClass options = applyManagerOptions ? FindPresetOptions(preset, storableName) : null;
+            JSONClass loadPreset = preset;
+            if (mergeLoad && storableName == "PluginPresets")
+            {
+                JSONStorable manager = targetAtom.GetStorableByID("PluginManager");
+                JSONClass slots = manager != null ? manager.GetJSON(forceStore: true)?["plugins"]?.AsObject : null;
+                if (slots == null) throw new InvalidOperationException("Cannot read the target's plugin slots.");
+                loadPreset = PreparePluginAppend(preset, slots, targetAtom.uid);
+            }
+            MaybeSetLastRestoredData(targetAtom, preset, updateLastRestoredData);
+
+            try
+            {
+                if (options != null)
+                {
+                    if (options["includeAppearance"] != null) presetManager.includeAppearance = options["includeAppearance"].AsBool;
+                    if (options["includePhysical"] != null) presetManager.includePhysical = options["includePhysical"].AsBool;
+                    if (options["includeOptional"] != null) presetManager.includeOptional = options["includeOptional"].AsBool;
+                }
+                if (!string.IsNullOrEmpty(sourcePath))
+                    MVR.FileManagement.FileManager.PushLoadDirFromFilePath(UI.NormalizePath(sourcePath));
+                InvokeLoadPresetFromJSON(presetManager, loadPreset, mergeLoad, appliedLabel);
+            }
+            finally
+            {
+                if (applyManagerOptions)
+                {
+                    presetManager.includeAppearance = includeAppearance;
+                    presetManager.includePhysical = includePhysical;
+                    presetManager.includeOptional = includeOptional;
+                }
+                RestorePresetParamsSnapshot(targetAtom, snap);
+                if (!string.IsNullOrEmpty(sourcePath))
+                    MVR.FileManagement.FileManager.PopLoadDir();
+            }
+
+            return true;
+        }
+
+        private static void InvokeLoadPresetFromJSON(MeshVR.PresetManager presetManager, JSONClass preset, bool mergeLoad, string appliedLabel = "Preset")
         {
             if (presetManager == null || preset == null) return;
             MethodInfo loadMethod = typeof(MeshVR.PresetManager).GetMethod(
@@ -1036,7 +785,7 @@ namespace VPB
                 PluginSignatureBridge.DefaultFakeAssemblyName,
                 PluginSignatureBridge.DefaultFakePluginHash);
             if (ok)
-                LogUtil.Log($"[VpbImport] Preset applied via bridge (mergeLoad={mergeLoad}).");
+                LogUtil.Log($"[VpbImport] {appliedLabel} applied via bridge (mergeLoad={mergeLoad}).");
             else
                 LogUtil.LogWarning($"VpbImport: Bridge invoke failed: {(bridgeError != null ? bridgeError.Message : "unknown error")}");
         }
@@ -1061,8 +810,6 @@ namespace VPB
 
             JSONClass geometry = null;
             List<JSONClass> allStorables = new List<JSONClass>();
-            // Older/alternate presets customize via positional clothingItem#N or url-keyed material
-            // storables. Keep those as a fallback binding path.
             Dictionary<int, JSONClass> positional = new Dictionary<int, JSONClass>();
             Dictionary<string, JSONClass> materialByUrl = new Dictionary<string, JSONClass>(StringComparer.OrdinalIgnoreCase);
             foreach (JSONNode node in storables)
@@ -1085,7 +832,6 @@ namespace VPB
                     continue;
                 }
 
-                // uid/asset-path clothing material storable (exclude hair).
                 if (IsClothingRelatedStorableId(id) && id.IndexOf("hair", StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     if (seenUidMat.Add(id)) uidMaterials.Add(s);
@@ -1095,8 +841,6 @@ namespace VPB
             if (geometry == null || geometry["clothing"] == null || geometry["clothing"].AsArray == null) return;
             JSONArray clothing = geometry["clothing"].AsArray;
 
-            // Normalized internalIds of ALL enabled clothing items in this source, for longest-match
-            // disambiguation (a shorter internalId that prefixes a longer one must not steal storables).
             List<string> allWornNorm = new List<string>();
             for (int j = 0; j < clothing.Count; j++)
             {
@@ -1116,7 +860,6 @@ namespace VPB
                 JSONClass entry = clothing[i].AsObject;
                 if (entry == null) continue;
 
-                // Skip items that are present-but-off.
                 if (entry["enabled"] != null
                     && string.Equals(entry["enabled"].Value, "false", StringComparison.OrdinalIgnoreCase))
                     continue;
@@ -1134,7 +877,6 @@ namespace VPB
                 if (string.IsNullOrEmpty(internalId)) internalId = ClothingInternalIdFromUid(uid);
 
                 ClothingSliceItem item = new ClothingSliceItem { Entry = entry, InternalId = internalId, ItemStorables = new List<JSONClass>() };
-                // Saved customization IDs append arbitrary suffixes to separator-normalized runtime store IDs.
                 string normInternal = NormalizeStorablePrefix(internalId);
                 if (!string.IsNullOrEmpty(normInternal))
                 {
@@ -1145,7 +887,6 @@ namespace VPB
                         if (StorableBelongsToItem(sid, normInternal, allWornNorm)) item.ItemStorables.Add(s);
                     }
                 }
-                // Fallback for presets that customize via positional/url material storables.
                 if (item.ItemStorables.Count == 0)
                 {
                     JSONClass mat = null;
@@ -1175,8 +916,6 @@ namespace VPB
             return true;
         }
 
-        // Strip spaces and underscores to compare against VaM's runtime clothing storeId, which drops
-        // those separators from the item internalId.
         private static string NormalizeStorablePrefix(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";
@@ -1185,8 +924,6 @@ namespace VPB
             return sb.ToString();
         }
 
-        // Derive an item's internalId from its uid when the geometry entry omits it: the file name
-        // without directory or extension. Modern presets carry internalId explicitly.
         private static string ClothingInternalIdFromUid(string uid)
         {
             if (string.IsNullOrEmpty(uid)) return "";
@@ -1211,7 +948,6 @@ namespace VPB
             return int.TryParse(id.Substring(p, end - p), out n) ? n : -1;
         }
 
-        /// <summary>Synthetic uid for the appearance skin package in the Merge Outfit picker.</summary>
         public const string MergeOutfitSkinUid = "__vpb_merge_skin__";
 
         public static List<AppearanceOutfitPickItem> ListAppearanceOutfitItems(
@@ -1321,7 +1057,6 @@ namespace VPB
 
             if (wantSkin)
             {
-                // SkinPresets merge of the appearance package — applies skin textures from the look.
                 any |= TryMergePresetSlice(targetAtom, "SkinPresets", preset, sourcePath);
             }
 
@@ -1467,7 +1202,6 @@ namespace VPB
             if (emitted.Count == 0) return null;
             geomSlice["hair"] = hairOut;
 
-            // Include hair-related customization storables whose id matches a selected hair item.
             JSONArray storablesOut = new JSONArray();
             storablesOut.Add(geomSlice);
             JSONArray allStorables = preset["storables"].AsArray;
@@ -1500,6 +1234,82 @@ namespace VPB
             return slice;
         }
 
+        internal static JSONClass BuildOutfitComponentSlice(JSONClass preset, VpbResourceType type, HashSet<string> selected = null)
+        {
+            if (type == VpbResourceType.Skin)
+                return selected != null && selected.Contains(MergeOutfitSkinUid) ? VpbImportSource.Slice(preset, type) : null;
+            if (type == VpbResourceType.Clothing)
+            {
+                JSONClass clothing = BuildSelectedClothingMergeSlice(preset, selected);
+                if (clothing != null) clothing["setUnlistedParamsToDefault"] = selected == null ? "true" : "false";
+                return VpbImportSource.Clone(clothing);
+            }
+            JSONClass geometry = FindGeometryStorable(preset["storables"].AsArray);
+            JSONClass hair = BuildSelectedHairMergeSlice(preset, selected ?? CollectGeometryArrayUids(geometry, "hair"));
+            if (hair != null) hair["setUnlistedParamsToDefault"] = selected == null ? "true" : "false";
+            return VpbImportSource.Clone(hair);
+        }
+
+        internal static JSONClass BuildRealClothingReplacement(JSONClass preset, Atom target)
+        {
+            JSONStorable geometry = target != null ? target.GetStorableByID("geometry") : null;
+            if (geometry == null) throw new InvalidOperationException("Target has no clothing geometry");
+            JSONClass keep = new JSONClass();
+            JSONArray storables = new JSONArray();
+            storables.Add(geometry.GetJSON());
+            foreach (JSONClass storable in ClothingLoadingUtils.CaptureActiveClothingStorableSnapshots(target))
+                storables.Add(storable);
+            keep["storables"] = storables;
+            return VpbImportSource.Clone(BuildClothingOnlyPresetSlice(preset, keep));
+        }
+
+        internal static JSONClass CapturePresetForUndo(Atom atom, string managerId)
+        {
+            JSONStorable control = atom != null ? atom.GetStorableByID(managerId) : null;
+            MeshVR.PresetManager manager = control != null ? control.GetComponentInChildren<MeshVR.PresetManager>() : null;
+            if (manager == null) return null;
+            MethodInfo store = typeof(MeshVR.PresetManager).GetMethod("StoreStorables",
+                BindingFlags.Instance | BindingFlags.NonPublic, null, new[] { typeof(JSONClass), typeof(bool) }, null);
+            if (store == null) return null;
+            bool physical = manager.includePhysical, appearance = manager.includeAppearance, optional = manager.includeOptional;
+            try
+            {
+                manager.includePhysical = manager.includeAppearance = manager.includeOptional = true;
+                JSONClass snapshot = new JSONClass();
+                store.Invoke(manager, new object[] { snapshot, true });
+                snapshot["setUnlistedParamsToDefault"] = new JSONData(true);
+                JSONClass options = FindPresetOptions(snapshot, managerId);
+                if (options == null)
+                {
+                    options = new JSONClass();
+                    options["id"] = managerId;
+                    snapshot["storables"].AsArray.Add(options);
+                }
+                options["includePhysical"] = new JSONData(true);
+                options["includeAppearance"] = new JSONData(true);
+                options["includeOptional"] = new JSONData(true);
+                return CloneJsonClassStatic(snapshot);
+            }
+            finally
+            {
+                manager.includePhysical = physical;
+                manager.includeAppearance = appearance;
+                manager.includeOptional = optional;
+            }
+        }
+
+        private static JSONClass FindPresetOptions(JSONClass preset, string id)
+        {
+            JSONArray storables = preset != null ? preset["storables"] as JSONArray : null;
+            if (storables == null) return null;
+            foreach (JSONNode node in storables)
+            {
+                JSONClass s = node as JSONClass;
+                if (s != null && s["id"].Value == id) return s;
+            }
+            return null;
+        }
+
         private static JSONClass ResolvePresetJson(FileEntry sourceEntry, JSONClass presetJC)
         {
             if (presetJC != null) return presetJC;
@@ -1526,14 +1336,12 @@ namespace VPB
         }
 
         // ClothingPresets merge slice: only selected (or all) clothing from the appearance, additive.
-        // setUnlistedParamsToDefault=false so existing worn items stay.
         private static JSONClass BuildSelectedClothingMergeSlice(JSONClass preset, HashSet<string> onlyUids)
         {
             List<ClothingSliceItem> items = new List<ClothingSliceItem>();
             List<JSONClass> uidMaterials = new List<JSONClass>();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            // Garments + accessories, then face cosmetics — picker can include either.
             CollectClothingSliceItems(preset, false, items, uidMaterials, seen, onlyUids);
             CollectClothingSliceItems(preset, true, items, uidMaterials, seen, onlyUids);
 
@@ -1547,10 +1355,8 @@ namespace VPB
             List<JSONClass> uidMaterials = new List<JSONClass>();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            // Keep the target's current makeup/skin-overlay clothing (honors "keep face").
             if (keepCosmeticsSource != null)
                 CollectClothingSliceItems(keepCosmeticsSource, true, items, uidMaterials, seen);
-            // Add the preset's real garments (the outfit being applied).
             CollectClothingSliceItems(preset, false, items, uidMaterials, seen);
 
             if (items.Count == 0) return null;
@@ -1630,7 +1436,6 @@ namespace VPB
                 if (id.IndexOf("hair", StringComparison.OrdinalIgnoreCase) >= 0) continue;
 
                 string url = ExtractClothingUrlFromStorableJsonStatic(s);
-                // List the customization keys present (what makes RedTexture differ from base).
                 System.Text.StringBuilder keys = new System.Text.StringBuilder();
                 foreach (string k in s.Keys)
                 {
@@ -1672,47 +1477,55 @@ namespace VPB
             LogUtil.Log($"[VPB OutfitDiag] {label} ALLIDS=[{allIds}]");
         }
 
-        // Filter a wrapped appearance slice to the source's non-real (Cosmetic) clothing only, for the
-        // only-suppress-real reinject. Returns null when there is none. Fed to the Clothing dispatch.
+        // Filter a wrapped appearance slice to the source's non-real (Cosmetic) clothing only, for the only-suppress-real reinject.
         internal static JSONClass BuildNonRealClothingSlice(JSONClass preset)
         {
-            if (preset == null || preset["storables"] == null) return null;
-            JSONClass clone = CloneJsonClassStatic(preset);
-            JSONArray storables = (clone != null && clone["storables"] != null) ? clone["storables"].AsArray : null;
-            if (storables == null) return null;
-
-            bool anyNonReal = false;
-            foreach (JSONNode node in storables)
+            JSONArray storables = preset != null ? preset["storables"] as JSONArray : null;
+            JSONClass geometry = storables != null ? FindGeometryStorable(storables) : null;
+            JSONArray clothing = geometry != null ? geometry["clothing"] as JSONArray : null;
+            if (clothing == null) return null;
+            var selected = new HashSet<string>(StringComparer.Ordinal);
+            foreach (JSONNode item in clothing)
             {
-                JSONClass s = node as JSONClass;
-                if (s == null) continue;
-                if (!string.Equals(s["id"] != null ? s["id"].Value : "", "geometry", StringComparison.OrdinalIgnoreCase)) continue;
-
-                JSONArray clothing = s["clothing"] != null ? s["clothing"].AsArray : null;
-                if (clothing == null) break;
-
-                JSONArray filtered = new JSONArray();
-                foreach (JSONNode cn in clothing)
-                {
-                    JSONClass item = cn as JSONClass;
-                    if (item == null) continue;
-                    string uid = item["id"] != null ? item["id"].Value : null;
-                    if (string.IsNullOrEmpty(uid)) continue;
-                    if (ClothingLoadingUtils.ClassifyClothingWearClass(uid) == ClothingLoadingUtils.ClothingWearClass.Cosmetic)
-                    {
-                        filtered.Add(item);
-                        anyNonReal = true;
-                    }
-                }
-                s["clothing"] = filtered;
-                break;
+                string uid = item["id"].Value;
+                if (!string.IsNullOrEmpty(uid)
+                    && ClothingLoadingUtils.ClassifyClothingWearClass(uid) == ClothingLoadingUtils.ClothingWearClass.Cosmetic)
+                    selected.Add(uid);
             }
-            return anyNonReal ? clone : null;
+            return BuildOutfitComponentSlice(preset, VpbResourceType.Clothing, selected);
         }
 
-        // PluginPresets slice for a chosen subset: PluginManager "plugins" pruned to selected plugin#N keys + each
-        // selected plugin's "plugin#N_*" param storable kept verbatim (RestoreFromLast binds settings via the pre-merge id).
-        internal static JSONClass BuildSelectedPluginsSlice(JSONClass preset, ICollection<string> selectedPluginKeys)
+        internal static void RemoveAppearanceClothing(JSONClass preset)
+        {
+            JSONArray storables = preset != null ? preset["storables"] as JSONArray : null;
+            JSONClass geometry = storables != null ? FindGeometryStorable(storables) : null;
+            if (geometry == null) return;
+            var prefixes = new List<string>();
+            JSONArray clothing = geometry["clothing"] as JSONArray;
+            if (clothing != null)
+                foreach (JSONNode item in clothing)
+                {
+                    string id = item["internalId"].Value;
+                    if (string.IsNullOrEmpty(id)) id = ClothingInternalIdFromUid(item["id"].Value);
+                    if (!string.IsNullOrEmpty(id)) prefixes.Add(NormalizeStorablePrefix(id));
+                }
+            for (int i = storables.Count - 1; i >= 0; i--)
+            {
+                string id = storables[i]["id"].Value;
+                bool remove = IsClothingRelatedStorableId(id);
+                foreach (string prefix in prefixes)
+                    if (StorableBelongsToItem(id, prefix, prefixes)) { remove = true; break; }
+                if (remove) storables.Remove(i);
+            }
+            geometry.Remove("clothing");
+            var keys = new List<string>();
+            foreach (KeyValuePair<string, JSONNode> pair in geometry)
+                if (pair.Key.StartsWith("clothing:", StringComparison.OrdinalIgnoreCase)) keys.Add(pair.Key);
+            foreach (string key in keys) geometry.Remove(key);
+        }
+
+        // PluginPresets subset: keep only selected plugin#N entries and their param storables.
+        internal static JSONClass BuildSelectedPluginsSlice(JSONClass preset, ICollection<string> selectedPluginKeys, string sourceHostUid)
         {
             if (preset == null || preset["storables"] == null) return null;
             if (selectedPluginKeys == null || selectedPluginKeys.Count == 0) return null;
@@ -1748,84 +1561,54 @@ namespace VPB
             }
             if (!anyPlugin) return null;
             clone["storables"] = kept;
+            clone.Remove("setUnlistedParamsToDefault");
+            JSONExtensions.ReplaceSelfPrefixWithPackageUidMutable(clone, sourceHostUid);
             return clone;
         }
 
-        // Existing URLs retain live slots, while new URLs need free slots so parameter storables bind correctly.
-        internal static void MergePluginSliceKeys(JSONClass slice, int startNumber, Dictionary<string, string> targetUrlToExistingKey)
+        internal static JSONClass PreparePluginAppend(JSONClass slice, JSONClass targetPlugins, string targetAtomUid)
         {
-            if (slice == null) return;
-            JSONArray storables = slice["storables"] != null ? slice["storables"].AsArray : null;
-            if (storables == null) return;
+            JSONClass manager = slice.GetStorable("PluginManager");
+            JSONClass plugins = manager?["plugins"]?.AsObject;
+            if (plugins == null || plugins.Count == 0) throw new InvalidOperationException("No plugin slots to append.");
 
-            JSONClass pmStorable = null;
-            JSONClass plugins = null;
-            foreach (JSONNode node in storables)
-            {
-                JSONClass s = node as JSONClass;
-                if (s == null) continue;
-                if (s["id"] != null && s["id"].Value == "PluginManager")
-                {
-                    pmStorable = s;
-                    plugins = s["plugins"] != null ? s["plugins"].AsObject : null;
-                    break;
-                }
-            }
-            if (pmStorable == null || plugins == null || plugins.Count == 0) return;
-
-            // Ascending slot order = stable, contiguous numbering for the appended (new) plugins.
-            List<string> oldKeys = new List<string>(plugins.Keys);
+            var oldKeys = new List<string>(plugins.Keys);
             oldKeys.Sort((a, b) => PluginSlotNumber(a).CompareTo(PluginSlotNumber(b)));
-
-            int next = startNumber < 0 ? 0 : startNumber;
-            Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.Ordinal);
-            JSONClass rebuilt = new JSONClass();   // only NEW plugins remain in the PluginManager dict
-            foreach (string ok in oldKeys)
+            int next = targetPlugins.Count;
+            if (oldKeys.Count > 1000 - next) throw new InvalidOperationException("VaM supports 1000 plugin slots per atom.");
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            var rebuilt = new JSONClass();
+            foreach (string oldKey in oldKeys)
             {
-                string url = plugins[ok] != null ? plugins[ok].Value : "";
-                string existing = null;
-                if (targetUrlToExistingKey != null && !string.IsNullOrEmpty(url))
-                    targetUrlToExistingKey.TryGetValue(url.Trim(), out existing);
-
-                if (!string.IsNullOrEmpty(existing))
-                {
-                    // Already on target: update-in-place. Bind params to the live slot, do not re-add the plugin.
-                    map[ok] = existing;
-                }
-                else
-                {
-                    string nk = "plugin#" + next;
-                    next++;
-                    map[ok] = nk;
-                    rebuilt[nk] = plugins[ok];
-                }
+                string newKey = "plugin#" + next++;
+                map.Add(oldKey, newKey);
+                rebuilt[newKey] = plugins[oldKey];
             }
-            // Dropping matched plugins from the dict is itself a change even when no key was renumbered.
-            pmStorable["plugins"] = rebuilt;
+            manager["plugins"] = rebuilt;
 
-            // Two-phase sentinels prevent overlapping plugin slot ranges from corrupting remaps.
             List<string> changed = new List<string>();
             foreach (string ok in oldKeys)
                 if (map[ok] != ok) changed.Add(ok);
-            if (changed.Count == 0) return;
 
             const string sentPrefix = "\u0000VPBPLG#";
             const string sentSuffix = "\u0000";
             for (int i = 0; i < changed.Count; i++)
-                JSONExtensions.ReplacePluginKeyTokenMutable(slice, changed[i], sentPrefix + i + sentSuffix);
+                JSONExtensions.ReplacePluginKeyTokenWalk(slice, changed[i], sentPrefix + i + sentSuffix, targetAtomUid);
             for (int i = 0; i < changed.Count; i++)
-                JSONExtensions.ReplacePluginKeyTokenMutable(slice, sentPrefix + i + sentSuffix, map[changed[i]]);
+                JSONExtensions.ReplacePluginKeyTokenWalk(slice, sentPrefix + i + sentSuffix, map[changed[i]], targetAtomUid);
+            var managerOnly = new JSONClass();
+            managerOnly["storables"] = new JSONArray();
+            managerOnly["storables"].Add(manager);
+            return managerOnly;
         }
 
-        // Numeric slot of a "plugin#N" key, or int.MaxValue if unparseable (sorts such keys last).
-        private static int PluginSlotNumber(string key)
+        internal static int PluginSlotNumber(string key)
         {
             int h = key != null ? key.IndexOf('#') : -1;
             int n;
             return (h >= 0 && int.TryParse(key.Substring(h + 1), out n)) ? n : int.MaxValue;
         }
 
-        // A plugin's param storable id is "<plugin#N>_<ClassName>"; keep it when plugin#N is selected.
         private static bool IsSelectedPluginParamStorable(string id, ICollection<string> selectedPluginKeys)
         {
             foreach (string key in selectedPluginKeys)
@@ -1891,9 +1674,7 @@ namespace VPB
 
         private static JSONClass CloneJsonClassStatic(JSONClass jc)
         {
-            if (jc == null) return null;
-            try { return JSON.Parse(JsonSerializationUtil.Serialize(jc, 8192)).AsObject; }
-            catch { return jc; }
+            return VpbImportSource.Clone(jc);
         }
 
         private static bool IsClothingItemStorableIdStatic(string sid)
@@ -1914,8 +1695,6 @@ namespace VPB
             return null;
         }
 
-        #endregion
-
         private static bool IsClothingAssetPathInUidStatic(string uid)
         {
             if (string.IsNullOrEmpty(uid)) return false;
@@ -1926,7 +1705,6 @@ namespace VPB
             return false;
         }
 
-        #region Slice D helpers
         private static JSONClass ExtractAtomFromSceneHelper(JSONClass sceneJSON, string atomType)
         {
             if (sceneJSON == null || sceneJSON["atoms"] == null) return null;
@@ -1954,7 +1732,6 @@ namespace VPB
         {
             if (preset == null) return;
 
-            // Strip position/rotation from control storable
             JSONArray storables = preset["storables"] != null ? preset["storables"].AsArray : null;
             if (storables != null)
             {
@@ -1969,7 +1746,6 @@ namespace VPB
                         if (s.HasKey("rotation")) s.Remove("rotation");
                     }
 
-                    // Clean presets arrays in PosePresets or control
                     if ((s["id"] != null && (s["id"].Value == "PosePresets" || s["id"].Value == "control"))
                         && s["presets"] != null)
                     {
@@ -2022,9 +1798,7 @@ namespace VPB
                 }
             }
         }
-        #endregion
 
-        #region Scene-atom helpers
         internal static JSONClass WrapAtomNodeAsPreset(JSONClass atomNode)
         {
             if (atomNode == null) return null;
@@ -2039,7 +1813,6 @@ namespace VPB
             }
             return preset;
         }
-        #endregion
 
         static void MaybeSetLastRestoredData(Atom atom, JSONClass preset, bool updateLastRestoredData)
         {
@@ -2047,7 +1820,6 @@ namespace VPB
             try { atom.SetLastRestoredData(preset, true, true); } catch { }
         }
 
-        #region Slice G helpers — preset-params snapshot for non-Appearance branches
         // Native preset load mutates lock and selection state as a side effect.
         internal sealed class PresetParamsSnapshot
         {
@@ -2116,6 +1888,5 @@ namespace VPB
                 LogUtil.LogWarning($"[VpbImport] RestorePresetParamsSnapshot failed for {snap.StorableName}: {ex.Message}");
             }
         }
-        #endregion
     }
 }

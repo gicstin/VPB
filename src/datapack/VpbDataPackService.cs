@@ -21,10 +21,13 @@ namespace VPB
         };
 
         static readonly object s_Sync = new object();
+        static readonly object s_PackWrites = new object();
+        static int s_LookapediaRevision;
+        internal static int LookapediaRevision { get { return Thread.VolatileRead(ref s_LookapediaRevision); } }
         static bool s_Running;
         static bool s_Pending;
         static bool s_InitialSyncRequested;
-        static readonly bool[] s_PendingEnabled = new bool[PackCount];
+        static bool[] s_PendingEnabled;
         static readonly bool[] s_LoggedMissingPackFile = new bool[PackCount];
         static readonly bool[] s_DesiredEnabled = new bool[PackCount];
 
@@ -73,6 +76,7 @@ namespace VPB
         {
             lock (s_Sync)
             {
+                if (s_PendingEnabled == null) s_PendingEnabled = new bool[PackCount];
                 s_PendingEnabled[PackIndexLookapedia] = lookapediaEnabled;
                 s_PendingEnabled[PackIndexHubTags] = hubTagsEnabled;
                 if (s_Running)
@@ -101,9 +105,13 @@ namespace VPB
                     for (int i = 0; i < PackCount; i++) s_DesiredEnabled[i] = s_PendingEnabled[i];
                 }
 
-                for (int i = 0; i < PackCount; i++)
+                // Look-A-Pedia's final match count depends on the installed Hub filenames.
+                for (int i = PackCount - 1; i >= 0; i--)
                 {
-                    try { SyncOnce(i, s_DesiredEnabled[i]); }
+                    try
+                    {
+                        lock (s_PackWrites) SyncOnce(i, s_DesiredEnabled[i]);
+                    }
                     catch (Exception ex)
                     {
                         SetStatus(i, "Data pack sync failed");
@@ -113,6 +121,8 @@ namespace VPB
                 }
 
                 try { VpbLocalDatabase.RefreshDataPackIndexReady(); } catch { }
+                Interlocked.Increment(ref s_LookapediaRevision);
+                BumpStatusRevision();
 
                 lock (s_Sync)
                 {
@@ -138,8 +148,20 @@ namespace VPB
 
             if (!enabled)
             {
-                VpbLocalDatabase.TryRemoveDataPack(packId);
+                if (!VpbLocalDatabase.TryRemoveDataPack(packId))
+                    throw new InvalidOperationException("Could not remove the installed data pack");
                 SetStatus(packIndex, "Off");
+                return;
+            }
+
+            VpbLocalDatabase.DataPackStatus installed;
+            bool haveStatus = VpbLocalDatabase.TryGetDataPackStatus(packId, out installed);
+            if (packIndex == PackIndexLookapedia && haveStatus && installed.Downloaded)
+            {
+                int linked;
+                if (!VpbLocalDatabase.TryRelinkDataPack(packId, out linked, true))
+                    throw new InvalidOperationException("Could not relink the downloaded Look-A-Pedia catalog");
+                RefreshStatus(packIndex);
                 return;
             }
 
@@ -164,9 +186,6 @@ namespace VPB
 
             SetStatus(packIndex, "Updating...");
 
-            VpbLocalDatabase.DataPackStatus installed;
-            bool haveStatus = VpbLocalDatabase.TryGetDataPackStatus(packId, out installed);
-
             bool upToDate = haveStatus
                 && installed.Installed
                 && !string.IsNullOrEmpty(shipped.ContentHash)
@@ -175,7 +194,8 @@ namespace VPB
             if (upToDate)
             {
                 int relinked;
-                VpbLocalDatabase.TryRelinkDataPack(packId, out relinked);
+                if (!VpbLocalDatabase.TryRelinkDataPack(packId, out relinked, true))
+                    throw new InvalidOperationException("Could not refresh the installed package matches");
             }
             else
             {
@@ -189,8 +209,47 @@ namespace VPB
                 }
             }
 
+            RefreshStatus(packIndex);
+        }
+
+        internal static bool ClaimLookapediaFetch(bool manual)
+        {
+            lock (s_PackWrites) return VpbLocalDatabase.ClaimLookapediaFetch(manual);
+        }
+
+        internal static void ApplyLookapediaDownload(string path, bool rebuild = false)
+        {
+            lock (s_PackWrites)
+            {
+                lock (s_Sync)
+                {
+                    if (s_PendingEnabled != null && !s_PendingEnabled[PackIndexLookapedia])
+                        throw new InvalidOperationException("Look-A-Pedia is turned off");
+                }
+                VpbDataPackHeader snapshot;
+                VpbLocalDatabase.DataPackStatus current;
+                if (!rebuild && VpbDataPackReader.TryReadHeader(path, out snapshot)
+                    && VpbLocalDatabase.TryGetDataPackStatus(LookapediaPackId, out current)
+                    && current.Downloaded && current.EntryCount == snapshot.EntryCount
+                    && string.Equals(current.ContentHash, snapshot.ContentHash, StringComparison.Ordinal))
+                {
+                    SetStatus(PackIndexLookapedia, BuildStatusLine(current));
+                    return;
+                }
+                int entries, links;
+                string error;
+                if (rebuild) LogUtil.Log("[VPB.DB] Rebuilding the Look-A-Pedia cache from the downloaded catalog");
+                if (!VpbLocalDatabase.TryApplyDataPackFile(LookapediaPackId, path, out entries, out links, out error, true))
+                    throw new InvalidOperationException(error);
+                Interlocked.Increment(ref s_LookapediaRevision);
+                RefreshStatus(PackIndexLookapedia);
+            }
+        }
+
+        static void RefreshStatus(int packIndex)
+        {
             VpbLocalDatabase.DataPackStatus after;
-            if (VpbLocalDatabase.TryGetDataPackStatus(packId, out after) && after.Installed)
+            if (VpbLocalDatabase.TryGetDataPackStatus(s_PackIds[packIndex], out after) && after.Installed)
                 SetStatus(packIndex, BuildStatusLine(after));
             else
                 SetStatus(packIndex, "On");

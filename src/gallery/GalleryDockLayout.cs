@@ -12,13 +12,11 @@ namespace VPB
         Right = 3
     }
 
-    /// <summary>
-    /// One screen edge's docked-pane record. <see cref="WidthFree"/> keeps the legacy
-    /// <c>DesktopCustomWidth</c> meaning: the fraction of screen width left FREE, not occupied.
-    /// </summary>
     public sealed class GalleryDockSlot
     {
         public bool Occupied;
+
+        public bool Wanted;
         public string PanelId = "";
         public float WidthFree = GalleryUiDesignTokens.GoldenRatioMajor;
         public float CustomHeight = 0.5f;
@@ -27,6 +25,7 @@ namespace VPB
         public bool AutoHide = true;
 
         private readonly string _kOccupied;
+        private readonly string _kWanted;
         private readonly string _kPanelId;
         private readonly string _kWidthFree;
         private readonly string _kCustomHeight;
@@ -37,6 +36,7 @@ namespace VPB
         internal GalleryDockSlot(string keyPrefix)
         {
             _kOccupied = keyPrefix + "Occupied";
+            _kWanted = keyPrefix + "Wanted";
             _kPanelId = keyPrefix + "PanelId";
             _kWidthFree = keyPrefix + "WidthFree";
             _kCustomHeight = keyPrefix + "CustomHeight";
@@ -48,6 +48,7 @@ namespace VPB
         public void Reset()
         {
             Occupied = false;
+            Wanted = false;
             PanelId = "";
             WidthFree = GalleryUiDesignTokens.GoldenRatioMajor;
             CustomHeight = 0.5f;
@@ -75,6 +76,7 @@ namespace VPB
         {
             if (node == null) return;
             if (node[_kOccupied] != null) Occupied = node[_kOccupied].AsBool;
+            Wanted = node[_kWanted] != null ? node[_kWanted].AsBool : Occupied;
             if (node[_kPanelId] != null) PanelId = node[_kPanelId].Value ?? "";
             if (node[_kWidthFree] != null) WidthFree = node[_kWidthFree].AsFloat;
             if (node[_kCustomHeight] != null) CustomHeight = node[_kCustomHeight].AsFloat;
@@ -87,6 +89,7 @@ namespace VPB
         {
             if (node == null) return;
             node[_kOccupied].AsBool = Occupied;
+            node[_kWanted].AsBool = Wanted;
             node[_kPanelId] = PanelId ?? "";
             node[_kWidthFree].AsFloat = WidthFree;
             node[_kCustomHeight].AsFloat = CustomHeight;
@@ -96,27 +99,16 @@ namespace VPB
         }
     }
 
-    /// <summary>
-    /// Sole owner of docked-pane screen partitioning. Top claims full width; Left and Right claim
-    /// the band beneath it. Cross-slot constraints engage only when more than one edge is occupied,
-    /// so a single docked pane resolves to exactly the pre-multi-dock anchors.
-    /// Panes read <see cref="Version"/> and only rewrite anchors when it changes.
-    /// </summary>
     public static class GalleryDockLayout
     {
         public const float MinCrossAnchor = 0.05f;
         public const float MaxCrossAnchor = 0.85f;
 
-        /// <summary>
-        /// Vertical band a side dock keeps when Top is also occupied. Top may grow until only this is
-        /// left — the old rule capped Top at 60% of the screen, which read as "cannot drag past the middle".
-        /// </summary>
         public const float MinSideBandHeight = 0.18f;
 
         public const float MaxSideWidthSum = 0.9f;
         public const float MinSideWidth = 0.1f;
 
-        /// <summary>Share of a dock's free band that its auto-hide reveal strip spans.</summary>
         private const float TriggerBandFill = 0.6f;
 
         /// <summary>Suppresses auto-collapse right after any dock expands, so a mouse sweep cannot cascade edges.</summary>
@@ -185,6 +177,83 @@ namespace VPB
             return n;
         }
 
+        public static bool WantsSide(GalleryDockSide side)
+        {
+            GalleryDockSlot slot = Slot(side);
+            return slot != null && slot.Wanted;
+        }
+
+        public static int WantedSideCount()
+        {
+            int n = 0;
+            if (WantsSide(GalleryDockSide.Left)) n++;
+            if (WantsSide(GalleryDockSide.Top)) n++;
+            if (WantsSide(GalleryDockSide.Right)) n++;
+            return n;
+        }
+
+        public static bool AnySideWanted()
+        {
+            return WantsSide(GalleryDockSide.Left)
+                || WantsSide(GalleryDockSide.Top)
+                || WantsSide(GalleryDockSide.Right);
+        }
+
+        public static void SyncWantedToOccupied()
+        {
+            VPBConfig cfg = VPBConfig.Instance;
+            if (cfg == null) return;
+            cfg.DockLeft.Wanted = cfg.DockLeft.Occupied;
+            cfg.DockTop.Wanted = cfg.DockTop.Occupied;
+            cfg.DockRight.Wanted = cfg.DockRight.Occupied;
+        }
+
+        public static GalleryDockSide WantedSideForPanel(string panelId)
+        {
+            VPBConfig cfg = VPBConfig.Instance;
+            if (cfg == null || string.IsNullOrEmpty(panelId)) return GalleryDockSide.None;
+
+            if (cfg.DockLeft.Wanted && string.Equals(cfg.DockLeft.PanelId, panelId, StringComparison.Ordinal))
+                return GalleryDockSide.Left;
+            if (cfg.DockTop.Wanted && string.Equals(cfg.DockTop.PanelId, panelId, StringComparison.Ordinal))
+                return GalleryDockSide.Top;
+            if (cfg.DockRight.Wanted && string.Equals(cfg.DockRight.PanelId, panelId, StringComparison.Ordinal))
+                return GalleryDockSide.Right;
+            return GalleryDockSide.None;
+        }
+
+        public static void ReconcileDesktopStateFromClaims(bool syncWanted)
+        {
+            VPBConfig cfg = VPBConfig.Instance;
+            if (cfg == null) return;
+
+            cfg.DesktopFixedMode = OccupiedCount() > 0;
+            if (syncWanted) SyncWantedToOccupied();
+
+            GalleryDockSide primary = SideOf(GalleryPanel.PrimaryPanelId);
+            if (primary == GalleryDockSide.None) primary = FirstOccupiedSide();
+            if (primary != GalleryDockSide.None)
+                cfg.DesktopFixedDockSide = ToConfigString(primary);
+        }
+
+        public static GalleryDockSide FirstOccupiedSide()
+        {
+            VPBConfig cfg = VPBConfig.Instance;
+            if (cfg == null) return GalleryDockSide.None;
+            if (cfg.DockLeft.Occupied) return GalleryDockSide.Left;
+            if (cfg.DockTop.Occupied) return GalleryDockSide.Top;
+            if (cfg.DockRight.Occupied) return GalleryDockSide.Right;
+            return GalleryDockSide.None;
+        }
+
+        public static GalleryDockSide FirstUnclaimedWantedSide()
+        {
+            if (WantsSide(GalleryDockSide.Left) && !Slot(GalleryDockSide.Left).Occupied) return GalleryDockSide.Left;
+            if (WantsSide(GalleryDockSide.Top) && !Slot(GalleryDockSide.Top).Occupied) return GalleryDockSide.Top;
+            if (WantsSide(GalleryDockSide.Right) && !Slot(GalleryDockSide.Right).Occupied) return GalleryDockSide.Right;
+            return GalleryDockSide.None;
+        }
+
         private static bool AnySideOccupied()
         {
             VPBConfig cfg = VPBConfig.Instance;
@@ -200,7 +269,6 @@ namespace VPB
             return bottom;
         }
 
-        /// <summary>Lowest bottom anchor the Top dock may take right now — the resize handle's own floor.</summary>
         public static float TopBottomAnchorFloor()
         {
             return AnySideOccupied() ? MinSideBandHeight : MinCrossAnchor;
@@ -215,7 +283,6 @@ namespace VPB
             return ceiling;
         }
 
-        /// <summary>Upper Y bound available to the Left and Right docks.</summary>
         public static float TopBandStart()
         {
             GalleryDockSlot top = Slot(GalleryDockSide.Top);
@@ -277,11 +344,6 @@ namespace VPB
             return true;
         }
 
-        /// <summary>
-        /// Horizontal span for the Top dock's hover-to-expand strip, in screen fractions. A full-width
-        /// strip would sit on top of the Left/Right panes — which reach the screen top whenever Top is
-        /// collapsed — and steal their first row of chrome, so it is confined to the free band between them.
-        /// </summary>
         public static void TopTriggerBand(out float min, out float max)
         {
             float left = 0f;
@@ -296,7 +358,6 @@ namespace VPB
             CentredBand(left, right, out min, out max);
         }
 
-        /// <summary>Vertical span for a Left/Right dock's reveal strip — the mirror case, kept clear of Top.</summary>
         public static void SideTriggerBand(out float min, out float max)
         {
             CentredBand(0f, TopBandStart(), out min, out max);
@@ -307,7 +368,6 @@ namespace VPB
             float span = hi - lo;
             if (span < MinSideWidth)
             {
-                // The other docks ate the whole axis: fall back to a centred sliver, not an inverted rect.
                 float mid = (lo + hi) * 0.5f;
                 min = mid - MinSideWidth * 0.5f;
                 max = mid + MinSideWidth * 0.5f;
@@ -360,8 +420,10 @@ namespace VPB
 
             ReleaseInternal(panelId, side);
             slot.Occupied = true;
+            slot.Wanted = true;
             slot.PanelId = panelId;
             BumpVersion();
+            GalleryPanel.MarkSessionArrangementDirty();
             return true;
         }
 
@@ -369,6 +431,20 @@ namespace VPB
         {
             if (ReleaseInternal(panelId, GalleryDockSide.None))
                 BumpVersion();
+        }
+
+        public static void ReleaseByUser(string panelId)
+        {
+            if (string.IsNullOrEmpty(panelId)) return;
+            VPBConfig cfg = VPBConfig.Instance;
+            if (cfg != null)
+            {
+                if (string.Equals(cfg.DockLeft.PanelId, panelId, StringComparison.Ordinal)) cfg.DockLeft.Wanted = false;
+                if (string.Equals(cfg.DockTop.PanelId, panelId, StringComparison.Ordinal)) cfg.DockTop.Wanted = false;
+                if (string.Equals(cfg.DockRight.PanelId, panelId, StringComparison.Ordinal)) cfg.DockRight.Wanted = false;
+            }
+            Release(panelId);
+            GalleryPanel.MarkSessionArrangementDirty();
         }
 
         private static bool ReleaseInternal(string panelId, GalleryDockSide keep)
@@ -389,11 +465,10 @@ namespace VPB
             if (slot == null || keep || !slot.Occupied) return false;
             if (!string.Equals(slot.PanelId, panelId, StringComparison.Ordinal)) return false;
             slot.Occupied = false;
-            slot.PanelId = "";
+            if (!slot.Wanted) slot.PanelId = "";
             return true;
         }
 
-        /// <summary>Move a claim to another edge, carrying the pane's sizing so a dock-side change keeps its shape.</summary>
         public static bool TryMove(string panelId, GalleryDockSide to)
         {
             GalleryDockSlot dest = Slot(to);
@@ -405,16 +480,21 @@ namespace VPB
             if (from == to) return true;
 
             GalleryDockSlot src = Slot(from);
-            if (src != null) dest.CopyGeometryFrom(src);
+            if (src != null)
+            {
+                dest.CopyGeometryFrom(src);
+                src.Wanted = false;
+            }
 
             ReleaseInternal(panelId, to);
             dest.Occupied = true;
+            dest.Wanted = true;
             dest.PanelId = panelId;
             BumpVersion();
+            GalleryPanel.MarkSessionArrangementDirty();
             return true;
         }
 
-        /// <summary>Drops claims whose owning pane is gone, so a stale id can never hold an edge hostage.</summary>
         public static void SelfHeal()
         {
             VPBConfig cfg = VPBConfig.Instance;
@@ -431,7 +511,7 @@ namespace VPB
             if (slot == null || !slot.Occupied) return false;
             if (!string.IsNullOrEmpty(slot.PanelId) && Gallery.HasPanelWithId(slot.PanelId)) return false;
             slot.Occupied = false;
-            slot.PanelId = "";
+            if (!slot.Wanted) slot.PanelId = "";
             return true;
         }
 
@@ -455,6 +535,7 @@ namespace VPB
                 if (active != null)
                 {
                     active.Occupied = cfg.DesktopFixedMode;
+                    active.Wanted = cfg.DesktopFixedMode;
                     active.PanelId = active.Occupied ? GalleryPanel.PrimaryPanelId : "";
                 }
             }

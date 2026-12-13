@@ -7,12 +7,6 @@ using System.Text;
 
 namespace VPB
 {
-    /// <summary>
-    /// Loads the official SQLite native DLL (<c>sqlite3.dll</c>) with <see cref="LoadLibrary"/>, then binds entry points via <see cref="GetProcAddress"/>.
-    /// Mono does not resolve <c>DllImport("sqlite3")</c> to a module loaded only by <c>LoadLibrary</c> (DllNotFoundException), so we never P/Invoke the short name.
-    /// Do not place <c>sqlite3.dll</c> under <c>BepInEx\scripts</c> — VaM's Script Engine loads every .dll there as managed IL and will throw BadImageFormatException.
-    /// Default deploy: <c>BepInEx\plugins\VPB\sqlite3.dll</c> under the VaM install folder (see PostBuild in csproj).
-    /// </summary>
     internal static class VpbSqlite3
     {
         internal const int SqliteRow = 100;
@@ -29,7 +23,6 @@ namespace VPB
         /// <summary>Absolute <c>Cache\VPB</c> (rebuildable cache + legacy sqlite3.dll / DB migrate source); set on main thread for workers. Durable gallery DB lives under <c>Saves\PluginData\VPB</c>.</summary>
         private static string s_CacheVpbDirectory;
         private static bool s_LoggedSqliteLoadDetail;
-        /// <summary>Module handle from <see cref="LoadLibrary"/>; kept for process lifetime once bound.</summary>
         private static IntPtr s_sqliteModule;
 
         [DllImport("kernel32", SetLastError = true, CharSet = CharSet.Unicode)]
@@ -92,6 +85,12 @@ namespace VPB
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate void D_sqlite3_interrupt(IntPtr db);
 
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate IntPtr D_sqlite3_errmsg(IntPtr db);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int D_sqlite3_get_autocommit(IntPtr db);
+
         private static D_sqlite3_open_v2 s_open_v2;
         private static D_sqlite3_close s_close;
         private static D_sqlite3_exec s_exec;
@@ -109,6 +108,8 @@ namespace VPB
         private static D_sqlite3_column_bytes s_column_bytes;
         private static D_sqlite3_busy_timeout s_busy_timeout;
         private static D_sqlite3_interrupt s_interrupt;
+        private static D_sqlite3_errmsg s_errmsg;
+        private static D_sqlite3_get_autocommit s_get_autocommit;
 
         private static T LoadDelegate<T>(IntPtr module, string name) where T : class
         {
@@ -136,6 +137,8 @@ namespace VPB
             s_column_bytes = null;
             s_busy_timeout = null;
             s_interrupt = null;
+            s_errmsg = null;
+            s_get_autocommit = null;
         }
 
         private static bool TryBindSqliteFunctions(IntPtr h)
@@ -157,11 +160,13 @@ namespace VPB
             s_column_bytes = LoadDelegate<D_sqlite3_column_bytes>(h, "sqlite3_column_bytes");
             s_busy_timeout = LoadDelegate<D_sqlite3_busy_timeout>(h, "sqlite3_busy_timeout");
             s_interrupt = LoadDelegate<D_sqlite3_interrupt>(h, "sqlite3_interrupt");
+            s_errmsg = LoadDelegate<D_sqlite3_errmsg>(h, "sqlite3_errmsg");
+            s_get_autocommit = LoadDelegate<D_sqlite3_get_autocommit>(h, "sqlite3_get_autocommit");
             return s_open_v2 != null && s_close != null && s_exec != null && s_free != null
                 && s_prepare_v2 != null && s_step != null && s_reset != null && s_finalize != null
                 && s_bind_text != null && s_bind_int64 != null && s_bind_blob != null
                 && s_column_text != null && s_column_int64 != null && s_column_blob != null && s_column_bytes != null
-                && s_busy_timeout != null;
+                && s_busy_timeout != null && s_interrupt != null && s_errmsg != null && s_get_autocommit != null;
         }
 
         private static int NativeOpen(IntPtr filename, out IntPtr db, int flags, IntPtr vfs)
@@ -258,7 +263,7 @@ namespace VPB
             {
                 s_LiveConns.Add(c);
             }
-            if (s_ShutdownInterrupt) InterruptConnection(c);
+            if (s_ShutdownInterrupt) c.Interrupt();
         }
 
         private static void UntrackConnection(Connection c)
@@ -270,20 +275,7 @@ namespace VPB
             }
         }
 
-        private static void InterruptConnection(Connection c)
-        {
-            if (c == null) return;
-            IntPtr h = c.Handle;
-            if (h == IntPtr.Zero) return;
-            try { if (s_busy_timeout != null) NativeBusyTimeout(h, ShutdownBusyTimeoutMs); } catch { }
-            try { if (s_interrupt != null) s_interrupt(h); } catch { }
-        }
-
-        /// <summary>
-        /// Abort every in-flight statement so no thread stays parked inside native sqlite3_step at quit.
-        /// Mono cannot preempt a thread inside a P/Invoke, so a blocked writer would otherwise hold the
-        /// process open past teardown. Interrupted writes roll back; the index rebuilds next launch.
-        /// </summary>
+        /// <summary>Abort every in-flight statement so no thread stays parked inside native sqlite3_step at quit.</summary>
         internal static void InterruptAllForShutdown()
         {
             s_ShutdownInterrupt = true;
@@ -293,7 +285,7 @@ namespace VPB
                 snapshot = s_LiveConns.ToArray();
             }
             for (int i = 0; i < snapshot.Length; i++)
-                InterruptConnection(snapshot[i]);
+                snapshot[i].Interrupt();
         }
 
         internal static bool IsShutdownInterruptRequested
@@ -477,14 +469,31 @@ namespace VPB
             return dir.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        private static string ReadUtf8(IntPtr p)
+        {
+            if (p == IntPtr.Zero) return "";
+            int len = 0;
+            while (Marshal.ReadByte(p, len) != 0) len++;
+            if (len == 0) return "";
+            byte[] buf = new byte[len];
+            Marshal.Copy(p, buf, 0, len);
+            return Encoding.UTF8.GetString(buf);
+        }
+
         internal sealed class Connection : IDisposable
         {
             internal IntPtr Handle;
+            private readonly object handleLifetime = new object();
+            internal readonly string DatabasePath;
+            internal bool InTransaction { get { return s_get_autocommit(Handle) == 0; } }
 
-            internal Connection(string path)
+            internal Connection(string path) : this(path, false) { }
+
+            internal Connection(string path, bool readOnly)
             {
                 EnsureLoaded();
                 if (!loadOk) throw new InvalidOperationException("sqlite3.dll not loaded");
+                DatabasePath = Path.GetFullPath(path);
                 byte[] utf8 = Encoding.UTF8.GetBytes(path);
                 byte[] z = new byte[utf8.Length + 1];
                 Buffer.BlockCopy(utf8, 0, z, 0, utf8.Length);
@@ -492,16 +501,32 @@ namespace VPB
                 try
                 {
                     Marshal.Copy(z, 0, pPath, z.Length);
-                    int rc = NativeOpen(pPath, out Handle, 6, IntPtr.Zero);
+                    int rc = NativeOpen(pPath, out Handle, readOnly ? 1 : 6, IntPtr.Zero);
                     if (rc != SQLITE_OK || Handle == IntPtr.Zero)
-                        throw new InvalidOperationException("sqlite3_open failed: " + rc);
+                    {
+                        var failure = Failure("sqlite3_open", rc);
+                        if (Handle != IntPtr.Zero) NativeClose(Handle);
+                        Handle = IntPtr.Zero;
+                        throw failure;
+                    }
                 }
                 finally
                 {
                     Marshal.FreeHGlobal(pPath);
                 }
-                NativeBusyTimeout(Handle, s_ShutdownInterrupt ? ShutdownBusyTimeoutMs : OpenBusyTimeoutMs);
+                NativeBusyTimeout(Handle, s_ShutdownInterrupt ? ShutdownBusyTimeoutMs : readOnly ? 250 : OpenBusyTimeoutMs);
                 TrackConnection(this);
+            }
+
+            internal InvalidOperationException Failure(string operation, int code)
+            {
+                return new InvalidOperationException(operation + " failed: " + code + " " + ReadUtf8(s_errmsg(Handle)));
+            }
+
+            internal void Interrupt()
+            {
+                lock (handleLifetime)
+                    if (Handle != IntPtr.Zero) s_interrupt(Handle);
             }
 
             internal void ExecUtf8(string sqlUtf8)
@@ -519,7 +544,7 @@ namespace VPB
                         try { NativeFree(err); } catch { }
                     }
                     if (rc != SQLITE_OK)
-                        throw new InvalidOperationException("sqlite3_exec failed: " + rc);
+                        throw Failure("sqlite3_exec", rc);
                 }
                 finally
                 {
@@ -539,8 +564,8 @@ namespace VPB
                     IntPtr tail;
                     int rc = NativePrepare(Handle, pSql, -1, out stmt, out tail);
                     if (rc != SQLITE_OK || stmt == IntPtr.Zero)
-                        throw new InvalidOperationException("sqlite3_prepare failed: " + rc);
-                    return new Statement(stmt);
+                        throw Failure("sqlite3_prepare", rc);
+                    return new Statement(this, stmt);
                 }
                 finally
                 {
@@ -551,8 +576,9 @@ namespace VPB
             public void Dispose()
             {
                 UntrackConnection(this);
-                if (Handle != IntPtr.Zero)
+                lock (handleLifetime)
                 {
+                    if (Handle == IntPtr.Zero) return;
                     try { NativeClose(Handle); } catch { }
                     Handle = IntPtr.Zero;
                 }
@@ -563,7 +589,8 @@ namespace VPB
         {
             internal IntPtr Handle;
 
-            internal Statement(IntPtr h) { Handle = h; }
+            internal readonly Connection Owner;
+            internal Statement(Connection owner, IntPtr h) { Owner = owner; Handle = h; }
 
             internal void BindText(int oneBasedIndex, string value)
             {
@@ -627,14 +654,7 @@ namespace VPB
 
             internal string ColumnText(int zeroBased)
             {
-                IntPtr p = NativeColumnText(Handle, zeroBased);
-                if (p == IntPtr.Zero) return "";
-                int len = 0;
-                while (Marshal.ReadByte(p, len) != 0) len++;
-                if (len == 0) return "";
-                byte[] buf = new byte[len];
-                Marshal.Copy(p, buf, 0, len);
-                return Encoding.UTF8.GetString(buf);
+                return ReadUtf8(NativeColumnText(Handle, zeroBased));
             }
 
             internal long ColumnInt64(int zeroBased)

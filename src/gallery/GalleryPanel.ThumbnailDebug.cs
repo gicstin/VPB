@@ -9,10 +9,7 @@ namespace VPB
 {
     public partial class GalleryPanel
     {
-        // Shift+Right-click on a gallery row dumps a forensic snapshot of the row's thumbnail
-        // pipeline to Cache/VPB/_thumbdebug/<timestamp>_<row>/. Used to localize sporadic
-        // artifacts (rectangular bands of pixel noise) to one of: disk cache bytes,
-        // TurboJPEG scaled decode, Unity LoadImage decode, or display-side stride.
+        // Shift+Right-click dumps row thumbnail pipeline snapshot to Cache/VPB/_thumbdebug.
         internal void DebugDumpThumbnailForRow(FileEntry file, GameObject rowRoot)
         {
             LogUtil.Log("[VPB ThumbDbg] DebugDumpThumbnailForRow entry: file=" + (file != null ? file.Name : "<null>") + " rowRoot=" + (rowRoot != null ? rowRoot.name : "<null>") + " isActive=" + (isActiveAndEnabled));
@@ -31,46 +28,6 @@ namespace VPB
                     && Settings.Instance.TextureLogLevel.Value >= 2;
             }
             catch { return false; }
-        }
-
-        // Toolbar handler: dumps the first selected file's thumbnail pipeline. The row's RawImage is
-        // located by walking active UIFileEntryLeftReleaseSelect components — recycled grid items still
-        // carry the bound FileEntry. If the row isn't currently visible, dump proceeds without displayed.png.
-        private void TboxDumpThumbnailDebugForSelection()
-        {
-            FileEntry target = null;
-            try
-            {
-                if (selectedFiles != null && selectedFiles.Count > 0) target = selectedFiles[0];
-            }
-            catch { target = null; }
-            if (target == null)
-            {
-                try { ShowTemporaryStatus("Thumb debug: select a file first", 2.5f); } catch { }
-                return;
-            }
-
-            GameObject rowRoot = FindActiveRowGameObjectForFile(target);
-            if (rowRoot == null)
-                LogUtil.LogWarning("[VPB ThumbDbg] tbox click: row for selected file is not currently rendered; proceeding without displayed.png. file=" + target.Name);
-            DebugDumpThumbnailForRow(target, rowRoot);
-        }
-
-        private static GameObject FindActiveRowGameObjectForFile(FileEntry target)
-        {
-            if (target == null) return null;
-            UIFileEntryLeftReleaseSelect[] all = UnityEngine.Object.FindObjectsOfType<UIFileEntryLeftReleaseSelect>();
-            if (all == null) return null;
-            for (int i = 0; i < all.Length; i++)
-            {
-                UIFileEntryLeftReleaseSelect r = all[i];
-                if (r == null || r.File == null) continue;
-                if (ReferenceEquals(r.File, target)) return r.gameObject;
-                if (!string.IsNullOrEmpty(r.File.Path) && !string.IsNullOrEmpty(target.Path)
-                    && string.Equals(r.File.Path, target.Path, StringComparison.OrdinalIgnoreCase))
-                    return r.gameObject;
-            }
-            return null;
         }
 
         private IEnumerator DebugDumpThumbnailCo(FileEntry file, GameObject rowRoot)
@@ -244,7 +201,6 @@ namespace VPB
 
             yield return null;
 
-            // Unity decode (full resolution)
             try
             {
                 Texture2D u = new Texture2D(2, 2);
@@ -264,7 +220,6 @@ namespace VPB
 
             yield return null;
 
-            // TurboJPEG at the denom the grid would have used, plus full-res for comparison.
             DumpTurboDecode(src, gridDenom, outDir, meta, "source_decode_turbo_grid.png");
             if (gridDenom != 1)
                 DumpTurboDecode(src, 1, outDir, meta, "source_decode_turbo_full.png");
@@ -338,7 +293,6 @@ namespace VPB
             return dst;
         }
 
-        // Works for both readable and non-readable textures (Blit through ARGB32 RT, ReadPixels into a fresh Texture2D).
         private static byte[] CaptureTextureToPng(Texture src, int w, int h)
         {
             if (src == null || w <= 0 || h <= 0) return new byte[0];

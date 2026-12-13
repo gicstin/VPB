@@ -3,15 +3,11 @@ using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace VPB
 {
-    /// <summary>
-    /// Part-4 UX consistency: sticky enter gate (Try-On Keep/Revert/Esc),
-    /// armed apply reset, file-move Undo pairs, grid RMB actions menu,
-    /// first-run modes onboarding. Warm/cold only — no per-frame alloc.
-    /// </summary>
     public partial class GalleryPanel
     {
         private bool _confirmEscIsDismiss;
@@ -24,8 +20,8 @@ namespace VPB
         private GridCtxPage _gridCtxMenuPage = GridCtxPage.Root;
         private const float GridCtxPanelWidthRef = 300f;
         private const float GridCtxAccelColRef = 28f;
-        /// <summary>Inset from row right edge to accelerator column right edge.</summary>
         private const float GridCtxAccelPadRef = GalleryUiDesignTokens.RegionGapRef;
+        private readonly List<RaycastResult> _gridCtxRaycastResults = new List<RaycastResult>(16);
 
         private struct GridCtxHotkey
         {
@@ -41,10 +37,7 @@ namespace VPB
             public string ToOriginalPath;
         }
 
-        /// <summary>
-        /// Sticky enter never blocks on an open Try-On: the preview auto-commits (Undo
-        /// restores it) and the tool opens immediately. Always returns true.
-        /// </summary>
+        /// <summary>Sticky enter never blocks on an open Try-On: the preview auto-commits (Undo restores it) and the tool opens immediately.</summary>
         private bool GateStickyEnterWhileTryOn(StickyToolMode entering)
         {
             if (!_tryOnActive || entering == StickyToolMode.TryOn)
@@ -56,10 +49,6 @@ namespace VPB
             return true;
         }
 
-        /// <summary>
-        /// Clear Hold-launch / 1-Click when leaving sticky tools (idle).
-        /// Prevents mode-error applies after Eraser / Scene Tools exit.
-        /// </summary>
         private void ResetArmedApplySemanticsIfIdle(bool toast)
         {
             if (GetActiveStickyToolMode() != StickyToolMode.None)
@@ -136,10 +125,37 @@ namespace VPB
             return _gridCtxMenuGO != null;
         }
 
-        /// <summary>
-        /// Context-menu keyboard: Esc/Backspace/← back or dismiss; single-letter/digit accelerators
-        /// (Galitz menu accelerators; power-user dual path). No modifiers — avoids Ctrl/Alt chords.
-        /// </summary>
+        private void ForwardGridContextMenuRightClick(PointerEventData eventData)
+        {
+            if (eventData == null || _gridCtxMenuGO == null) return;
+
+            Transform backdrop = _gridCtxMenuGO.transform.Find("Backdrop");
+            Graphic backdropGraphic = backdrop != null ? backdrop.GetComponent<Graphic>() : null;
+            if (backdropGraphic == null) return;
+
+            bool raycastTarget = backdropGraphic.raycastTarget;
+            backdropGraphic.raycastTarget = false;
+            _gridCtxRaycastResults.Clear();
+            try
+            {
+                EventSystem eventSystem = EventSystem.current;
+                if (eventSystem != null)
+                    eventSystem.RaycastAll(eventData, _gridCtxRaycastResults);
+            }
+            finally
+            {
+                backdropGraphic.raycastTarget = raycastTarget;
+            }
+
+            for (int i = 0; i < _gridCtxRaycastResults.Count; i++)
+            {
+                UIFileEntryLeftReleaseSelect target = _gridCtxRaycastResults[i].gameObject.GetComponentInParent<UIFileEntryLeftReleaseSelect>();
+                if (target == null) continue;
+                target.OnAlternatePointerClick(eventData);
+                return;
+            }
+        }
+
         private bool TryHandleGridContextMenuKeys()
         {
             if (_gridCtxMenuGO == null) return false;
@@ -158,7 +174,6 @@ namespace VPB
                     CloseGridContextMenu();
                     return true;
                 }
-                // Backspace/← on root: still dismiss (locus of control exit).
                 if (Input.GetKeyDown(KeyCode.Backspace) || Input.GetKeyDown(KeyCode.LeftArrow))
                 {
                     CloseGridContextMenu();
@@ -183,10 +198,6 @@ namespace VPB
             return false;
         }
 
-        /// <summary>
-        /// Screen-space RMB context menu on grid row (Galitz popup: object verbs near cursor).
-        /// Icons + single-key accelerators; Tools/Rate/Tags/Select cascades (►).
-        /// </summary>
         private void ShowGridItemContextMenu(FileEntry file)
         {
             CloseGridContextMenu();
@@ -199,6 +210,16 @@ namespace VPB
 
             GameObject root = UI.CreatePopupMenuRoot(backgroundBoxGO, "VPB_GridCtxMenu", CloseGridContextMenu);
             _gridCtxMenuGO = root;
+
+            Transform backdrop = root.transform.Find("Backdrop");
+            if (backdrop != null)
+            {
+                Button backdropButton = backdrop.GetComponent<Button>();
+                if (backdropButton != null) Destroy(backdropButton);
+                UIAlternateClickBackdrop input = backdrop.gameObject.AddComponent<UIAlternateClickBackdrop>();
+                input.OnLeftClick = CloseGridContextMenu;
+                input.OnRightClick = ForwardGridContextMenuRightClick;
+            }
 
             _gridCtxMenuPanelGO = UI.CreatePopupMenuPanel(
                 root,
@@ -270,6 +291,42 @@ namespace VPB
             catch { return null; }
         }
 
+        private bool TrySetDependencySkipRule(string rule, bool blocked)
+        {
+            if (DependencySkipRules.Saved.SetRule(rule, blocked)) return true;
+            ShowTemporaryStatus(string.Format(VPBTranslation.T("gallery.hubdep.skip_save_failed", "Could not save dependency rule {0}. See the log."), rule), 5f);
+            return false;
+        }
+
+        private void AddDependencySkipAction(string uid, bool allVersions)
+        {
+            string rule = DependencySkipRules.RuleFor(uid, allVersions);
+            if (rule == null) return;
+            bool blocked = DependencySkipRules.Saved.ContainsRule(rule);
+            string label;
+            if (allVersions)
+                label = blocked
+                    ? VPBTranslation.T("gallery.gridctx.allow_all_versions", "Allow all versions")
+                    : VPBTranslation.T("gallery.gridctx.skip_all_versions", "Skip all versions");
+            else
+                label = blocked
+                    ? VPBTranslation.T("gallery.gridctx.allow_this_version", "Allow this version")
+                    : VPBTranslation.T("gallery.gridctx.skip_this_version", "Skip this version");
+
+            GameObject row = UI.AddStretchPopupMenuRow(_gridCtxMenuPanelGO.transform, label, () =>
+            {
+                if (!TrySetDependencySkipRule(rule, !blocked)) return;
+                CloseGridContextMenu();
+                if (IsSettingsPanelOpen()) RefreshInternalSettingsListRows(true);
+            });
+            Text text = row != null ? row.GetComponentInChildren<Text>() : null;
+            if (text != null)
+            {
+                text.horizontalOverflow = HorizontalWrapMode.Wrap;
+                text.verticalOverflow = VerticalWrapMode.Truncate;
+            }
+        }
+
         private void GridCtxBuildRootPage()
         {
             FileEntry file = _gridCtxMenuFile;
@@ -287,6 +344,12 @@ namespace VPB
                 if (title.Length > 28) title = title.Substring(0, 26) + "…";
             }
             GridCtxAddTitle(title);
+
+            if (file is MissingPackageListEntry || (file is VirtualFileEntry && !(file is InternalSettingRowEntry)))
+            {
+                AddDependencySkipAction(file.Uid, false);
+                AddDependencySkipAction(file.Uid, true);
+            }
 
             GridCtxAddAction(
                 VPBTranslation.T("gallery.gridctx.apply", "Apply"),
@@ -324,6 +387,34 @@ namespace VPB
                     try { DetailStripToggleExpanded(); } catch { }
                 });
 
+            bool canInspect = false;
+            try { canInspect = !string.IsNullOrEmpty(VpbPackageInsightStore.ResolvePackageUid(file)); }
+            catch { canInspect = false; }
+            GridCtxAddAction(
+                VPBTranslation.T("gallery.gridctx.findings", "Findings…"),
+                KeyCode.None, "",
+                GridCtxIcon("info-square"),
+                () =>
+                {
+                    FileEntry f = _gridCtxMenuFile;
+                    CloseGridContextMenu();
+                    string uid = VpbPackageInsightStore.ResolvePackageUid(f);
+                    try { ShowInsightsFloat(uid, InsightsFloatTab.Package); } catch { }
+                },
+                enabled: canInspect);
+
+            GridCtxAddAction(
+                VPBTranslation.T("gallery.gridctx.more_like_this", "More Like This"),
+                KeyCode.M, "M",
+                GridCtxIcon("versions"),
+                () =>
+                {
+                    FileEntry f = _gridCtxMenuFile;
+                    CloseGridContextMenu();
+                    if (f != null) try { ApplySimilarFilter(f); } catch { }
+                },
+                enabled: selCount <= 1 && EntrySupportsSimilarFilter(file));
+
             GridCtxAddStartupSceneActions();
 
             GridCtxAddSeparator();
@@ -345,6 +436,20 @@ namespace VPB
                     CloseGridContextMenu();
                     try { CopySelectedPackageNamesToClipboard(forceFullPaths: true); } catch { }
                 });
+            if (file != null)
+            {
+                GridCtxAddAction(
+                    VPBTranslation.T("gallery.gridctx.fetch_missing_deps", "Fetch Missing Deps"),
+                    KeyCode.F, "F",
+                    GridCtxIcon("package-import"),
+                    () =>
+                    {
+                        FileEntry f = _gridCtxMenuFile;
+                        CloseGridContextMenu();
+                        if (f != null) try { FetchMissingDependencies(f); } catch { }
+                    },
+                    enabled: !VpbHubDependencyFetcher.Busy);
+            }
             if (file != null)
             {
                 GridCtxAddAction(
@@ -613,7 +718,6 @@ namespace VPB
                 KeyCode.Alpha0, "0",
                 GridCtxIcon("star"),
                 () => GridCtxRunRating(0));
-            // Also accept keypad 0.
             GridCtxRegisterHotkey(KeyCode.Keypad0, () => GridCtxRunRating(0));
 
             for (int r = 1; r <= 5; r++)
@@ -727,7 +831,6 @@ namespace VPB
             try { GridCtxApplyRatingToSelection(ratingValue); } catch { }
         }
 
-        /// <summary>Apply rating without requiring toolbox rate handler to exist.</summary>
         private void GridCtxApplyRatingToSelection(int ratingValue)
         {
             if (selectedFiles == null || selectedFiles.Count == 0) return;
@@ -929,7 +1032,6 @@ namespace VPB
                 try { VPBUiFont.ApplyTo(accel); } catch { }
                 GridCtxLayoutAccel(accel.rectTransform, 1f);
 
-                // Leave room for accel on the main label.
                 Text labelT = row.transform.Find("Text") != null
                     ? row.transform.Find("Text").GetComponent<Text>()
                     : null;
@@ -962,10 +1064,6 @@ namespace VPB
                 GridCtxRegisterHotkey(hotkey, onClick);
         }
 
-        /// <summary>
-        /// Pin accelerator in a right-side column with explicit edge insets.
-        /// Uses offsetMin/Max (not sizeDelta alone) so stretch leftovers cannot flush the glyph.
-        /// </summary>
         private static void GridCtxLayoutAccel(RectTransform art, float scale)
         {
             if (art == null) return;
@@ -976,14 +1074,12 @@ namespace VPB
             art.anchorMin = new Vector2(1f, 0f);
             art.anchorMax = new Vector2(1f, 1f);
             art.pivot = new Vector2(1f, 0.5f);
-            // Right edge inset by pad; left edge inset by pad+col (column width).
             art.offsetMin = new Vector2(-(pad + col), 0f);
             art.offsetMax = new Vector2(-pad, 0f);
         }
 
         private void GridCtxAddSubmenu(string label, KeyCode hotkey, string accelGlyph, Sprite icon, UnityAction onOpen)
         {
-            // Galitz intent indicator: triangle / ► means cascade.
             GridCtxAddAction((label ?? "") + "  \u25B8", hotkey, accelGlyph, icon, onOpen);
         }
 

@@ -65,10 +65,6 @@ namespace VPB
             return go != null && _footerOverflowCollapsed != null && _footerOverflowCollapsed.Contains(go);
         }
 
-        /// <summary>
-        /// Fixed vs floating footer chrome. Must run after overflow restore so mode-hidden
-        /// chips (follow in fixed, dock/height/autohide in floating) stay hidden.
-        /// </summary>
         private void ApplyFooterModeButtonVisibility()
         {
             bool fixedMode = isFixedLocally;
@@ -102,8 +98,6 @@ namespace VPB
             if (isVR && footerPassthroughToggleBtn != null) into.Add(footerPassthroughToggleBtn);
             bool passthroughOn = VPBConfig.Instance != null && VPBConfig.Instance.PassthroughEnabled;
             if (isVR && passthroughOn && footerPassthroughLightsBtn != null) into.Add(footerPassthroughLightsBtn);
-            if (footerLogLevelBtn != null && VpbDiagnosticLogLevel.IsElevated(CurrentDiagnosticLevel()))
-                into.Add(footerLogLevelBtn);
             if (footerMenuGateBtn != null) into.Add(footerMenuGateBtn);
             if (footerFloatsOnlyBtn != null) into.Add(footerFloatsOnlyBtn);
             if (!fixedMode)
@@ -138,12 +132,10 @@ namespace VPB
             if (IsFixedTopDockMode() && !isCollapsed) sig ^= 1 << 9;
             if (isFixedLocally) sig ^= 1 << 10;
             if (isCollapsed) sig ^= 1 << 11;
-            if (footerLogLevelBtn != null && footerLogLevelBtn.activeSelf) sig ^= 1 << 12;
             if (VPBConfig.Instance != null && VPBConfig.Instance.PassthroughEnabled) sig ^= 1 << 13;
             return sig;
         }
 
-        /// <summary>Force next <see cref="ApplyFooterOverflowLayout"/> to remeasure (mode/dock chrome change).</summary>
         private void InvalidateFooterOverflowLayout()
         {
             _footerOverflowLayoutSig = int.MinValue;
@@ -174,7 +166,6 @@ namespace VPB
         private float EstimateFooterCenterMinWidth(float chip, float gap, float s)
         {
             float w = EstimateFooterCenterChromeWidthWithoutSideButtons(chip, gap, s);
-            // Top dock: side strip + quality share CenterSection — reserve both (not Max).
             if (IsFixedTopDockMode() && !isCollapsed && _footerSideButtonsGroupRT != null && _footerSideButtonsGroupGO != null
                 && _footerSideButtonsGroupGO.activeSelf)
             {
@@ -198,7 +189,6 @@ namespace VPB
             {
                 RectTransform ch = sectionRT.GetChild(i) as RectTransform;
                 if (ch == null || !ch.gameObject.activeSelf) continue;
-                // Nested perf group: measure its children pack.
                 if (ch.name == "FooterPerfGroup")
                 {
                     float nested = MeasureFooterSectionPreferredWidth(ch, s);
@@ -208,7 +198,6 @@ namespace VPB
                     n++;
                     continue;
                 }
-                // Top-dock side strip: counted via EstimateFooterCenterMinWidth — skip if under CenterSection.
                 if (ch.name == "SideButtonsGroup")
                     continue;
                 float cw = ch.sizeDelta.x;
@@ -320,12 +309,6 @@ namespace VPB
                     () => { CloseFooterOverflowMenu(); TogglePassthroughLights(); }, on, icon: icon,
                     tipKey: "gallery.tooltip.passthrough_lights",
                     tipDefault: "Real-world lights on/off (lights pinned to your room, not the scene)");
-            }
-            else if (go == footerLogLevelBtn)
-            {
-                AddFooterOverflowMenuRow(panel, FooterLogLevelChipLabel(),
-                    () => { OpenFooterLogLevelSettings(); }, true, icon: icon,
-                    tipDefault: FooterLogLevelChipTooltip());
             }
             else if (go == footerHoldToLaunchToggleBtn)
             {
@@ -504,7 +487,6 @@ namespace VPB
             float s = ChromeScale <= 0f ? 1f : ChromeScale;
             float gap = GalleryUiDesignTokens.PopupMenuAnchorGapRef * s;
 
-            // X from … button; Y clears tooltip/info bar (hoverPath) so status text stays readable.
             Vector3 worldX = _footerOverflowBtnRT.TransformPoint(_footerOverflowBtnRT.rect.center);
             float localX = overlayRT.InverseTransformPoint(worldX).x;
             float localY;
@@ -558,8 +540,6 @@ namespace VPB
             if (footerW < 8f) return;
 
             int sig = ComputeFooterOverflowLayoutSig(footerW, s);
-            // Hard early-out: width/scale/visibility unchanged — skip Collect + Collapse every visible frame.
-            // Note: undo/redo label text does not change chip size (fixed ButtonSizeRef), so omit from sig.
             if (sig == _footerOverflowLayoutSig)
                 return;
 

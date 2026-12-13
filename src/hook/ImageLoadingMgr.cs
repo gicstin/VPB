@@ -13,9 +13,6 @@ using ZstdNet;
 
 namespace VPB
 {
-    /// <summary>
-    /// Manages Zstd compression and loading from VPB_Cache.
-    /// </summary>
     public class ImageLoadingMgr : MonoBehaviour
     {
         public static ImageLoadingMgr singleton;
@@ -25,7 +22,6 @@ namespace VPB
         
         /// <summary>Max decompressed bytes for zstd serve on calling thread (LoadImage immediate, etc.).</summary>
         private const int MaxSyncDecompressedPayloadBytes = 8 * 1024 * 1024;
-        /// <summary>Sized for an 8K RGBA full mip chain (8192² × 4 × 4/3 ≈ 341 MiB); 512 MiB is the next round bucket.</summary>
         private const int MaxServeCachePayloadBytes = 512 * 1024 * 1024;
         private const int MaxCacheDimension = 8192;
 
@@ -164,7 +160,6 @@ namespace VPB
         private void Update()
         {
             if (stopping || VpbShutdown.IsQuitting) return;
-            // Worker completions may request retries or native fallbacks, which touch Unity state.
             for (int i = 0; i < MaxPendingMainThreadTextureCreates; i++)
             {
                 Action action;
@@ -176,6 +171,8 @@ namespace VPB
                 try { action(); }
                 catch (Exception ex) { LogUtil.LogError("Texture main-thread completion failed: " + ex); }
             }
+
+            FlushCorruptZstdCleanupSummary(false);
 
             if (mainThreadTextureCreatePump != null) return;
             lock (pendingMainThreadLock)
@@ -288,10 +285,112 @@ namespace VPB
             lock (quarantineLock)
                 return quarantinedZstdPaths.Add(cachePath);
         }
-        
+
+        private const int MaxCorruptZstdDeletionsPerSession = 512;
+        private const int CorruptZstdSummaryQuietMs = 3000;
+
+        private static int corruptZstdDeletions;
+        private static int corruptZstdDeletionsReported;
+        private static int corruptZstdLastDeleteTick;
+
+        internal static bool IsCorruptZstdPayload(Exception ex)
+        {
+            var ze = ex as ZstdException;
+            if (ze == null) return false;
+            return ze.Code != ZSTD_ErrorCode.ZSTD_error_dstSize_tooSmall;
+        }
+
+        internal static bool TryDeleteCorruptZstdEntry(string cachePath)
+        {
+            if (string.IsNullOrEmpty(cachePath)) return false;
+            if (IsZstdWritePathBusy(cachePath)) return false;
+
+            while (true)
+            {
+                int current = corruptZstdDeletions;
+                if (current >= MaxCorruptZstdDeletionsPerSession) return false;
+                if (Interlocked.CompareExchange(ref corruptZstdDeletions, current + 1, current) == current) break;
+            }
+
+            var mgr = singleton;
+            if (mgr != null) mgr.DropCachedZstdEntry(cachePath);
+
+            bool removed = false;
+            try { if (File.Exists(cachePath)) { File.Delete(cachePath); removed = true; } }
+            catch { }
+            try
+            {
+                string metaPath = cachePath + "meta";
+                if (File.Exists(metaPath)) { File.Delete(metaPath); removed = true; }
+            }
+            catch { }
+
+            Interlocked.Exchange(ref corruptZstdLastDeleteTick, Environment.TickCount);
+            return removed;
+        }
+
+        internal static bool TryHandleCorruptZstdRead(string cachePath, Exception ex)
+        {
+            if (!IsCorruptZstdPayload(ex)) return false;
+
+            var mgr = singleton;
+            if (mgr != null) mgr.QuarantineZstdPath(cachePath);
+            return TryDeleteCorruptZstdEntry(cachePath);
+        }
+
+        internal static void FlushCorruptZstdCleanupSummary(bool force)
+        {
+            int total = Thread.VolatileRead(ref corruptZstdDeletions);
+            int reported = Thread.VolatileRead(ref corruptZstdDeletionsReported);
+            if (total == reported) return;
+            if (!force && unchecked(Environment.TickCount - Thread.VolatileRead(ref corruptZstdLastDeleteTick)) < CorruptZstdSummaryQuietMs) return;
+            if (Interlocked.CompareExchange(ref corruptZstdDeletionsReported, total, reported) != reported) return;
+
+            LogUtil.Log("[VPB] Removed " + total + " corrupt Zstd cache entries");
+            if (total >= MaxCorruptZstdDeletionsPerSession)
+                LogUtil.LogWarning("[VPB] Corrupt Zstd cleanup hit its per-session limit of "
+                    + MaxCorruptZstdDeletionsPerSession + "; restart VaM to continue, or check the drive.");
+        }
+
+        private void DropCachedZstdEntry(string cachePath)
+        {
+            lock (metadataCacheLock)
+            {
+                metadataCache.Remove(cachePath);
+            }
+
+            lock (decompressedCacheLock)
+            {
+                CachedDecompressed entry;
+                if (decompressedCache.TryGetValue(cachePath, out entry))
+                {
+                    currentMemoryUsage -= entry.Data != null ? entry.Data.Length : 0;
+                    if (currentMemoryUsage < 0) currentMemoryUsage = 0;
+                    if (entry.LRUNode != null) lruOrder.Remove(entry.LRUNode);
+                    decompressedCache.Remove(cachePath);
+                }
+            }
+
+            lock (cachePathMapLock)
+            {
+                List<string> stale = null;
+                foreach (var kv in cachePathMap)
+                {
+                    if (string.Equals(kv.Value, cachePath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (stale == null) stale = new List<string>(2);
+                        stale.Add(kv.Key);
+                    }
+                }
+                if (stale != null)
+                    for (int i = 0; i < stale.Count; i++) cachePathMap.Remove(stale[i]);
+            }
+        }
+
         private class DecompressedData
         {
             public string CacheKey;
+            public string SourceZstdPath;
             public byte[] Data;
             public long PendingCreateBytes = -1;
             public MetadataEntry Meta;
@@ -308,7 +407,6 @@ namespace VPB
             public bool IsReadable;
             public bool CreateMipMaps;
             public int MipCount;
-            /// <summary><see cref="TextureUtil.MipStorageBase"/> or <see cref="TextureUtil.MipStorageFull"/>.</summary>
             public string MipStorage;
 
             public int VpbVer;
@@ -413,7 +511,6 @@ namespace VPB
             return IsZstdWritePathBusy(zstdPath);
         }
 
-        /// <summary>True while runtime or on-demand zstd write owns path (incl. .tmp on disk).</summary>
         public static bool IsZstdWritePathBusy(string zstdPath)
         {
             if (string.IsNullOrEmpty(zstdPath)) return false;
@@ -448,7 +545,6 @@ namespace VPB
             return false;
         }
 
-        /// <summary>Claim path for exclusive zstd write. False if already claimed.</summary>
         public static bool TryAcquireZstdWritePath(string zstdPath)
         {
             if (string.IsNullOrEmpty(zstdPath)) return false;
@@ -525,6 +621,7 @@ namespace VPB
             var decompressed = new DecompressedData
             {
                 CacheKey = cacheKey,
+                SourceZstdPath = payload.FromZstd ? payload.CachePath : null,
                 Data = payload.Data,
                 Meta = payload.Meta,
                 OriginalQI = qi,
@@ -1049,30 +1146,151 @@ namespace VPB
                 + Path.GetFileName(cachePath ?? string.Empty));
         }
 
-        private static void TryUpgradeDiskCacheMetaIfStale(string cachePath, MetadataEntry resolvedMeta, int rawLength, bool queueCreateMipMaps)
+        private static void TryUpgradeDiskCacheMetaIfStale(string cachePath, MetadataEntry resolvedMeta, int rawLength, bool queueCreateMipMaps, bool writeOnCallingThread = false)
         {
             if (string.IsNullOrEmpty(cachePath) || resolvedMeta == null || rawLength <= 0) return;
             string metaPath = cachePath + "meta";
             if (!DiskMetaNeedsMipUpgrade(metaPath, resolvedMeta)) return;
 
-            ThreadPool.QueueUserWorkItem(_ =>
+            if (writeOnCallingThread)
+            {
+                WriteUpgradedDiskCacheMeta(metaPath, resolvedMeta, rawLength, queueCreateMipMaps);
+                return;
+            }
+            ThreadPool.QueueUserWorkItem(_ => WriteUpgradedDiskCacheMeta(metaPath, resolvedMeta, rawLength, queueCreateMipMaps));
+        }
+
+        private static void WriteUpgradedDiskCacheMeta(string metaPath, MetadataEntry resolvedMeta, int rawLength, bool queueCreateMipMaps)
+        {
+            try
+            {
+                if (!File.Exists(metaPath)) return;
+                var metaJson = JSON.Parse(File.ReadAllText(metaPath));
+                TextureUtil.WriteMipFieldsToMeta(metaJson, resolvedMeta.Width, resolvedMeta.Height, resolvedMeta.Format, rawLength, queueCreateMipMaps);
+                if (TextureUtil.IsMipPayloadConsistent(
+                        metaJson["createMipMaps"].AsBool, metaJson["mipStorage"].Value,
+                        rawLength, resolvedMeta.Width, resolvedMeta.Height, resolvedMeta.Format))
+                    TextureUtil.WriteCacheVersionToMeta(metaJson);
+                string temp = metaPath + ".tmp";
+                File.WriteAllText(temp, VPB.src.util.JsonSerializationUtil.Serialize(metaJson, 1024));
+                if (File.Exists(metaPath)) File.Delete(metaPath);
+                File.Move(temp, metaPath);
+            }
+            catch { }
+        }
+
+        internal static bool ExistingZstdMetaNeedsUpgrade(JSONNode meta, bool queueCreateMipMaps)
+        {
+            if (meta == null) return true;
+            int width, height, version, mipCount;
+            bool storedMips;
+            if (!int.TryParse(meta["width"].Value, out width) || width <= 0 || width > MaxCacheDimension
+                || !int.TryParse(meta["height"].Value, out height) || height <= 0 || height > MaxCacheDimension
+                || !int.TryParse(meta["vpbVer"].Value, out version) || version != TextureUtil.TextureCacheVersion
+                || !int.TryParse(meta["mipCount"].Value, out mipCount) || mipCount != TextureUtil.CountMipLevels(width, height)
+                || !bool.TryParse(meta["createMipMaps"].Value, out storedMips)) return true;
+
+            TextureFormat format;
+            try { format = (TextureFormat)Enum.Parse(typeof(TextureFormat), meta["format"].Value); }
+            catch { return true; }
+
+            string storage = meta["mipStorage"].Value;
+            bool fullChain = string.Equals(storage, TextureUtil.MipStorageFull, StringComparison.OrdinalIgnoreCase);
+            if (!fullChain && !string.Equals(storage, TextureUtil.MipStorageBase, StringComparison.OrdinalIgnoreCase)) return true;
+            int rawLength = fullChain
+                ? TextureUtil.GetExpectedFullMipChainSize(width, height, format)
+                : TextureUtil.GetExpectedRawDataSize(width, height, format);
+            if (rawLength <= 0) return true;
+
+            bool resolvedMips = TextureUtil.ResolveCreateMipMaps(queueCreateMipMaps, storedMips, storage, rawLength, width, height, format);
+            if (!TextureUtil.IsMipMetaRepairableOnServe(resolvedMips, storage, width, height, format)) resolvedMips = false;
+            return storedMips != resolvedMips;
+        }
+
+        private static bool ExistingZstdMetaFileNeedsUpgrade(string zstdPath, bool queueCreateMipMaps)
+        {
+            try
+            {
+                byte[] bytes = ReadCacheFileBytes(zstdPath + "meta", 64 * 1024);
+                return bytes == null || ExistingZstdMetaNeedsUpgrade(JSON.Parse(Encoding.UTF8.GetString(bytes)), queueCreateMipMaps);
+            }
+            catch { return true; }
+        }
+
+        internal sealed class ZstdMetaUpgradeRequests
+        {
+            internal sealed class Request
+            {
+                internal bool CreateMipMaps;
+            }
+
+            private readonly object gate = new object();
+            private readonly Dictionary<string, Request> pending = new Dictionary<string, Request>(StringComparer.Ordinal);
+
+            internal bool TryBegin(string path, bool createMipMaps, out Request request)
+            {
+                lock (gate)
+                {
+                    if (pending.TryGetValue(path, out request))
+                    {
+                        request.CreateMipMaps |= createMipMaps;
+                        return false;
+                    }
+                    request = new Request { CreateMipMaps = createMipMaps };
+                    pending.Add(path, request);
+                    return true;
+                }
+            }
+
+            internal bool GetMipIntent(Request request)
+            {
+                lock (gate) return request.CreateMipMaps;
+            }
+
+            internal bool Complete(string path, Request request, bool processedMipIntent)
+            {
+                lock (gate)
+                {
+                    Request current;
+                    if (!pending.TryGetValue(path, out current) || !object.ReferenceEquals(current, request)) return false;
+                    if (!processedMipIntent && current.CreateMipMaps) return true;
+                    pending.Remove(path);
+                    return false;
+                }
+            }
+
+            internal void Cancel(string path, Request request)
+            {
+                lock (gate)
+                {
+                    Request current;
+                    if (pending.TryGetValue(path, out current) && object.ReferenceEquals(current, request)) pending.Remove(path);
+                }
+            }
+        }
+
+        private readonly ZstdMetaUpgradeRequests pendingZstdMetaUpgrades = new ZstdMetaUpgradeRequests();
+
+        private void QueueExistingZstdMetaUpgrade(string zstdPath, bool queueCreateMipMaps)
+        {
+            ZstdMetaUpgradeRequests.Request request;
+            if (!pendingZstdMetaUpgrades.TryBegin(zstdPath, queueCreateMipMaps, out request)) return;
+            if (TryQueueBackground(_ =>
             {
                 try
                 {
-                    if (!File.Exists(metaPath)) return;
-                    var metaJson = JSON.Parse(File.ReadAllText(metaPath));
-                    TextureUtil.WriteMipFieldsToMeta(metaJson, resolvedMeta.Width, resolvedMeta.Height, resolvedMeta.Format, rawLength, queueCreateMipMaps);
-                    if (TextureUtil.IsMipPayloadConsistent(
-                            metaJson["createMipMaps"].AsBool, metaJson["mipStorage"].Value,
-                            rawLength, resolvedMeta.Width, resolvedMeta.Height, resolvedMeta.Format))
-                        TextureUtil.WriteCacheVersionToMeta(metaJson);
-                    string temp = metaPath + ".tmp";
-                    File.WriteAllText(temp, VPB.src.util.JsonSerializationUtil.Serialize(metaJson, 1024));
-                    if (File.Exists(metaPath)) File.Delete(metaPath);
-                    File.Move(temp, metaPath);
+                    bool repeat;
+                    do
+                    {
+                        bool mipIntent = pendingZstdMetaUpgrades.GetMipIntent(request);
+                        TryUpgradeExistingZstdMeta(zstdPath, mipIntent);
+                        repeat = pendingZstdMetaUpgrades.Complete(zstdPath, request, mipIntent);
+                    }
+                    while (repeat);
                 }
-                catch { }
-            });
+                finally { pendingZstdMetaUpgrades.Cancel(zstdPath, request); }
+            })) return;
+            pendingZstdMetaUpgrades.Cancel(zstdPath, request);
         }
 
         private void TryUpgradeExistingZstdMeta(string zstdPath, bool queueCreateMipMaps)
@@ -1080,12 +1298,13 @@ namespace VPB
             if (string.IsNullOrEmpty(zstdPath) || !File.Exists(zstdPath) || !File.Exists(zstdPath + "meta")) return;
             try
             {
+                if (!ExistingZstdMetaFileNeedsUpgrade(zstdPath, queueCreateMipMaps)) return;
                 var meta = FastLoadMetadata(zstdPath);
                 if (meta == null) return;
                 byte[] data = FastGetDecompressed(zstdPath);
                 if (data == null || data.Length == 0) return;
                 if (!IsRawDataValidForMeta(meta, data, queueCreateMipMaps, zstdPath)) return;
-                TryUpgradeDiskCacheMetaIfStale(zstdPath, meta, data.Length, queueCreateMipMaps);
+                TryUpgradeDiskCacheMetaIfStale(zstdPath, meta, data.Length, queueCreateMipMaps, true);
                 lock (metadataCacheLock)
                 {
                     metadataCache[zstdPath] = meta;
@@ -1187,7 +1406,7 @@ namespace VPB
                         zstdPath = null;
                 }
 
-                if (!string.IsNullOrEmpty(zstdPath) && File.Exists(zstdPath) && File.Exists(zstdPath + "meta"))
+                if (!string.IsNullOrEmpty(zstdPath))
                 {
                     if (allowSyncZstdDecompress)
                     {
@@ -1550,6 +1769,8 @@ namespace VPB
             }
             catch (Exception ex)
             {
+                if (TryHandleCorruptZstdRead(cachePath, ex))
+                    return null;
                 LogUtil.LogError("FastGetDecompressed failed: " + ex.Message);
                 return null;
             }
@@ -1752,13 +1973,7 @@ namespace VPB
 
                 if (qi.callback != null)
                 {
-                    // Scan-whitelist + on-demand registration: the image callback is deferred
-                    // until scene load finishes (DelayDoCallback) and the texture is often served
-                    // from VPB's own cache, so the source package may never have been registered in
-                    // VaM's FileManager. Plugins like MacGruber PostMagic enumerate sibling files in
-                    // their package directory (FileManagerSecure.GetFiles) inside this callback; if
-                    // the package isn't registered, VaM's GetFiles throws "non-existent path" and
-                    // aborts the plugin. Ensure the source package is live before invoking.
+                    // Register source package before deferred image callbacks, since plugins enumerate sibling files.
                     if (!qi.isThumbnail)
                     {
                         try
@@ -1783,14 +1998,9 @@ namespace VPB
             }
         }
         
-
-
         WaitForEndOfFrame waitForEndOfFrame = new WaitForEndOfFrame();
 
-        /// <summary>
-        /// MaterialOptions custom slots need OnTexture*Loaded ASAP after URL sync so GPU bind
-        /// races less with skin-wrap/cloth material reconnect (issue #80). Still wait out real scene loads.
-        /// </summary>
+        /// <summary>Fire MaterialOptions OnTexture*Loaded ASAP after URL sync (issue #80), still waiting out scene loads.</summary>
         static bool IsMaterialOptionsCustomCallback(ImageLoaderThreaded.QueuedImage qi)
         {
             if (qi == null || qi.callback == null) return false;
@@ -1994,8 +2204,6 @@ namespace VPB
                 return false;
             }
 
-            // VaM JSONStorableUrl.Reload / browse sets forceReload. Native UseCachedTex still
-            // reprocesses; VPB must not short-circuit to a silent RAM/disk hit (issue #80).
             if (qi.forceReload)
             {
                 try
@@ -2212,6 +2420,7 @@ namespace VPB
                 var decompressed = new DecompressedData
                 {
                     CacheKey = cacheKey,
+                    SourceZstdPath = cachePath,
                     Data = decompressedData,
                     Meta = meta,
                     OriginalQI = qi,
@@ -2414,14 +2623,17 @@ namespace VPB
                 if (!createMipMaps && data.OriginalQI != null)
                     createMipMaps = ResolveQueueCreateMipMaps(data.OriginalQI);
 
+                bool persistGeneratedMips = ShouldPersistGeneratedMipChain(data, createMipMaps, forceReadable);
                 Texture2D tex = TextureUtil.CreateTextureFromCachedRaw(data.Data, data.Meta.Width, data.Meta.Height, data.Meta.Format,
-                    createMipMaps, data.OriginalQI.linear, !forceReadable, forceReadable);
+                    createMipMaps, data.OriginalQI.linear, !forceReadable && !persistGeneratedMips, forceReadable);
                 if (tex == null)
                 {
                     LogFallbackToVaM("texture-create-returned-null", data.OriginalQI);
                     FallbackInflightToNative(data);
                     return;
                 }
+                if (persistGeneratedMips)
+                    PersistGeneratedMipChain(tex, data);
 
                 if (forceReadable)
                 {
@@ -2469,6 +2681,76 @@ namespace VPB
             }
         }
 
+        private static readonly HashSet<string> s_MipChainPersistedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        private bool ShouldPersistGeneratedMipChain(DecompressedData data, bool createMipMaps, bool forceReadable)
+        {
+            if (forceReadable || data == null || data.Data == null || data.Meta == null) return false;
+            if (string.IsNullOrEmpty(data.SourceZstdPath)) return false;
+            int w = data.Meta.Width;
+            int h = data.Meta.Height;
+            TextureFormat fmt = data.Meta.Format;
+            bool create = createMipMaps;
+            TextureUtil.InferCreateMipMapsFromRawSize(ref create, data.Data.Length, w, h, fmt);
+            if (!TextureUtil.ShouldGenerateMipsOnApply(create, data.Data.Length, w, h, fmt)) return false;
+            int fullSize = TextureUtil.GetExpectedFullMipChainSize(w, h, fmt);
+            if (fullSize <= 0 || fullSize > MaxRuntimeZstdWritePayloadBytes) return false;
+            if (Thread.VolatileRead(ref activeRuntimeZstdWrites) >= MaxActiveRuntimeZstdWrites) return false;
+            lock (s_MipChainPersistedPaths)
+                return !s_MipChainPersistedPaths.Contains(data.SourceZstdPath);
+        }
+
+        private void PersistGeneratedMipChain(Texture2D tex, DecompressedData data)
+        {
+            string zstdPath = data.SourceZstdPath;
+            byte[] raw;
+            try { raw = tex.GetRawTextureData(); }
+            catch { raw = null; }
+            try { tex.Apply(false, true); }
+            catch { }
+
+            int w = data.Meta.Width;
+            int h = data.Meta.Height;
+            TextureFormat fmt = data.Meta.Format;
+            if (raw == null || raw.Length != TextureUtil.GetExpectedFullMipChainSize(w, h, fmt)) return;
+            lock (s_MipChainPersistedPaths)
+            {
+                if (!s_MipChainPersistedPaths.Add(zstdPath)) return;
+            }
+            if (!TryAcquireZstdWritePath(zstdPath)) return;
+
+            int level = 3;
+            try { if (Settings.Instance != null) level = Settings.Instance.ZstdCompressionLevel.Value; } catch { }
+            bool isReadable = data.Meta.IsReadable;
+            bool queued = false;
+            Interlocked.Increment(ref activeRuntimeZstdWrites);
+            try
+            {
+                queued = ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try
+                    {
+                        WriteCapturedBytesToZstdCache(zstdPath, raw, w, h, fmt, isReadable, true, level);
+                        DropCachedZstdEntry(zstdPath);
+                        int lvl = Settings.Instance != null && Settings.Instance.TextureLogLevel != null ? Settings.Instance.TextureLogLevel.Value : 0;
+                        if (lvl >= 1)
+                            LogUtil.Log("[VPB Load] stored generated mip chain so later loads skip main-thread mip generation: " + zstdPath);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogUtil.LogWarning("[VPB Load] mip chain upgrade failed for " + zstdPath + ": " + ex.Message);
+                    }
+                    finally { Interlocked.Decrement(ref activeRuntimeZstdWrites); }
+                });
+            }
+            catch { queued = false; }
+            if (!queued)
+            {
+                Interlocked.Decrement(ref activeRuntimeZstdWrites);
+                ReleaseZstdWritePath(zstdPath);
+            }
+        }
+
         public void ResolveInflightForQueuedImage(ImageLoaderThreaded.QueuedImage qi)
         {
             if (qi == null || string.IsNullOrEmpty(qi.imgPath) || qi.imgPath == "NULL") return;
@@ -2509,8 +2791,6 @@ namespace VPB
                 }
             }
         }
-
-        // --- Bulk Compression Logic ---
 
         public class ZstdStats
         {
@@ -2671,12 +2951,12 @@ namespace VPB
 
         private static void BulkZstdCompressNativeToZstd(string nativePath, string targetPath, int compressionLevel, JSONNode metaJson)
         {
-            // mip-meta needs only the raw .vamcache byte length, not the bytes; SaveCacheFromFile streams via
-            // external zstd. Reading the whole 64MB+ file into managed memory per file churned the Boehm heap.
+            // mip-meta needs only the raw .vamcache byte length, not the bytes; SaveCacheFromFile streams via external zstd.
             long rawByteLength = -1;
             try { rawByteLength = new FileInfo(nativePath).Length; } catch { }
             ZstdCompressor.SaveCacheFromFile(targetPath, nativePath, compressionLevel);
             BulkZstdWriteMeta(targetPath, nativePath + "meta", metaJson, compressionLevel, rawByteLength);
+            TextureUtil.NoteZstdCacheFileWritten(targetPath);
         }
 
         private static void BulkZstdRecompressZstdInPlace(string zstdPath, int compressionLevel, JSONNode metaJson)
@@ -2685,7 +2965,7 @@ namespace VPB
             byte[] raw = ZstdCompressor.Decompress(compressed);
             if (raw == null || raw.Length == 0)
             {
-                throw new InvalidOperationException("decompress returned empty");
+                throw new ZstdException(ZSTD_ErrorCode.ZSTD_error_GENERIC, "decompress returned empty");
             }
 
             ZstdCompressor.SaveCache(zstdPath, raw, compressionLevel);
@@ -2818,6 +3098,8 @@ namespace VPB
             catch (Exception ex)
             {
                 BulkZstdNoteProgress(null, 0, 0, true, false, true);
+                if (item.Kind == BulkZstdWorkKind.RecompressZstd && TryHandleCorruptZstdRead(item.SourcePath, ex))
+                    return;
                 LogUtil.LogError("Bulk compression: Failed " + item.SourcePath + ": " + ex.Message);
             }
         }
@@ -3007,7 +3289,6 @@ namespace VPB
             var nativeBaseNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (rescanZstd)
             {
-
                 for (int i = 0; i < files.Length; i++)
                 {
                     if (string.IsNullOrEmpty(files[i])) continue;
@@ -3134,6 +3415,7 @@ namespace VPB
             LogUtil.Log(string.Format(
                 "Bulk compression completed: {0} compressed, {1} already up to date, {2} failed, {3} entries in zstd cache",
                 CurrentZstdStats.ProcessedFiles, CurrentZstdStats.SkippedCount, CurrentZstdStats.FailedCount, existingZstdEntries));
+            FlushCorruptZstdCleanupSummary(true);
         }
 
         public void StartBulkZstdDecompression()
@@ -3245,13 +3527,12 @@ namespace VPB
                         byte[] decompressed = ZstdCompressor.Decompress(compressed);
                         File.WriteAllBytes(targetPath, decompressed);
                         
-                        // Restore native meta format
                         try
                         {
                             var metaJson = JSON.Parse(File.ReadAllText(metaPath));
                             metaJson["type"] = "image";
-                            metaJson["width"] = metaJson["width"].Value; // Ensure it's a string
-                            metaJson["height"] = metaJson["height"].Value; // Ensure it's a string
+                            metaJson["width"] = metaJson["width"].Value;
+                            metaJson["height"] = metaJson["height"].Value;
                             metaJson.Remove("zstdLevel");
                             File.WriteAllText(targetPath + "meta", VPB.src.util.JsonSerializationUtil.Serialize(metaJson, 1024));
                         }
@@ -3265,7 +3546,6 @@ namespace VPB
                     long originalSize = new FileInfo(targetPath).Length;
                     CurrentZstdStats.TotalOriginalSize += originalSize;
 
-                    // Decompressed successfully, remove the compressed versions
                     try
                     {
                         File.Delete(file);
@@ -3281,7 +3561,10 @@ namespace VPB
                 catch (Exception ex)
                 {
                     CurrentZstdStats.FailedCount++;
-                    LogUtil.LogError("Bulk decompression: Failed to revert " + file + ": " + ex.Message);
+                    if (TryHandleCorruptZstdRead(file, ex))
+                        LogUtil.LogWarning("Bulk decompression: dropped corrupt " + Path.GetFileName(file));
+                    else
+                        LogUtil.LogError("Bulk decompression: Failed to revert " + file + ": " + ex.Message);
                     CurrentZstdStats.ProcessedFiles++;
                 }
             }
@@ -3291,6 +3574,7 @@ namespace VPB
             CurrentZstdStats.Completed = true;
             CurrentZstdStats.CurrentFile = "Restored";
             LogUtil.Log(string.Format("Bulk decompression completed: {0} processed, {1} failed", CurrentZstdStats.ProcessedFiles, CurrentZstdStats.FailedCount));
+            FlushCorruptZstdCleanupSummary(true);
         }
 
         public static void WriteAlphaTextureToZstdCache(ImageLoaderThreaded.QueuedImage qi)
@@ -3298,8 +3582,6 @@ namespace VPB
             if (ImageLoadingMgr.singleton == null) return;
             ImageLoadingMgr.singleton.TryEnqueueResizeCache(qi);
         }
-
-        // --- Runtime zstd write-after-load (lazy cache) ---
 
         private struct CandidateStamp
         {
@@ -3336,15 +3618,14 @@ namespace VPB
         private const int MaxRuntimeZstdWritePayloadBytes = 512 * 1024 * 1024;
         private int activeRuntimeZstdWrites;
 
-        /// <summary>
-        /// Spread runtime zstd cache writes across frames. VaM native Finish already writes .vamcache
-        /// synchronously; VPB zstd writes were duplicated in PostFinish and caused periodic hitches
-        /// (soft-body physics jitter when frame time spikes).
-        /// </summary>
         public void DrainPendingRuntimeZstdWrites()
         {
-            if (LogUtil.IsSceneLoading() || LogUtil.IsSceneLoadActive()) return;
+            lock (runtimeZstdWriteQueueLock)
+            {
+                if (runtimeZstdWriteQueue.Count == 0) return;
+            }
             if (Thread.VolatileRead(ref activeRuntimeZstdWrites) >= MaxActiveRuntimeZstdWrites) return;
+            if (LogUtil.IsSceneLoading() || LogUtil.IsSceneLoadActive()) return;
 
             float deadline = Time.realtimeSinceStartup + RuntimeZstdWriteFrameBudgetSec;
             int processed = 0;
@@ -3554,6 +3835,7 @@ namespace VPB
 
                 File.Move(metaTmp, zstdPath + "meta");
                 File.Move(dataTmp, zstdPath);
+                TextureUtil.NoteZstdCacheFileWritten(zstdPath);
             }
             catch (Exception ex)
             {
@@ -3760,7 +4042,7 @@ namespace VPB
             if (File.Exists(zstdPath) && File.Exists(zstdPath + "meta"))
             {
                 bool queueMip = ResolveQueueCreateMipMaps(qi);
-                ThreadPool.QueueUserWorkItem(_ => TryUpgradeExistingZstdMeta(zstdPath, queueMip));
+                QueueExistingZstdMetaUpgrade(zstdPath, queueMip);
                 return false;
             }
 
@@ -3804,10 +4086,6 @@ namespace VPB
             }
         }
 
-        /// <summary>
-        /// Match native ImageLoaderThreaded: character skin stays CPU-readable so
-        /// DAZCharacterTextureControl.BlendGenitalTexture GetPixels can run after torso load.
-        /// </summary>
         private static bool ShouldForceCpuReadable(ImageLoaderThreaded.QueuedImage qi, bool metaIsReadable)
         {
             if (metaIsReadable) return true;

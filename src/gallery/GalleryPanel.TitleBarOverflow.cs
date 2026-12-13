@@ -7,8 +7,6 @@ namespace VPB
 {
     public partial class GalleryPanel
     {
-        // Title bar overflow menu (narrow widths hide lang/presets/creator behind "...").
-
         private const float TitleBarOverflowWidthThresholdRef = 768f;
 
         private GameObject _titleBarOverflowBtnGO;
@@ -94,7 +92,6 @@ namespace VPB
                 tipKey: "gallery.tooltip.layout_presets",
                 tipDefault: "Layout presets — save and restore window arrangements{hint:layout_presets}");
 
-            // Session recent applies (recognition).
             try
             {
                 var recent = new System.Collections.Generic.List<QuickFilterEntry>(4);
@@ -125,7 +122,6 @@ namespace VPB
             }
             catch { }
 
-            // Pinned filter presets → Apply + Dice (preserveUi).
             try
             {
                 var pinned = new System.Collections.Generic.List<QuickFilterEntry>(4);
@@ -219,6 +215,14 @@ namespace VPB
                 icon: UI.LoadIconSprite("geometry", UI.BarIconGlyphTint),
                 tipKey: "gallery.tooltip.creator_mode",
                 tipDefault: "Scene Tools{hint:scene_tools} — sticky scene authoring (Strip Scene, …). Not the Creators author list. Esc exits.");
+            AddOverflowMenuRow(
+                panel,
+                VPBTranslation.T("gallery.title.scene_outliner", "Scene Overview"),
+                () => { CloseTitleBarOverflowMenu(); ToggleSceneOutliner(); },
+                IsSceneOutlinerOpen(),
+                icon: UI.LoadIconSprite("topology-star", UI.BarIconGlyphTint),
+                tipKey: "gallery.tooltip.scene_outliner",
+                tipDefault: "Scene Overview — live tree of atoms in the loaded scene: select, edit, reorganise.");
         }
 
         private void AddOverflowMenuRow(
@@ -290,7 +294,6 @@ namespace VPB
             return titleBarWidth < TitleBarOverflowWidthThresholdRef * s;
         }
 
-        /// <summary>Width of settings + overflow/lang/presets/creator/source cluster for title-bar layout math.</summary>
         private float TitleBarLeftPackWidthEstimate(bool overflowMode, bool hasSourceFilter, float sourceW, float chip, float gap)
         {
             int n = 0;

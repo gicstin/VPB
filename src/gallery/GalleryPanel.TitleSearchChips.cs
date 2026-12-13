@@ -14,6 +14,8 @@ namespace VPB
         private const float TitleSearchChipHostPadRef = GalleryUiDesignTokens.HairGapRef;
 
         private readonly List<TitleSearchChip> _titleSearchChips = new List<TitleSearchChip>(8);
+        private readonly List<TitleSearchChip> _visibleSearchChips = new List<TitleSearchChip>(8);
+        private int _firstUserFilterChip;
         private readonly List<GameObject> _titleSearchChipButtons = new List<GameObject>(8);
         private readonly List<GameObject> _titleSearchChipPool = new List<GameObject>(8);
         private const int TitleSearchChipPoolMaxIdle = 24;
@@ -33,9 +35,7 @@ namespace VPB
         private Text _titleSearchChipExclDropHint;
         private bool _titleSearchChipHostVisible;
         private int _titleSearchChipRowCount;
-        /// <summary>Show Incl/Excl drop rows while a tag or chip drag is in progress.</summary>
         private bool _titleSearchChipDragReveal;
-        /// <summary>True while a committed search chip is being dragged (skip full chip rebuild).</summary>
         private bool _titleSearchChipDragActive;
 
         private void CreateTitleSearchChipHost()
@@ -50,8 +50,6 @@ namespace VPB
             _titleSearchChipHostRT.pivot = new Vector2(0.5f, 1f);
             UI.AddImage(_titleSearchChipHostGO, new Color(0f, 0f, 0f, 0f), false);
 
-            // [Clear-all X] | [Include / Exclude rows] — one square clear for both rows.
-            // childForceExpandHeight false: keep clear square (not stretched to both rows).
             UI.AddHLG(
                 _titleSearchChipHostGO,
                 spacing: UI.GapTight(),
@@ -72,7 +70,7 @@ namespace VPB
                 new Color(0.35f, 0.18f, 0.18f, 0.92f),
                 () =>
                 {
-                    try { ClearTitleBarSearch(); } catch { }
+                    try { ClearTitleBarSearch(includeUserFilters: true); } catch { }
                 });
             _titleSearchChipClearAllGO.name = "TitleSearchChipClearAll";
             _titleSearchChipClearAllRT = _titleSearchChipClearAllGO.GetComponent<RectTransform>();
@@ -160,7 +158,6 @@ namespace VPB
                 childForceExpandHeight: true);
 
             label = UI.CreateLabel(rowGO, labelText, GalleryUiDesignTokens.FontBodyRef, labelColor, TextAnchor.MiddleLeft, raycastTarget: false, name: "RowLabel");
-            // CreateLabel defaults to stretch — pin left and size to text so "Include"/"Exclude" fully show.
             RectTransform labelRT = label.rectTransform;
             labelRT.anchorMin = new Vector2(0f, 0.5f);
             labelRT.anchorMax = new Vector2(0f, 0.5f);
@@ -198,7 +195,6 @@ namespace VPB
             ContentSizeFitter contentCsf = contentGO.AddComponent<ContentSizeFitter>();
             contentCsf.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
             contentCsf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            // Left-pack chips — no center alignment.
             UI.AddHLG(
                 contentGO,
                 spacing: UI.GapTight(),
@@ -253,7 +249,6 @@ namespace VPB
             return _titleSearchChips != null && _titleSearchChips.Count > 0;
         }
 
-        /// <summary>Field text shown in title search while browse mode (draft empty when chips committed).</summary>
         private string GetTitleSearchBrowseFieldText()
         {
             if (HasTitleSearchChips()) return "";
@@ -272,7 +267,6 @@ namespace VPB
             GalleryTitleSearchChipUtil.HydrateFromQuery(nameFilterQuery ?? GallerySearchQuery.Empty, _titleSearchChips);
         }
 
-        /// <summary>Ctrl+Backspace on empty draft — remove last committed chip (plain Backspace does not).</summary>
         internal bool TitleSearchTryPopLastChip()
         {
             if (!HasTitleSearchChips()) return false;
@@ -280,7 +274,6 @@ namespace VPB
             return true;
         }
 
-        /// <summary>Minus on empty draft — toggle polarity of last chip.</summary>
         internal bool TitleSearchTryToggleLastChipPolarity()
         {
             if (!HasTitleSearchChips()) return false;
@@ -297,7 +290,6 @@ namespace VPB
             keys.Field = field;
         }
 
-        /// <summary>Enter: commit draft into Include chips. Shift+Enter: commit into Exclude.</summary>
         internal void TitleSearchOnCommitDraft(InputField sourceField, bool forceExclude = false)
         {
             if (sourceField == null) return;
@@ -309,7 +301,7 @@ namespace VPB
             if (trimmed.Length > 0)
             {
                 GallerySearchQuery parsed = GallerySearchQuery.Parse(trimmed);
-                GalleryTitleSearchChipUtil.AppendFromQuery(parsed, _titleSearchChips, forceExclude);
+                GalleryTitleSearchChipUtil.AppendFromQuery(parsed, _titleSearchChips, forceExclude, VPBConfig.Instance.GalleryLooksLikeSingleSelection);
             }
 
             ApplyTitleSearchChipsAndClearDraft(sourceField);
@@ -382,21 +374,32 @@ namespace VPB
             catch { }
         }
 
-        private void CaptureTitleSearchClearUndo()
+        private void CaptureTitleSearchClearUndo(bool includeUserFilters = false)
         {
             string snap = null;
             if (HasTitleSearchChips())
                 snap = GalleryTitleSearchChipUtil.Serialize(_titleSearchChips);
             if (string.IsNullOrEmpty(snap))
                 snap = nameFilter ?? "";
-            if (string.IsNullOrEmpty(snap))
+            if (string.IsNullOrEmpty(snap) && !includeUserFilters)
             {
                 return;
             }
 
             string snapCopy = snap;
+            var includes = includeUserFilters ? new List<string>(activeUserTags) : null;
+            var excludes = includeUserFilters ? new List<string>(excludedUserTags) : null;
             PushUndo(() =>
             {
+                if (includeUserFilters)
+                {
+                    activeUserTags.UnionWith(includes);
+                    excludedUserTags.ExceptWith(includes);
+                    excludedUserTags.UnionWith(excludes);
+                    activeUserTags.ExceptWith(excludes);
+                    userTagsCached = false;
+                    try { RefreshFilesAndTabs(); } catch { }
+                }
                 try { SetNameFilter(snapCopy); } catch { }
                 try { HydrateTitleSearchChipsFromCurrentFilter(); } catch { }
                 try { SetTitleSearchDraftText("", null); } catch { }
@@ -413,7 +416,6 @@ namespace VPB
             }, VPBTranslation.T("gallery.undo.search_clear", "Search clear"));
         }
 
-        /// <summary>ESC: clear draft + close popup / unfocus — keep committed chips.</summary>
         private void TitleSearchOnEscape()
         {
             try { SetTitleSearchDraftText("", null); } catch { }
@@ -434,7 +436,6 @@ namespace VPB
                 _titleSearchChipDragReveal = false;
                 _titleSearchChipDragActive = false;
             }
-            // Exact vocab #tag / -#tag → filter sets (source of truth); leave substring tags in title.
             bool filterSetsChanged = false;
             try { filterSetsChanged = BridgeExactTitleTagChipsIntoFilterSets(); } catch { }
             string serialized = GalleryTitleSearchChipUtil.Serialize(_titleSearchChips);
@@ -481,6 +482,15 @@ namespace VPB
                 catch { }
                 return;
             }
+            ApplyTitleSearchChipPolarityChange(index);
+        }
+
+        private void ApplyTitleSearchChipPolarityChange(int index)
+        {
+            TitleSearchChip chip = _titleSearchChips[index];
+            if (chip.Kind == TitleSearchChipKind.PackSubject && chip.Polarity == TitleSearchChipPolarity.Include
+                && VPBConfig.Instance.GalleryLooksLikeSingleSelection)
+                GalleryTitleSearchChipUtil.RemoveOtherIncludedSubjects(_titleSearchChips, index);
             ApplySerializedTitleSearchChips();
         }
 
@@ -525,35 +535,11 @@ namespace VPB
             if (!HasTitleSearchChips())
                 HydrateTitleSearchChipsFromCurrentFilter();
 
-            int found = -1;
-            for (int i = 0; i < _titleSearchChips.Count; i++)
-            {
-                TitleSearchChip c = _titleSearchChips[i];
-                if (c.Kind != kind) continue;
-                if (c.Polarity != polarity) continue;
-                if (!string.Equals(c.Value, token, StringComparison.OrdinalIgnoreCase)) continue;
-                found = i;
-                break;
-            }
-
-            if (found >= 0)
-            {
-                _titleSearchChips.RemoveAt(found);
-                try { SetTitleSearchDraftText("", null); } catch { }
-                ApplySerializedTitleSearchChips();
-                return false;
-            }
-
-            GalleryTitleSearchChipUtil.TryAdd(
-                _titleSearchChips,
-                kind,
-                polarity,
-                token,
-                0,
-                exact);
+            bool selected = GalleryTitleSearchChipUtil.TogglePackChip(_titleSearchChips, kind, polarity, token, exact,
+                VPBConfig.Instance.GalleryLooksLikeSingleSelection);
             try { SetTitleSearchDraftText("", null); } catch { }
             ApplySerializedTitleSearchChips();
-            return true;
+            return selected;
         }
 
         private bool HasTitleSearchPackChip(TitleSearchChipKind kind, string token)
@@ -606,10 +592,9 @@ namespace VPB
                 catch { }
                 return;
             }
-            ApplySerializedTitleSearchChips();
+            ApplyTitleSearchChipPolarityChange(index);
         }
 
-        /// <summary>Side / detail tag drag began — reveal Incl/Excl drop rows.</summary>
         internal void TitleSearchOnExternalTagDragBegan()
         {
             if (cleanupModeActive) return;
@@ -621,7 +606,6 @@ namespace VPB
             try { UpdateLayout(); } catch { }
         }
 
-        /// <summary>Committed search chip drag began — keep both rows visible without destroying chips.</summary>
         internal void TitleSearchOnChipDragBegan(int chipIndex)
         {
             if (cleanupModeActive) return;
@@ -698,6 +682,17 @@ namespace VPB
 
         internal void TitleSearchMoveChipToPolarity(int chipIndex, TitleSearchChipPolarity polarity)
         {
+            if (chipIndex >= _firstUserFilterChip && chipIndex < _visibleSearchChips.Count)
+            {
+                TitleSearchChip chip = _visibleSearchChips[chipIndex];
+                bool exclude = polarity == TitleSearchChipPolarity.Exclude;
+                var source = exclude ? activeUserTags : excludedUserTags;
+                if (!source.Remove(chip.Value)) return;
+                (exclude ? excludedUserTags : activeUserTags).Add(chip.Value);
+                RefreshFilesAndTabs();
+                SyncBrowseFilterChipChrome();
+                return;
+            }
             SetTitleSearchChipPolarityAt(chipIndex, polarity);
         }
 
@@ -723,10 +718,9 @@ namespace VPB
         private int CountTitleSearchChipsWithPolarity(TitleSearchChipPolarity polarity)
         {
             int n = 0;
-            if (_titleSearchChips == null) return 0;
-            for (int i = 0; i < _titleSearchChips.Count; i++)
+            for (int i = 0; i < _visibleSearchChips.Count; i++)
             {
-                if (_titleSearchChips[i].Polarity == polarity) n++;
+                if (_visibleSearchChips[i].Polarity == polarity) n++;
             }
             return n;
         }
@@ -736,10 +730,9 @@ namespace VPB
             // Incl hint only while dragging into an empty include row.
             if (_titleSearchChipInclDropHint != null)
                 _titleSearchChipInclDropHint.gameObject.SetActive(dragReveal && !hasInclChips);
-            // Excl hint always when chips exist but none excluded — discoverability.
             if (_titleSearchChipExclDropHint != null)
             {
-                bool showExclHint = !hasExclChips && (HasTitleSearchChips() || dragReveal);
+                bool showExclHint = !hasExclChips && (hasInclChips || dragReveal);
                 _titleSearchChipExclDropHint.gameObject.SetActive(showExclHint);
             }
         }
@@ -786,7 +779,7 @@ namespace VPB
             ClearTitleSearchChipButtons();
 
             bool dragReveal = _titleSearchChipDragReveal;
-            bool show = (HasTitleSearchChips() || dragReveal)
+            bool show = (HasTitleSearchChips() || IsUserTagIncludeExcludeFilterArmed() || dragReveal)
                 && IsVisible
                 && !isCollapsed
                 && !settingsListViewActive
@@ -817,9 +810,17 @@ namespace VPB
 
             bool hasIncl = false;
             bool hasExcl = false;
-            for (int i = 0; i < _titleSearchChips.Count; i++)
+            _visibleSearchChips.Clear();
+            _visibleSearchChips.AddRange(_titleSearchChips);
+            _firstUserFilterChip = _visibleSearchChips.Count;
+            if (IsUserTagIncludeExcludeFilterArmed())
             {
-                TitleSearchChip chip = _titleSearchChips[i];
+                AppendUserFilterChips(activeUserTags, TitleSearchChipPolarity.Include);
+                AppendUserFilterChips(excludedUserTags, TitleSearchChipPolarity.Exclude);
+            }
+            for (int i = 0; i < _visibleSearchChips.Count; i++)
+            {
+                TitleSearchChip chip = _visibleSearchChips[i];
                 bool excl = chip.Polarity == TitleSearchChipPolarity.Exclude;
                 if (excl) hasExcl = true;
                 else hasIncl = true;
@@ -850,6 +851,15 @@ namespace VPB
             {
                 try { UpdateLayout(); } catch { }
             }
+        }
+
+        private void AppendUserFilterChips(HashSet<string> tags, TitleSearchChipPolarity polarity)
+        {
+            if (tags.Count == 0) return;
+            var names = new List<string>(tags);
+            names.Sort(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in names)
+                _visibleSearchChips.Add(new TitleSearchChip { Kind = TitleSearchChipKind.Tag, Polarity = polarity, Value = name });
         }
 
         private void ClearTitleSearchChipButtons()
@@ -960,8 +970,6 @@ namespace VPB
             GameObject dismissGO = new GameObject("Dismiss");
             dismissGO.transform.SetParent(go.transform, false);
             AddFilterChipRoundedBg(dismissGO, Color.gray);
-            // Button kept for hover/target graphic; click path is UIChipDismissClick
-            // (owns drag so parent TitleSearchChipDragSource / ScrollRect cannot cancel it).
             Button dismissBtn = dismissGO.AddComponent<Button>();
             dismissBtn.targetGraphic = dismissGO.GetComponent<Image>();
             UI.NeutralizeSelectableColorTint(dismissBtn);
@@ -978,7 +986,6 @@ namespace VPB
             }
             UI.AddLE(dismissGO, minWidth: dismissSize, minHeight: dismissSize, preferredWidth: dismissSize, preferredHeight: dismissSize, flexibleHeight: 0f);
 
-            // Inward rim — chips live under RectMask2D scroll; outward hover clips (Import sidebar same).
             go.AddComponent<UIHoverBorder>();
             try
             {
@@ -1075,7 +1082,9 @@ namespace VPB
                 int captured = index;
                 dismissClick.OnDismiss = () =>
                 {
-                    try { RemoveTitleSearchChipAt(captured); } catch { }
+                    if (captured < _firstUserFilterChip) RemoveTitleSearchChipAt(captured);
+                    else if (excl) DismissExcludedUserTagFilterChip(chip.Value);
+                    else DismissUserTagFilterChip(chip.Value);
                 };
             }
 
@@ -1159,6 +1168,11 @@ namespace VPB
             public GalleryPanel Panel;
             public InputField Field;
 
+            private void Awake()
+            {
+                useGUILayout = false;
+            }
+
             private void OnGUI()
             {
                 if (Panel == null || Field == null || !Field.isFocused) return;
@@ -1181,8 +1195,6 @@ namespace VPB
                     return;
                 }
 
-                // Empty draft + Ctrl/Cmd+Backspace pops last chip.
-                // Plain Backspace must not — chips live outside field (filter chrome), not in-field tokens.
                 if (e.keyCode == KeyCode.Backspace && (e.control || e.command) && !e.alt)
                 {
                     string draft = Field.text ?? "";
@@ -1201,7 +1213,6 @@ namespace VPB
                     return;
                 }
 
-                // Empty draft + Minus toggles last chip include/exclude.
                 if ((e.keyCode == KeyCode.Minus || e.keyCode == KeyCode.KeypadMinus) && !e.control && !e.command)
                 {
                     string draft = Field.text ?? "";
@@ -1221,10 +1232,6 @@ namespace VPB
             }
         }
 
-        /// <summary>
-        /// Exact vocabulary title #tag / -#tag chips move into include/exclude filter sets (one truth).
-        /// Substring / unknown names stay in title search. Returns true when filter sets changed.
-        /// </summary>
         private bool BridgeExactTitleTagChipsIntoFilterSets()
         {
             if (_bridgingUserTagFilterTitleSearch) return false;
@@ -1327,7 +1334,6 @@ namespace VPB
         }
     }
 
-    /// <summary>Drop target for title-search Incl / Excl rows.</summary>
     internal sealed class TitleSearchChipDropZone : MonoBehaviour, IDropHandler
     {
         public GalleryPanel Panel;
@@ -1358,7 +1364,6 @@ namespace VPB
         }
     }
 
-    /// <summary>Raycast gate + hover tint for title-search drop overlays.</summary>
     internal sealed class TitleSearchDropRaycastGate : MonoBehaviour, ICanvasRaycastFilter, IPointerEnterHandler, IPointerExitHandler
     {
         public Image Image;
@@ -1392,7 +1397,6 @@ namespace VPB
         }
     }
 
-    /// <summary>Drag a committed title-search chip to Incl / Excl row (polarity move).</summary>
     internal sealed class TitleSearchChipDragSource : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerDownHandler, IPointerUpHandler
     {
         public GalleryPanel Panel;
