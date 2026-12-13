@@ -69,6 +69,46 @@ namespace VPB
             M("refresh", None, None, a => VpbMcpPackageMoves.RefreshNow()),
         }, LoadArgs, LoadValueProblem);
 
+        internal const string DeleteTool = "delete_packages";
+        private static readonly string[] DeleteArgs = { "packages", "force", "files" };
+
+        private static readonly VpbMcpModeTool DeletePackages = new VpbMcpModeTool(DeleteTool, new[]
+        {
+            M("delete", new[] { "packages" }, new[] { "force" }, VpbMcpPackageDelete.Delete),
+            M("restore", new[] { "files" }, None, VpbMcpPackageDelete.Restore),
+        }, DeleteArgs, DeleteValueProblem);
+
+        /// <summary>One delete_packages call (tests).</summary>
+        internal static VamMcpTools.Result RunDelete(VamMcpTools.Args a) { return DeletePackages.Run(a); }
+
+        private static int DeleteArgType(string arg)
+        {
+            return arg == "force" ? VamMcpTools.ArgType.Boolean : VamMcpTools.ArgType.Array;
+        }
+
+        private static string DeleteArgDescription(string arg)
+        {
+            switch (arg)
+            {
+                case "packages": return "delete: 1 to " + MaxMoves + " package ids ('Creator.Package.<version>').";
+                case "force": return "delete: also delete a package the open scene uses (default false: it is skipped). A locked package is never deleted.";
+                case "files": return "restore: 1 to " + MaxMoves + " files from check_packages deleted ('DeletedPackages/<file>.var').";
+                default: return "";
+            }
+        }
+
+        private static string DeleteValueProblem(string arg, VamMcpTools.Args a)
+        {
+            if (arg != "files") return LoadValueProblem(arg, a);
+            JSONArray list = a.Node(arg) as JSONArray;
+            if (list == null || list.Count < 1 || list.Count > MaxMoves)
+                return "'files' must hold 1 to " + MaxMoves + " paths";
+            foreach (JSONNode n in list)
+                if (n == null || n is JSONClass || n is JSONArray || string.IsNullOrEmpty(n.Value))
+                    return "'files' must hold only non-empty strings";
+            return null;
+        }
+
         internal static void Declare(VamMcpTools tools) { Declare(tools.Tool); }
 
         /// <summary>One load_packages call (tests).</summary>
@@ -160,6 +200,17 @@ namespace VPB
                     + "and say when VaM sees the change: an addition at the next refresh, a removal at the next "
                     + "start. refresh: ask VPB to refresh VaM's packages. " + OneJob)
                 .Mutate(), LoadArgType, LoadArgDescription, OutputSchemaOf(LoadTool));
+            DeletePackages.Declare(tool(DeleteTool)
+                .Title("Delete VaM packages to DeletedPackages, or restore them")
+                .Description(
+                    "Delete packages the way VPB's own delete does: each .var moves into DeletedPackages under the "
+                    + "VaM folder, never erased, and VaM refreshes once. A locked, missing or already deleted package "
+                    + "is skipped; so is one the open scene uses, unless force. Each move is listed ({package, from, "
+                    + "to}), with every skip's reason and warnings (dependents, auto-install). check_packages "
+                    + "delete_check shows the same verdicts without moving anything. restore: files from "
+                    + "check_packages deleted go back to AllPackages (VPB's library); a package already installed is "
+                    + "skipped, never overwritten."),
+                DeleteArgType, DeleteArgDescription, OutputSchemaOf(DeleteTool));
         }
 
         /// <summary>One call stepped to its end (tests; the live path is the toolkit's Tick()).</summary>
@@ -442,6 +493,12 @@ namespace VPB
                     "before", state, "after", state, "changed", B, "takesEffect", S,
                     "scheduled", B, "ran", B);
             }
+            if (tool == DeleteTool)
+                return VpbMcpTagTools.Obj(
+                    "moved", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("package", S, "from", S, "to", S)),
+                    "skipped", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("package", S, "file", S, "reason", S)),
+                    "warnings", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("package", S, "warnings", VpbMcpTagTools.StringList)),
+                    "refreshed", B, "note", S);
             if (tool != CheckTool) return null;
             string status = VpbMcpTagTools.Obj("package", S, "location", S, "scanExcluded", B, "registeredInVam", B,
                 "onDemand", B, "recentFailure", B, "locked", B, "hidden", B, "autoInstall", B, "dependents", I,

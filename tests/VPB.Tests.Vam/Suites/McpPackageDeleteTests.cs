@@ -148,6 +148,177 @@ namespace VPB.Tests
             }
         }
 
+        private static VamMcpTools.Result CallDelete(string json)
+        {
+            return VpbMcpPackages.RunDelete(new VamMcpTools.Args((JSONClass)JSON.Parse(json)));
+        }
+
+        private static JSONNode Delete(string json)
+        {
+            return McpResultCheck.Ok((t, j) => CallDelete(j), VpbMcpPackages.OutputSchemaOf, VpbMcpPackages.DeleteTool, json);
+        }
+
+        private static JSONNode Row(JSONNode r, string list, string package)
+        {
+            foreach (JSONNode s in (JSONArray)r[list]) if (s["package"].Value == package) return s;
+            return null;
+        }
+
+        [Fact]
+        public void Delete_moves_to_DeletedPackages_and_refreshes_once()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                box.Stage("B", "Q", 1, "AllPackages");
+                JSONNode r = Delete("{\"mode\":\"delete\",\"packages\":[\"A.P.1\",\"B.Q.1\"]}");
+                Assert.Equal("AddonPackages/A.P.1.var", Row(r, "moved", "A.P.1")["from"].Value);
+                Assert.Equal("DeletedPackages/A.P.1.var", Row(r, "moved", "A.P.1")["to"].Value);
+                Assert.Equal("DeletedPackages/B.Q.1.var", Row(r, "moved", "B.Q.1")["to"].Value);
+                Assert.False(box.OnDisk("AddonPackages/A.P.1.var"));
+                Assert.True(box.OnDisk("DeletedPackages/A.P.1.var"));
+                Assert.True(box.OnDisk("DeletedPackages/B.Q.1.var"));
+                Assert.Single(box.FullRefreshes);
+            }
+        }
+
+        [Fact]
+        public void Delete_never_moves_a_locked_package()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                LockedPackagesManager.Instance.SetLocked("A.P.1", true);
+                JSONNode r = Delete("{\"mode\":\"delete\",\"packages\":[\"A.P.1\"],\"force\":true}");
+                Assert.Equal("locked", Row(r, "skipped", "A.P.1")["reason"].Value);
+                Assert.Empty((JSONArray)r["moved"]);
+                Assert.True(box.OnDisk("AddonPackages/A.P.1.var"));
+                Assert.Empty(box.FullRefreshes);
+            }
+        }
+
+        [Fact]
+        public void Delete_skips_open_scene_package_unless_force()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                box.ScenePackage = "A.P.1";
+                JSONNode r = Delete("{\"mode\":\"delete\",\"packages\":[\"A.P.1\"]}");
+                Assert.Equal(VpbMcpPackageDelete.InUseReason, Row(r, "skipped", "A.P.1")["reason"].Value);
+                Assert.True(box.OnDisk("AddonPackages/A.P.1.var"));
+
+                r = Delete("{\"mode\":\"delete\",\"packages\":[\"A.P.1\"],\"force\":true}");
+                Assert.NotNull(Row(r, "moved", "A.P.1"));
+                Assert.NotNull(Row(r, "warnings", "A.P.1"));
+                Assert.True(box.OnDisk("DeletedPackages/A.P.1.var"));
+            }
+        }
+
+        [Fact]
+        public void Delete_collapses_duplicates()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                JSONNode r = Delete("{\"mode\":\"delete\",\"packages\":[\"A.P.1\",\"a.p.1\"]}");
+                Assert.Single((JSONArray)r["moved"]);
+                Assert.Empty((JSONArray)r["skipped"]);
+            }
+        }
+
+        [Fact]
+        public void Delete_refused_while_vam_refreshes()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                VpbMcpPackageMoves.RefreshInProgress = () => true;
+                VamMcpTools.Result r = CallDelete("{\"mode\":\"delete\",\"packages\":[\"A.P.1\"]}");
+                Assert.Equal("error", r.Status);
+                Assert.Contains("refresh", r.Message);
+                Assert.True(box.OnDisk("AddonPackages/A.P.1.var"));
+            }
+        }
+
+        [Fact]
+        public void Restore_puts_the_file_in_the_library()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                Delete("{\"mode\":\"delete\",\"packages\":[\"A.P.1\"]}");
+                JSONNode r = Delete("{\"mode\":\"restore\",\"files\":[\"DeletedPackages/A.P.1.var\"]}");
+                Assert.Equal("AllPackages/A.P.1.var", Row(r, "moved", "A.P.1")["to"].Value);
+                Assert.True(box.OnDisk("AllPackages/A.P.1.var"));
+                Assert.False(box.OnDisk("DeletedPackages/A.P.1.var"));
+                Assert.Contains("load_packages load", r["note"].Value);
+                Assert.Equal(2, box.FullRefreshes.Count);
+            }
+        }
+
+        [Fact]
+        public void Restore_strips_the_clash_stamp()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Deleted("A.P.1__20261213_101010.var");
+                JSONNode r = Delete("{\"mode\":\"restore\",\"files\":[\"DeletedPackages/A.P.1__20261213_101010.var\"]}");
+                Assert.Equal("AllPackages/A.P.1.var", Row(r, "moved", "A.P.1")["to"].Value);
+                Assert.True(box.OnDisk("AllPackages/A.P.1.var"));
+            }
+        }
+
+        [Fact]
+        public void Restore_skips_a_package_already_present()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                box.Deleted("A.P.1.var", "OldVersions");
+                JSONNode r = Delete("{\"mode\":\"restore\",\"files\":[\"DeletedPackages/OldVersions/A.P.1.var\"]}");
+                Assert.Empty((JSONArray)r["moved"]);
+                Assert.Contains("AddonPackages", Row(r, "skipped", "A.P.1")["reason"].Value);
+                Assert.True(box.OnDisk("DeletedPackages/OldVersions/A.P.1.var"));
+                Assert.Empty(box.FullRefreshes);
+            }
+        }
+
+        [Theory]
+        [InlineData("DeletedPackages/../AddonPackages/A.P.1.var")]
+        [InlineData("AddonPackages/A.P.1.var")]
+        [InlineData("C:/Windows/A.P.1.var")]
+        [InlineData("DeletedPackages/notes.json")]
+        public void Restore_refuses_paths_outside_DeletedPackages(string file)
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                box.Deleted("notes.json");
+                JSONNode r = Delete("{\"mode\":\"restore\",\"files\":[\"" + file + "\"]}");
+                Assert.Empty((JSONArray)r["moved"]);
+                Assert.Single((JSONArray)r["skipped"]);
+                Assert.True(box.OnDisk("AddonPackages/A.P.1.var"));
+                Assert.False(box.OnDisk("AllPackages/A.P.1.var"));
+            }
+        }
+
+        // Only the DeletedPackages guard stops this one: the file exists and its package is not installed.
+        [Theory]
+        [InlineData("DeletedPackages/../Custom/A.X.1.var")]
+        [InlineData("Custom/A.X.1.var")]
+        public void Restore_never_moves_a_var_from_outside_DeletedPackages(string file)
+        {
+            using (var box = new Sandbox())
+            {
+                File.WriteAllText(Path.Combine(box.Install.EnsureDir("Custom"), "A.X.1.var"), "var");
+                JSONNode r = Delete("{\"mode\":\"restore\",\"files\":[\"" + file + "\"]}");
+                Assert.Empty((JSONArray)r["moved"]);
+                Assert.True(box.OnDisk("Custom/A.X.1.var"));
+                Assert.False(box.OnDisk("AllPackages/A.X.1.var"));
+            }
+        }
+
         // The live status read calls into VaM (not reachable here); the live check covers the read itself.
         [Fact]
         public void Status_reports_auto_install()

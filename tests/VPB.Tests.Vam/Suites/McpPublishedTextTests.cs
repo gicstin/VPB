@@ -54,6 +54,13 @@ namespace VPB.Tests
             Assert.Contains("on demand when a scene", Tool("check_packages").DescriptionText);
         }
 
+        // The delete tool's name is the one a user gates: it must publish as destructive, not mutate.
+        [Fact]
+        public void Delete_packages_is_published_destructive()
+        {
+            Assert.Equal("destructive", Tool("delete_packages").Permission);
+        }
+
         // The read tool previews a delete, so a user can allow it freely and keep delete_packages on ask.
         [Fact]
         public void Check_packages_names_its_delete_preview()
@@ -98,9 +105,9 @@ namespace VPB.Tests
         }
 
         [Fact]
-        public void Seven_tools_are_published()
+        public void Eight_tools_are_published()
         {
-            Assert.Equal(7, AllTools().Count);
+            Assert.Equal(8, AllTools().Count);
         }
 
         [Fact]

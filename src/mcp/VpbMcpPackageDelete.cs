@@ -116,6 +116,135 @@ namespace VPB
             return VamMcpTools.Ok(c);
         }
 
+        internal const string BusyMessage = "VaM is refreshing its packages now; nothing was moved. Retry in a few seconds.";
+
+        /// <summary>
+        /// Moves packages into DeletedPackages with VPB's own rules and mover. A blocked package (locked,
+        /// missing, already deleted) is never moved; one the open scene uses only with force. One full
+        /// refresh after the moves, as VPB's toolbox delete does.
+        /// </summary>
+        internal static VamMcpTools.Result Delete(VamMcpTools.Args a)
+        {
+            if (VpbMcpPackageMoves.RefreshInProgress()) return VamMcpTools.Error(BusyMessage);
+            bool force = a.Has("force") && a.Bool("force");
+            string root = Directory.GetCurrentDirectory();
+            string dir = GalleryPanel.DeletedPackagesDir();
+            var moved = new JSONArray();
+            var skipped = new JSONArray();
+            var warned = new JSONArray();
+            var movedUids = new List<string>();
+            foreach (GalleryPanel.DeleteVerdict v in Classify(Unique((JSONArray)a.Node("packages"))))
+            {
+                if (v.Blocked != null) { skipped.Add(Skip(v.Package, null, v.Blocked)); continue; }
+                if (InUse(v) && !force) { skipped.Add(Skip(v.Package, null, InUseReason)); continue; }
+                string from, to;
+                if (!GalleryPanel.MovePackageToDeleted(v.Package, dir, out from, out to))
+                {
+                    skipped.Add(Skip(v.Package, null, "the move failed (see VaM's log)"));
+                    continue;
+                }
+                moved.Add(Move(v.Package, Relative(root, from), Relative(root, to)));
+                movedUids.Add(v.Package);
+                JSONArray w = Warnings(v);
+                if (w.Count > 0)
+                {
+                    var o = new JSONClass();
+                    o["package"] = v.Package;
+                    o["warnings"] = w;
+                    warned.Add(o);
+                }
+            }
+            if (movedUids.Count > 0)
+            {
+                try { AfterMove(movedUids); } catch (Exception ex) { LogUtil.LogError("[VPB] delete_packages gallery purge: " + ex.Message); }
+                VpbMcpPackageMoves.FullRefresh("delete_packages delete");
+            }
+            var c = new JSONClass();
+            c["moved"] = moved;
+            c["skipped"] = skipped;
+            c["warnings"] = warned;
+            c["refreshed"].AsBool = movedUids.Count > 0;
+            return VamMcpTools.Ok(c);
+        }
+
+        /// <summary>
+        /// Moves .var files out of DeletedPackages into AllPackages (VPB's library), under the package's
+        /// own name (a clash stamp is dropped). A package already present is skipped, never overwritten.
+        /// </summary>
+        internal static VamMcpTools.Result Restore(VamMcpTools.Args a)
+        {
+            if (VpbMcpPackageMoves.RefreshInProgress()) return VamMcpTools.Error(BusyMessage);
+            string root = Path.GetFullPath(Directory.GetCurrentDirectory());
+            string deletedRoot = Path.GetFullPath(GalleryPanel.DeletedPackagesDir()).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+            string library = Path.Combine(root, "AllPackages");
+            var moved = new JSONArray();
+            var skipped = new JSONArray();
+            foreach (string file in Unique((JSONArray)a.Node("files")))
+            {
+                string full;
+                try { full = Path.GetFullPath(Path.IsPathRooted(file) ? file : Path.Combine(root, file)); }
+                catch { skipped.Add(Skip(null, file, "not a valid path")); continue; }
+                if (!full.StartsWith(deletedRoot, StringComparison.OrdinalIgnoreCase)
+                    || !full.EndsWith(".var", StringComparison.OrdinalIgnoreCase))
+                {
+                    skipped.Add(Skip(null, file, "not a .var file in DeletedPackages (check_packages deleted lists them)"));
+                    continue;
+                }
+                if (!File.Exists(full)) { skipped.Add(Skip(null, file, "file not found")); continue; }
+                string pkg = PackageOfFile(Path.GetFileName(full));
+                string dest = Path.Combine(library, pkg + ".var");
+                if (Present(pkg) || File.Exists(dest))
+                {
+                    skipped.Add(Skip(pkg, file, "already installed (AddonPackages or AllPackages); nothing was overwritten"));
+                    continue;
+                }
+                try
+                {
+                    Directory.CreateDirectory(library);
+                    File.Move(full, dest);
+                }
+                catch (Exception ex)
+                {
+                    skipped.Add(Skip(pkg, file, "the move failed: " + ex.Message));
+                    continue;
+                }
+                moved.Add(Move(pkg, Relative(root, full), Relative(root, dest)));
+            }
+            if (moved.Count > 0) VpbMcpPackageMoves.FullRefresh("delete_packages restore");
+            var c = new JSONClass();
+            c["moved"] = moved;
+            c["skipped"] = skipped;
+            c["refreshed"].AsBool = moved.Count > 0;
+            if (moved.Count > 0)
+                c["note"] = "Restored to AllPackages (VPB's library, loaded on demand); load_packages load puts a package in AddonPackages.";
+            return VamMcpTools.Ok(c);
+        }
+
+        /// <summary>The package is on disk where VaM or VPB finds it (VPB's own resolver).</summary>
+        internal static Func<string, bool> Present = uid =>
+        {
+            string p = GalleryPanel.ResolveVarPathForUid(uid);
+            return !string.IsNullOrEmpty(p) && File.Exists(p);
+        };
+
+        private static JSONClass Skip(string package, string file, string reason)
+        {
+            var o = new JSONClass();
+            if (package != null) o["package"] = package;
+            if (file != null) o["file"] = file;
+            o["reason"] = reason;
+            return o;
+        }
+
+        private static JSONClass Move(string package, string from, string to)
+        {
+            var o = new JSONClass();
+            o["package"] = package;
+            o["from"] = from;
+            o["to"] = to;
+            return o;
+        }
+
         /// <summary>A path under the VaM root as 'Folder/File.var'.</summary>
         internal static string Relative(string vamRoot, string full)
         {
