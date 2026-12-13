@@ -1,0 +1,421 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using SimpleJSON;
+using VamMcpToolkit;
+using VPB.src.util;
+using Xunit;
+
+namespace VPB.Tests
+{
+    /// <summary>
+    /// import_from_scene atoms / import_atoms / import_cuas / undo_atoms: VPB's import sidebar's other-atom and
+    /// linked-CUA import, with its Remap Atom UIDs choice given as arguments. VPB's importers are seams here;
+    /// what is tested is the orchestration around them.
+    /// </summary>
+    [Collection(VamCollection.Name)]
+    public class McpSceneAtomsTests : IDisposable
+    {
+        private const string Scene = "Saves/scene/Donor.json";
+        private const string SceneJson = "{\"atoms\":[{\"id\":\"Anna\",\"type\":\"Person\",\"storables\":[]}]}";
+
+        private readonly HashSet<string> _live = new HashSet<string>(StringComparer.Ordinal) { "Person", "Lamp" };
+        private readonly List<VpbMcpSceneAtoms.AtomsRequest> _atomImports = new List<VpbMcpSceneAtoms.AtomsRequest>();
+        private readonly List<VpbMcpSceneAtoms.CuasRequest> _cuaImports = new List<VpbMcpSceneAtoms.CuasRequest>();
+        private readonly List<IEnumerator> _running = new List<IEnumerator>();
+        private readonly List<string> _removed = new List<string>();
+        private readonly Dictionary<string, object> _life = new Dictionary<string, object>(StringComparer.Ordinal);
+        private List<SceneAtomImporter.BrokenUidRef> _rows = new List<SceneAtomImporter.BrokenUidRef>();
+        private Func<HashSet<string>, List<SceneAtomImporter.BrokenUidRef>> _refsFor;
+        private readonly HashSet<string> _needs = new HashSet<string>(StringComparer.Ordinal);
+        private string[] _spawns = { "Lamp#2", "Toy" };
+        private string _busy;
+        private long _now = 1000;
+
+        public McpSceneAtomsTests(VamFixture vam)
+        {
+            VpbMcpWorker.Start = work => work();
+            VpbMcpWorker.Clock = () => _now;
+            VpbMcpSceneImport.ReadRaw = scene => scene == Scene ? new VpbMcpSceneImport.RawDonor { Text = SceneJson } : null;
+            VpbMcpSceneImport.AtomType = uid => uid == "Person" ? "Person" : _live.Contains(uid) ? "Cube" : null;
+            VpbMcpSceneImport.AtomIdentity = uid => Life(uid);
+            VpbMcpSceneAtoms.Enumerate = (scene, from) => new List<SceneAtomImporter.SceneAtomEntry>
+            {
+                new SceneAtomImporter.SceneAtomEntry { Id = "Lamp", Type = "InvisibleLight", UidCollision = true },
+                new SceneAtomImporter.SceneAtomEntry { Id = "Toy", Type = "CustomUnityAsset", LinksToPerson = from == "Anna" },
+                new SceneAtomImporter.SceneAtomEntry { Id = "Room", Type = "SubScene", SubSceneDescendantIds = new[] { "Room/Chair" } },
+            };
+            VpbMcpSceneAtoms.Cuas = (scene, from) => new List<CUAAtomImporter.CuaEntry>
+            {
+                new CUAAtomImporter.CuaEntry { Id = "Toy", LinksToPerson = from == "Anna" },
+                new CUAAtomImporter.CuaEntry { Id = "Sword", LinksToPerson = false },
+            };
+            _refsFor = ids => _rows;
+            VpbMcpSceneAtoms.Refs = (scene, ids, to) => _refsFor(ids);
+            VpbMcpSceneAtoms.Attention = rows => rows.FindAll(r => _needs.Contains(r.OriginalUid));
+            VpbMcpSceneAtoms.AutoReceivers = rows => Receivers("auto", rows);
+            VpbMcpSceneAtoms.Receivers = (rows, choices) => Receivers("chosen", rows);
+            VpbMcpSceneAtoms.ImportAtoms = req => { _atomImports.Add(req); return Spawn(); };
+            VpbMcpSceneAtoms.ImportCuas = req => { _cuaImports.Add(req); return Spawn(); };
+            VpbMcpSceneAtoms.RunCoroutine = e => _running.Add(e);
+            VpbMcpSceneAtoms.LiveUids = () => new HashSet<string>(_live, StringComparer.Ordinal);
+            VpbMcpSceneAtoms.RemoveAtom = uid => { _removed.Add(uid); return _live.Remove(uid); };
+            VpbMcpSceneAtoms.Busy = () => _busy;
+            VpbMcpSceneAtoms.Forget();
+        }
+
+        public void Dispose()
+        {
+            VpbMcpWorker.Start = VpbMcpWorker.Pool;
+            VpbMcpWorker.Clock = VpbMcpWorker.Monotonic;
+            VpbMcpSceneImport.ResetSeams();
+            VpbMcpSceneAtoms.ResetSeams();
+        }
+
+        private object Life(string uid)
+        {
+            if (!_live.Contains(uid)) return null;
+            object t;
+            if (!_life.TryGetValue(uid, out t)) { t = new object(); _life[uid] = t; }
+            return t;
+        }
+
+        private static Dictionary<string, Dictionary<string, string>> Receivers(string tag, List<SceneAtomImporter.BrokenUidRef> rows)
+        {
+            var d = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+            foreach (SceneAtomImporter.BrokenUidRef r in rows)
+                d[r.OriginalUid] = new Dictionary<string, string> { { "plugin#0_X", tag } };
+            return d;
+        }
+
+        private IEnumerator Spawn()
+        {
+            yield return null;
+            foreach (string uid in _spawns) _live.Add(uid);
+        }
+
+        private static SceneAtomImporter.BrokenUidRef Row(string uid, string suggested, bool canCreate)
+        {
+            return new SceneAtomImporter.BrokenUidRef { OriginalUid = uid, SourceType = "Person", SuggestedLiveUid = suggested, CanCreateFromSource = canCreate };
+        }
+
+        private void Finish()
+        {
+            foreach (IEnumerator e in _running.ToArray()) Drive(e);
+        }
+
+        private static void Drive(IEnumerator e)
+        {
+            while (e.MoveNext())
+            {
+                var inner = e.Current as IEnumerator;
+                if (inner != null) Drive(inner);
+            }
+        }
+
+        private static VamMcpTools.Result Call(string json)
+        {
+            return VpbMcpSceneImport.Run(new VamMcpTools.Args((JSONClass)JSON.Parse(json)));
+        }
+
+        private static VamMcpTools.Job Start(string json)
+        {
+            return VpbMcpSceneImport.Start(new VamMcpTools.Args((JSONClass)JSON.Parse(json)));
+        }
+
+        private static JSONNode Ok(string json)
+        {
+            return McpResultCheck.Ok((t, j) => Call(j), t => VpbMcpSceneImport.OutputSchemaOf(), VpbMcpSceneImport.Tool, json);
+        }
+
+        /// <summary>Starts a call, lets VPB's import finish, and returns the answer.</summary>
+        private VamMcpTools.Result Import(string args)
+        {
+            VamMcpTools.Job job = Start("{\"scene\":\"" + Scene + "\"," + args + "}");
+            VamMcpTools.Result r = job.Step();
+            if (r != null) return r;
+            Finish();
+            r = job.Step();
+            Assert.NotNull(r);
+            return r;
+        }
+
+        // ---- atoms ----
+
+        [Fact]
+        public void Atoms_lists_the_scenes_other_atoms_and_its_cuas_as_vpbs_sidebar_does()
+        {
+            JSONNode r = Ok("{\"mode\":\"atoms\",\"scene\":\"" + Scene + "\",\"from\":\"Anna\"}");
+            Assert.Equal(3, r["atoms"].Count);
+            Assert.Equal("Lamp", r["atoms"][0]["id"].Value);
+            Assert.True(r["atoms"][0]["uidTaken"].AsBool);
+            Assert.True(r["atoms"][1]["linksToPerson"].AsBool);
+            Assert.Equal("Room/Chair", r["atoms"][2]["subSceneChildren"][0].Value);
+            Assert.Equal(2, r["cuas"].Count);
+            Assert.True(r["cuas"][0]["linksToPerson"].AsBool);
+            Assert.False(r["cuas"][1]["linksToPerson"].AsBool);
+        }
+
+        // ---- import_atoms ----
+
+        [Fact]
+        public void Import_atoms_takes_every_listed_atom_with_the_sidebars_defaults()
+        {
+            VamMcpTools.Result r = Import("\"mode\":\"import_atoms\"");
+            Assert.Equal("ok", r.Status);
+            VpbMcpSceneAtoms.AtomsRequest req = Assert.Single(_atomImports);
+            Assert.Equal(new[] { "Lamp", "Room", "Toy" }, Sorted(req.Ids));
+            Assert.True(req.Relative);
+            Assert.True(req.SkipExisting);
+            Assert.Null(req.From);
+            Assert.Null(req.To);
+        }
+
+        [Fact]
+        public void The_answer_lists_the_atoms_the_import_added()
+        {
+            VamMcpTools.Result r = Import("\"mode\":\"import_atoms\",\"atoms\":[\"Lamp\",\"Toy\"],\"from\":\"Anna\",\"to\":\"Person\",\"relativeToPerson\":false,\"skipExisting\":false");
+            Assert.Equal("ok", r.Status);
+            Assert.Equal(new[] { "Lamp#2", "Toy" }, Sorted(r.Content["added"]));
+            VpbMcpSceneAtoms.AtomsRequest req = _atomImports[0];
+            Assert.Equal("Anna", req.From);
+            Assert.Equal("Person", req.To);
+            Assert.False(req.Relative);
+            Assert.False(req.SkipExisting);
+        }
+
+        [Fact]
+        public void An_atom_the_scene_does_not_list_is_refused_and_nothing_imported()
+        {
+            VamMcpTools.Result r = Import("\"mode\":\"import_atoms\",\"atoms\":[\"Lamp\",\"Nope\"]");
+            Assert.Equal("error", r.Status);
+            Assert.Contains("Nope", r.Message);
+            Assert.Empty(_atomImports);
+        }
+
+        [Fact]
+        public void From_without_to_is_refused_before_the_scene_is_read()
+        {
+            bool read = false;
+            VpbMcpSceneImport.ReadRaw = scene => { read = true; return null; };
+            Assert.Equal("error", Call("{\"mode\":\"import_atoms\",\"scene\":\"" + Scene + "\",\"from\":\"Anna\"}").Status);
+            Assert.Equal("error", Call("{\"mode\":\"import_atoms\",\"scene\":\"" + Scene + "\",\"to\":\"Person\"}").Status);
+            Assert.False(read);
+        }
+
+        [Fact]
+        public void A_busy_vpb_or_vam_refuses_and_imports_nothing()
+        {
+            _busy = "VaM is loading a scene";
+            VamMcpTools.Result r = Import("\"mode\":\"import_atoms\"");
+            Assert.Equal("error", r.Status);
+            Assert.Contains("loading", r.Message);
+            Assert.Empty(_atomImports);
+        }
+
+        [Fact]
+        public void References_that_resolve_as_is_import_with_vpbs_auto_receiver_map_and_no_uid_map()
+        {
+            _rows.Add(Row("Person", "Person", false));
+            Assert.Equal("ok", Import("\"mode\":\"import_atoms\"").Status);
+            VpbMcpSceneAtoms.AtomsRequest req = _atomImports[0];
+            Assert.Null(req.UidRemap);
+            Assert.Equal("auto", req.ReceiverRemap["Person"]["plugin#0_X"]);
+        }
+
+        [Fact]
+        public void References_needing_a_choice_are_refused_by_name_without_remap_or_acceptSuggested()
+        {
+            _rows.Add(Row("Anna", "Person", true));
+            _needs.Add("Anna");
+            VamMcpTools.Result r = Import("\"mode\":\"import_atoms\"");
+            Assert.Equal("error", r.Status);
+            Assert.Contains("Anna", r.Message);
+            Assert.Contains("acceptSuggested", r.Message);
+            Assert.Empty(_atomImports);
+        }
+
+        [Fact]
+        public void AcceptSuggested_takes_the_remap_dialogs_prefilled_choices()
+        {
+            _rows.Add(Row("Anna", "Person", true));          // a live suggestion: remapped
+            _rows.Add(Row("Stool", null, true));             // only in the donor: created with the import
+            _rows.Add(Row("Gone", null, false));             // neither: left as it is
+            _needs.UnionWith(new[] { "Anna", "Stool", "Gone" });
+            Assert.Equal("ok", Import("\"mode\":\"import_atoms\",\"acceptSuggested\":true").Status);
+            VpbMcpSceneAtoms.AtomsRequest req = Assert.Single(_atomImports);
+            Assert.Equal("Person", req.UidRemap["Anna"]);
+            Assert.False(req.UidRemap.ContainsKey("Stool"));
+            Assert.False(req.UidRemap.ContainsKey("Gone"));
+            Assert.Contains("Stool", req.Ids);
+            Assert.Equal("chosen", req.ReceiverRemap["Anna"]["plugin#0_X"]);
+        }
+
+        [Fact]
+        public void Remap_chooses_per_reference_over_the_defaults()
+        {
+            _rows.Add(Row("Anna", "Person", true));
+            _rows.Add(Row("Stool", null, true));
+            _needs.UnionWith(new[] { "Anna", "Stool" });
+            Assert.Equal("ok", Import("\"mode\":\"import_atoms\",\"remap\":{\"Anna\":\"Lamp\",\"Stool\":\"skip\"}").Status);
+            VpbMcpSceneAtoms.AtomsRequest req = _atomImports[0];
+            Assert.Equal("Lamp", req.UidRemap["Anna"]);
+            Assert.DoesNotContain("Stool", req.Ids);
+        }
+
+        [Fact]
+        public void A_remap_that_is_not_a_reference_or_names_no_live_atom_is_refused()
+        {
+            _rows.Add(Row("Anna", "Person", true));
+            _needs.Add("Anna");
+            VamMcpTools.Result notARef = Import("\"mode\":\"import_atoms\",\"remap\":{\"Anna\":\"Person\",\"Bob\":\"Person\"}");
+            Assert.Equal("error", notARef.Status);
+            Assert.Contains("Bob", notARef.Message);
+            VamMcpTools.Result noAtom = Import("\"mode\":\"import_atoms\",\"remap\":{\"Anna\":\"Nobody\"}");
+            Assert.Equal("error", noAtom.Status);
+            Assert.Contains("Nobody", noAtom.Message);
+            VamMcpTools.Result cannotCreate = Import("\"mode\":\"import_atoms\",\"remap\":{\"Anna\":\"create\"}");
+            Assert.Equal("ok", cannotCreate.Status); // Anna can be created from the donor
+            Assert.Empty(new List<string>(_removed));
+        }
+
+        [Fact]
+        public void An_atom_created_for_a_reference_has_its_own_references_checked_in_a_second_pass()
+        {
+            _rows.Add(Row("Stool", null, true));
+            _needs.Add("Stool");
+            var second = new List<SceneAtomImporter.BrokenUidRef> { Row("Stool", null, true), Row("Rug", null, true) };
+            _refsFor = ids => ids.Contains("Stool") ? second : _rows;
+            VamMcpTools.Result refused = Import("\"mode\":\"import_atoms\",\"remap\":{\"Stool\":\"create\"}");
+            Assert.Equal("ok", refused.Status); // Rug resolves as-is (not needing attention): auto receivers
+            VpbMcpSceneAtoms.AtomsRequest req = _atomImports[0];
+            Assert.Contains("Stool", req.Ids);
+            Assert.Equal("auto", req.ReceiverRemap["Rug"]["plugin#0_X"]);
+
+            _atomImports.Clear();
+            _needs.Add("Rug");
+            VamMcpTools.Result r = Import("\"mode\":\"import_atoms\",\"remap\":{\"Stool\":\"create\"}");
+            Assert.Equal("error", r.Status);
+            Assert.Contains("Rug", r.Message);
+            Assert.Empty(_atomImports);
+        }
+
+        [Fact]
+        public void A_slow_import_answers_pending_after_30_seconds_and_still_records_what_it_added()
+        {
+            VamMcpTools.Job job = Start("{\"mode\":\"import_atoms\",\"scene\":\"" + Scene + "\"}");
+            Assert.Null(job.Step());
+            _now += 30001;
+            VamMcpTools.Result r = job.Step();
+            Assert.Equal("ok", r.Status);
+            Assert.True(r.Content["pending"].AsBool);
+            Assert.Equal("error", Call("{\"mode\":\"undo_atoms\"}").Status); // still importing
+            Finish();
+            JSONNode u = Ok("{\"mode\":\"undo_atoms\"}");
+            Assert.Equal(new[] { "Lamp#2", "Toy" }, Sorted(u["removed"]));
+        }
+
+        [Fact]
+        public void An_import_that_throws_ends_with_what_it_added_and_frees_the_next_import()
+        {
+            bool vpbFinallyRan = false;
+            VpbMcpSceneAtoms.ImportAtoms = req => Throwing(() => vpbFinallyRan = true);
+            VamMcpTools.Result r = Import("\"mode\":\"import_atoms\"");
+            Assert.Equal("ok", r.Status);
+            Assert.Contains("boom", r.Content["failed"].Value);
+            Assert.Equal(new[] { "Lamp#2" }, Sorted(r.Content["added"]));
+            Assert.True(vpbFinallyRan);           // VPB's own running flag is reset in its finally
+            JSONNode u = Ok("{\"mode\":\"undo_atoms\"}");
+            Assert.Equal(new[] { "Lamp#2" }, Sorted(u["removed"]));
+            VpbMcpSceneAtoms.ImportAtoms = req => { _atomImports.Add(req); return Spawn(); };
+            Assert.Equal("ok", Import("\"mode\":\"import_atoms\"").Status);
+        }
+
+        private IEnumerator Throwing(Action onFinally)
+        {
+            try
+            {
+                yield return Inner();
+            }
+            finally { onFinally(); }
+        }
+
+        private IEnumerator Inner()
+        {
+            _live.Add("Lamp#2");
+            yield return null;
+            throw new InvalidOperationException("boom");
+        }
+
+        // ---- undo_atoms ----
+
+        [Fact]
+        public void Undo_atoms_removes_only_added_atoms_that_are_still_the_same_atom()
+        {
+            Assert.Equal("ok", Import("\"mode\":\"import_atoms\"").Status);
+            _live.Remove("Toy");                 // the user removed it
+            _life.Remove("Lamp#2");              // pooled and reused for another atom: a new life
+            JSONNode u = Ok("{\"mode\":\"undo_atoms\"}");
+            Assert.Empty(u["removed"].AsArray);
+            Assert.Equal(new[] { "Lamp#2", "Toy" }, Sorted(u["gone"]));
+            Assert.Empty(_removed);
+            Assert.Equal("error", Call("{\"mode\":\"undo_atoms\"}").Status); // nothing left to undo
+        }
+
+        [Fact]
+        public void Undo_atoms_with_nothing_imported_is_refused()
+        {
+            Assert.Equal("error", Call("{\"mode\":\"undo_atoms\"}").Status);
+        }
+
+        // ---- import_cuas ----
+
+        [Fact]
+        public void Import_cuas_merges_every_linked_cua_by_default_and_removes_nothing()
+        {
+            _spawns = new[] { "Toy" };
+            VamMcpTools.Result r = Import("\"mode\":\"import_cuas\",\"from\":\"Anna\",\"to\":\"Person\"");
+            Assert.Equal("ok", r.Status);
+            VpbMcpSceneAtoms.CuasRequest req = Assert.Single(_cuaImports);
+            Assert.Null(req.Ids);
+            Assert.True(req.Relative);
+            Assert.Equal("Anna", req.From);
+            Assert.Equal("Person", req.To);
+            Assert.Equal(new[] { "Toy" }, Sorted(r.Content["added"]));
+            Assert.Empty(_removed);
+        }
+
+        [Fact]
+        public void Import_cuas_refuses_a_cua_the_scene_lacks_and_a_target_that_is_not_a_person()
+        {
+            VamMcpTools.Result missing = Import("\"mode\":\"import_cuas\",\"from\":\"Anna\",\"to\":\"Person\",\"cuas\":[\"Toy\",\"Cape\"]");
+            Assert.Equal("error", missing.Status);
+            Assert.Contains("Cape", missing.Message);
+            Assert.Equal("error", Call("{\"mode\":\"import_cuas\",\"scene\":\"" + Scene + "\",\"from\":\"Anna\",\"to\":\"Lamp\"}").Status);
+            Assert.Empty(_cuaImports);
+        }
+
+        [Fact]
+        public void Import_cuas_takes_the_chosen_ones()
+        {
+            Assert.Equal("ok", Import("\"mode\":\"import_cuas\",\"from\":\"Anna\",\"to\":\"Person\",\"cuas\":[\"Sword\"],\"relativeToPerson\":false").Status);
+            Assert.Equal(new[] { "Sword" }, Sorted(_cuaImports[0].Ids));
+            Assert.False(_cuaImports[0].Relative);
+        }
+
+        private static string[] Sorted(IEnumerable<string> items)
+        {
+            var l = new List<string>(items);
+            l.Sort(StringComparer.Ordinal);
+            return l.ToArray();
+        }
+
+        private static string[] Sorted(JSONNode arr)
+        {
+            var l = new List<string>();
+            foreach (JSONNode n in arr.AsArray) l.Add(n.Value);
+            l.Sort(StringComparer.Ordinal);
+            return l.ToArray();
+        }
+    }
+}

@@ -132,7 +132,7 @@ namespace VPB
         }
 
         /// <summary>The scene's Person atoms by the id VPB's picker gives them ("Person_" + index when unnamed).</summary>
-        private static List<string> People(JSONClass scene)
+        internal static List<string> People(JSONClass scene)
         {
             var people = new List<string>();
             JSONArray atoms = scene["atoms"] as JSONArray;
@@ -182,23 +182,25 @@ namespace VPB
         /// Reads the donor scene's text on the main thread (VaM's file entries) and parses it on a worker, as
         /// VPB's import sidebar does (ImportSceneJsonLoadRoutine), then runs the mode's work on the main thread.
         /// </summary>
-        private sealed class DonorJob : VamMcpTools.Job
+        internal sealed class DonorJob : VamMcpTools.Job
         {
             internal const long MaxParseMs = 60000;
             private readonly string m_Scene;
-            private readonly Func<Donor, VamMcpTools.Result> m_Then;
+            private readonly Func<Donor, VamMcpTools.Job> m_Then;
+            private VamMcpTools.Job m_Inner;
             private readonly object m_Lock = new object();
             private RawDonor m_Raw;
             private bool m_Started, m_Parsed;
             private JSONClass m_Json;
             private long m_StartMs;
 
-            internal DonorJob(string scene, Func<Donor, VamMcpTools.Result> then) { m_Scene = scene; m_Then = then; }
+            internal DonorJob(string scene, Func<Donor, VamMcpTools.Job> then) { m_Scene = scene; m_Then = then; }
 
             public override int MaxSteps { get { return int.MaxValue; } }
 
             public override VamMcpTools.Result Step()
             {
+                if (m_Inner != null) return m_Inner.Step();
                 if (!m_Started)
                 {
                     m_Started = true;
@@ -224,13 +226,14 @@ namespace VPB
                     return null;
                 }
                 if (scene == null) return Unreadable(m_Scene);
-                return m_Then(new Donor { Scene = scene, Entry = m_Raw.Entry, HostUid = m_Raw.HostUid });
+                m_Inner = m_Then(new Donor { Scene = scene, Entry = m_Raw.Entry, HostUid = m_Raw.HostUid });
+                return m_Inner.Step();
             }
         }
 
         private static VamMcpTools.Job PeopleStart(VamMcpTools.Args a)
         {
-            return new DonorJob(a.Str("scene"), d => PeopleIn(a, d));
+            return new DonorJob(a.Str("scene"), d => Done(PeopleIn(a, d)));
         }
 
         private static VamMcpTools.Result PeopleIn(VamMcpTools.Args a, Donor d)
@@ -256,8 +259,39 @@ namespace VPB
             // Refuse a bad call before reading a large scene.
             VamMcpTools.Result error = WantedParts(a, new HashSet<string>(StringComparer.Ordinal)) ?? Person(a.Str("to"));
             if (error != null) return new VpbMcpModeTool.DoneJob(error);
-            return new DonorJob(a.Str("scene"), d => Import(a, d));
+            return new DonorJob(a.Str("scene"), d => Done(Import(a, d)));
         }
+
+        private static VamMcpTools.Job Done(VamMcpTools.Result r) { return new VpbMcpModeTool.DoneJob(r); }
+
+        private static VamMcpTools.Job AtomsStart(VamMcpTools.Args a)
+        {
+            return new DonorJob(a.Str("scene"), d => Done(VpbMcpSceneAtoms.List(a, d)));
+        }
+
+        private static VamMcpTools.Job ImportAtomsStart(VamMcpTools.Args a)
+        {
+            // Refuse a bad call before reading a large scene.
+            if (a.Has("from") != a.Has("to"))
+                return Done(VamMcpTools.Error("'from' and 'to' go together: the donor person and the open scene's person "
+                    + "the atoms are placed relative to (CUAs among the atoms need both)"));
+            if (a.Has("to"))
+            {
+                VamMcpTools.Result error = Person(a.Str("to"));
+                if (error != null) return Done(error);
+            }
+            return new DonorJob(a.Str("scene"), d => VpbMcpSceneAtoms.StartAtoms(a, d));
+        }
+
+        private static VamMcpTools.Job ImportCuasStart(VamMcpTools.Args a)
+        {
+            VamMcpTools.Result error = Person(a.Str("to"));
+            if (error != null) return Done(error);
+            return new DonorJob(a.Str("scene"), d => VpbMcpSceneAtoms.StartCuas(a, d));
+        }
+
+        /// <summary>A Person atom's name in the open scene, or why not.</summary>
+        internal static VamMcpTools.Result PersonProblem(string to) { return Person(to); }
 
         private static VamMcpTools.Result WantedParts(VamMcpTools.Args a, HashSet<string> wanted)
         {
@@ -352,7 +386,15 @@ namespace VPB
             new VpbMcpModeTool.Mode("import", new[] { "scene", "from", "to", "parts" }, new[] { "mergeClothingAndHair" },
                 (Func<VamMcpTools.Args, VamMcpTools.Job>)ImportStart),
             new VpbMcpModeTool.Mode("undo", new[] { "to" }, new string[0], Undo),
-        }, new[] { "scene", "from", "to", "parts", "mergeClothingAndHair" }, ValueProblem);
+            new VpbMcpModeTool.Mode("atoms", new[] { "scene" }, new[] { "from" }, (Func<VamMcpTools.Args, VamMcpTools.Job>)AtomsStart),
+            new VpbMcpModeTool.Mode("import_atoms", new[] { "scene" },
+                new[] { "atoms", "from", "to", "relativeToPerson", "skipExisting", "remap", "acceptSuggested" },
+                (Func<VamMcpTools.Args, VamMcpTools.Job>)ImportAtomsStart),
+            new VpbMcpModeTool.Mode("import_cuas", new[] { "scene", "from", "to" }, new[] { "cuas", "relativeToPerson" },
+                (Func<VamMcpTools.Args, VamMcpTools.Job>)ImportCuasStart),
+            new VpbMcpModeTool.Mode("undo_atoms", new string[0], new string[0], VpbMcpSceneAtoms.Undo),
+        }, new[] { "scene", "from", "to", "parts", "mergeClothingAndHair", "atoms", "cuas", "relativeToPerson", "skipExisting",
+            "remap", "acceptSuggested" }, ValueProblem);
 
         internal static VamMcpTools.Result Run(VamMcpTools.Args a) { return Modes.RunToEnd(a); }
 
@@ -360,10 +402,28 @@ namespace VPB
 
         private static string ValueProblem(string arg, VamMcpTools.Args a)
         {
-            if (arg == "mergeClothingAndHair")
+            if (arg == "mergeClothingAndHair" || arg == "relativeToPerson" || arg == "skipExisting" || arg == "acceptSuggested")
             {
                 string b = a.Node(arg).Value;
-                return b == "true" || b == "false" ? null : "'mergeClothingAndHair' must be true or false";
+                return b == "true" || b == "false" ? null : "'" + arg + "' must be true or false";
+            }
+            if (arg == "atoms" || arg == "cuas")
+            {
+                JSONArray list = a.Node(arg) as JSONArray;
+                if (list == null || list.Count < 1) return "'" + arg + "' must name 1 or more atoms";
+                foreach (JSONNode n in list)
+                    if (n == null || n is JSONClass || n is JSONArray || string.IsNullOrEmpty(n.Value))
+                        return "'" + arg + "' must hold only atom ids";
+                return null;
+            }
+            if (arg == "remap")
+            {
+                JSONClass map = a.Node(arg) as JSONClass;
+                if (map == null || map.Count < 1) return "'remap' must be an object of {donor atom id: live atom id, 'create' or 'skip'}";
+                foreach (KeyValuePair<string, JSONNode> kv in map)
+                    if (kv.Value == null || kv.Value is JSONClass || kv.Value is JSONArray || string.IsNullOrEmpty(kv.Value.Value))
+                        return "'remap' values must be a live atom id, 'create' or 'skip'";
+                return null;
             }
             if (arg == "parts")
             {
@@ -379,8 +439,14 @@ namespace VPB
 
         private static int ArgType(string arg)
         {
-            return arg == "parts" ? VamMcpTools.ArgType.Array
-                : arg == "mergeClothingAndHair" ? VamMcpTools.ArgType.Boolean : VamMcpTools.ArgType.String;
+            switch (arg)
+            {
+                case "parts": case "atoms": case "cuas": return VamMcpTools.ArgType.Array;
+                case "remap": return VamMcpTools.ArgType.Object;
+                case "mergeClothingAndHair": case "relativeToPerson": case "skipExisting": case "acceptSuggested":
+                    return VamMcpTools.ArgType.Boolean;
+                default: return VamMcpTools.ArgType.String;
+            }
         }
 
         private static string ArgDescription(string arg)
@@ -388,8 +454,16 @@ namespace VPB
             switch (arg)
             {
                 case "scene": return "The donor scene: 'Saves/scene/<name>.json' or 'Creator.Package.<version>:/Saves/scene/<name>.json'.";
-                case "from": return "The donor Person's id in that scene, as people lists it.";
+                case "from": return "The donor Person's id in that scene, as people lists it (import_atoms: with 'to').";
                 case "to": return "A Person atom's name in the open scene, e.g. 'Person'.";
+                case "atoms": return "import_atoms: donor atom ids, as atoms lists them (default all).";
+                case "cuas": return "import_cuas: CUA ids, as atoms lists them (default every CUA linked to 'from').";
+                case "relativeToPerson": return "Place them relative to 'to' as they were to 'from' (default true, as VPB).";
+                case "skipExisting": return "import_atoms: skip an atom whose id the open scene has (default true); "
+                    + "false adds it renamed '<id>#2'.";
+                case "remap": return "import_atoms: for a reference VPB asks about, {donor id: a live atom id, 'create' "
+                    + "(import it too) or 'skip' (leave the reference)}.";
+                case "acceptSuggested": return "import_atoms: take VPB's pre-filled Remap Atom UIDs choices for the rest.";
                 case "parts": return "What to take: " + string.Join(", ", Parts) + ".";
                 case "mergeClothingAndHair": return "clothing / hair: add to what the person wears instead of replacing it (default false).";
                 default: return "";
@@ -404,9 +478,11 @@ namespace VPB
                     "VPB's import sidebar without its UI. people: the Person atoms of a scene on disk. import: "
                     + "apply a donor Person's parts to a person in the open scene, as the sidebar's Apply does "
                     + "(appearance, skin, morphs, clothing, hair, breast and glute physics, plugins; pose last, once "
-                    + "the person has settled). VPB snapshots the person first; undo puts back the look, clothing "
-                    + "and hair (not pose, plugins or physics). Answers when VaM starts loading. Other atoms and "
-                    + "linked CUAs stay in the sidebar.")
+                    + "settled); undo puts back the look, clothing and hair. atoms: the scene's other atoms and CUAs. "
+                    + "import_atoms: add them (default all); references VPB would ask about (its Remap Atom UIDs) "
+                    + "are refused by name until remap or acceptSuggested decides them. import_cuas: add CUAs linked "
+                    + "to the donor person onto 'to' (merge; nothing removed). undo_atoms: remove what the last "
+                    + "import_atoms / import_cuas added.")
                 .Mutate(), ArgType, ArgDescription, OutputSchemaOf());
         }
 
@@ -414,7 +490,12 @@ namespace VPB
         {
             const string S = VpbMcpTagTools.SchemaString, B = VpbMcpTagTools.SchemaBoolean;
             return VpbMcpTagTools.Obj("scene", S, "people", VpbMcpTagTools.StringList, "from", S, "to", S,
-                "parts", VpbMcpTagTools.StringList, "skipped", VpbMcpTagTools.StringList, "poseQueued", B, "undo", S, "note", S, "undone", B);
+                "parts", VpbMcpTagTools.StringList, "skipped", VpbMcpTagTools.StringList, "poseQueued", B, "undo", S, "note", S, "undone", B,
+                "atoms", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("id", S, "type", S, "linksToPerson", B, "uidTaken", B,
+                    "subSceneChildren", VpbMcpTagTools.StringList)),
+                "cuas", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("id", S, "linksToPerson", B)),
+                "imported", VpbMcpTagTools.StringList, "added", VpbMcpTagTools.StringList, "pending", B, "failed", S,
+                "remapped", VpbMcpTagTools.SchemaAny, "removed", VpbMcpTagTools.StringList, "gone", VpbMcpTagTools.StringList);
         }
     }
 }

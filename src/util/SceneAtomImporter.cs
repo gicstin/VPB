@@ -39,6 +39,8 @@ namespace VPB.src.util
         public const string CreateNewUidSentinel = "__vpb_create_new__";
 
         private static bool s_importRunning;
+        /// <summary>True while an atom import runs (a second one waits for it).</summary>
+        internal static bool IsImportRunning { get { return s_importRunning; } }
 
         private static void LogAtom(string msg)
         {
