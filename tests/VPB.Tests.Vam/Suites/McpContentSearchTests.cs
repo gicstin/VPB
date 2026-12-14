@@ -36,6 +36,26 @@ namespace VPB.Tests
             public void Dispose() { VpbMcpContentSources.Rows = _previous; }
         }
 
+        // Final review (pre-existing, same class as B M-2): VaM resolves a package entry case-insensitively, so
+        // the item row (its ratings join and hide lookup) uses VPB's own spelling, not the caller's.
+        [Fact]
+        public void An_item_looked_up_in_another_case_carries_vpbs_own_address()
+        {
+            const string pkg = "Creator.Pack.1", path = "Saves/scene/Canon.json";
+            Func<string, VarFileEntry> previous = VpbMcpContentSources.ItemEntry;
+            VpbMcpContentSources.ItemEntry = r => string.Equals(r.Replace("://", ":/"), pkg + ":/" + path,
+                StringComparison.OrdinalIgnoreCase) ? new VarFileEntry(pkg, path, DateTime.UtcNow, 1, "", "", 0) : null;
+            try
+            {
+                ContentRow row = VpbMcpContentSources.LiveItem("creator.pack.1:/saves/scene/canon.json");
+                Assert.NotNull(row);
+                Assert.Equal(pkg + ":/" + path, row.Ref);
+                Assert.Equal("Canon.json", row.Name);
+                Assert.Equal("Creator", row.Creator);
+            }
+            finally { VpbMcpContentSources.ItemEntry = previous; }
+        }
+
         private static ContentRow Row(string reference, int rating = 0, bool hidden = false, int uses = 0,
             long lastUsed = 0, long date = 0, bool loaded = true, params string[] tags)
         {

@@ -221,6 +221,27 @@ namespace VPB.Tests
             Assert.Equal(4, _reads);
         }
 
+        // Final review N10: work the user starts in VPB's panel while a reading walks the cache, ending before
+        // the next check_cache, left the reading (sizes from mid-work) kept for up to 10 minutes.
+        [Fact]
+        public void A_reading_that_vpb_work_began_during_is_read_again()
+        {
+            VpbMcpCache.ReadSizes = () =>
+            {
+                _reads++;
+                if (_reads == 1) _texturesBusy = true;    // VPB's batch starts while the cache is being walked
+                return new VpbMcpCache.Sizes { NativeBytes = 3000, ZstdBytes = 1000, Compressible = 4 };
+            };
+            CheckCache("{\"mode\":\"status\"}");
+            _texturesBusy = false;                        // and ends before the agent's next call
+            int before = _reads;
+            CheckCache("{\"mode\":\"status\"}");
+            Assert.True(_reads > before, "the reading from during the work was kept");
+            int after = _reads;
+            CheckCache("{\"mode\":\"status\"}");
+            Assert.Equal(after, _reads);                  // a reading with no work around it is kept
+        }
+
         // ---- cache_textures ----
 
         [Fact]

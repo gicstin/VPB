@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using SimpleJSON;
@@ -30,9 +30,23 @@ namespace VPB.Tests
         private readonly HashSet<string> _needs = new HashSet<string>(StringComparer.Ordinal);
         private string[] _spawns = { "Lamp#2", "Toy" };
         private string _busy;
+        private readonly HashSet<string> _collides = new HashSet<string>(StringComparer.Ordinal);
+        private bool _vpbImporting;          // VPB's own importer flag (SceneAtomImporter.IsImportRunning)
+
+        /// <summary>VPB's import as its own flag sees it: set while it runs, cleared in its finally.</summary>
+        private IEnumerator VpbImportSettingItsFlag()
+        {
+            _vpbImporting = true;
+            try
+            {
+                yield return null;
+                yield return null;
+            }
+            finally { _vpbImporting = false; }
+        }
         private bool _loading;
         private Func<bool> _wasLoading;
-        private Action _duringImport;
+        private Action _duringImport, _afterSpawn;
         private readonly List<string> _logged = new List<string>();
         private long _now = 1000;
 
@@ -47,7 +61,7 @@ namespace VPB.Tests
             {
                 new SceneAtomImporter.SceneAtomEntry { Id = "Lamp", Type = "InvisibleLight", UidCollision = true },
                 new SceneAtomImporter.SceneAtomEntry { Id = "Toy", Type = "CustomUnityAsset", LinksToPerson = from == "Anna" },
-                new SceneAtomImporter.SceneAtomEntry { Id = "Room", Type = "SubScene", SubSceneDescendantIds = new[] { "Room/Chair" } },
+                new SceneAtomImporter.SceneAtomEntry { Id = "Room", Type = "SubScene", SubSceneDescendantIds = new[] { "Room/Chair" }, UidCollision = _collides.Contains("Room") },
             };
             VpbMcpSceneAtoms.Cuas = (scene, from) => new List<CUAAtomImporter.CuaEntry>
             {
@@ -59,15 +73,15 @@ namespace VPB.Tests
             VpbMcpSceneAtoms.Attention = rows => rows.FindAll(r => _needs.Contains(r.OriginalUid));
             VpbMcpSceneAtoms.AutoReceivers = rows => Receivers("auto", rows);
             VpbMcpSceneAtoms.Receivers = (rows, choices) => Receivers("chosen", rows);
-            VpbMcpSceneAtoms.ImportAtoms = req => { _atomImports.Add(req); return Spawn(req.Sink); };
-            VpbMcpSceneAtoms.ImportCuas = req => { _cuaImports.Add(req); return Spawn(req.Sink); };
+            VpbMcpSceneAtoms.ImportAtoms = req => { _atomImports.Add(req); return Spawn(); };
+            VpbMcpSceneAtoms.ImportCuas = req => { _cuaImports.Add(req); return Spawn(); };
             VpbMcpSceneAtoms.LogError = m => _logged.Add(m);
             _wasLoading = VpbMcpAtomLife.SceneLoading;
             VpbMcpAtomLife.SceneLoading = () => _loading;
             VpbMcpSceneAtoms.RunCoroutine = e => _running.Add(e);
             VpbMcpSceneAtoms.LiveUids = () => new HashSet<string>(_live, StringComparer.Ordinal);
             VpbMcpSceneAtoms.RemoveAtom = uid => { _removed.Add(uid); return _live.Remove(uid); };
-            VpbMcpSceneAtoms.Busy = () => _busy;
+            VpbMcpSceneAtoms.Busy = () => _busy ?? (_vpbImporting ? "VPB is importing" : null);
             VpbMcpSceneAtoms.Forget();
         }
 
@@ -96,16 +110,20 @@ namespace VPB.Tests
             return d;
         }
 
-        /// <summary>VPB's import: a frame, then its atoms, each reported to the live-id sink as VPB does.</summary>
-        private IEnumerator Spawn(Dictionary<string, string> sink)
+        /// <summary>VPB's import: a frame, then each atom it spawns (one it finds already live it skips, as
+        /// SpawnAndRestoreAtoms does), reported through VPB's spawn hook; then a frame of restore.</summary>
+        private IEnumerator Spawn()
         {
             yield return null;
             if (_duringImport != null) _duringImport();
             foreach (string uid in _spawns)
             {
+                if (_live.Contains(uid)) continue;
                 _live.Add(uid);
-                if (sink != null) sink[uid.Split('#')[0]] = uid;
+                SceneAtomImporter.NoteSpawned(uid);
             }
+            yield return null;
+            if (_afterSpawn != null) _afterSpawn();
         }
 
         private static SceneAtomImporter.BrokenUidRef Row(string uid, string suggested, bool canCreate)
@@ -370,7 +388,7 @@ namespace VPB.Tests
         public void An_import_that_throws_ends_with_what_it_added_and_frees_the_next_import()
         {
             bool vpbFinallyRan = false;
-            VpbMcpSceneAtoms.ImportAtoms = req => Throwing(req.Sink, () => vpbFinallyRan = true);
+            VpbMcpSceneAtoms.ImportAtoms = req => Throwing(() => vpbFinallyRan = true);
             VamMcpTools.Result r = Import("\"mode\":\"import_atoms\"");
             Assert.Equal("ok", r.Status);
             Assert.Contains("boom", r.Content["failed"].Value);
@@ -379,23 +397,23 @@ namespace VPB.Tests
             Assert.Contains(_logged, m => m.Contains("boom") && m.Contains("Inner"));  // the stack reaches VaM's log
             JSONNode u = Ok("{\"mode\":\"undo_atoms\"}");
             Assert.Equal(new[] { "Lamp#2" }, Sorted(u["removed"]));
-            VpbMcpSceneAtoms.ImportAtoms = req => { _atomImports.Add(req); return Spawn(req.Sink); };
+            VpbMcpSceneAtoms.ImportAtoms = req => { _atomImports.Add(req); return Spawn(); };
             Assert.Equal("ok", Import("\"mode\":\"import_atoms\"").Status);
         }
 
-        private IEnumerator Throwing(Dictionary<string, string> sink, Action onFinally)
+        private IEnumerator Throwing(Action onFinally)
         {
             try
             {
-                yield return Inner(sink);
+                yield return Inner();
             }
             finally { onFinally(); }
         }
 
-        private IEnumerator Inner(Dictionary<string, string> sink)
+        private IEnumerator Inner()
         {
             _live.Add("Lamp#2");
-            sink["Lamp"] = "Lamp#2";
+            SceneAtomImporter.NoteSpawned("Lamp#2");
             yield return null;
             throw new InvalidOperationException("boom");
         }
@@ -411,6 +429,29 @@ namespace VPB.Tests
             JSONNode u = Ok("{\"mode\":\"undo_atoms\"}");
             Assert.Equal(new[] { "Lamp#2", "Toy" }, Sorted(u["removed"]));
             Assert.Contains("UsersLight", _live);
+        }
+
+        [Fact]
+        public void An_atom_the_user_makes_under_a_name_vpb_meant_to_use_is_never_undone()
+        {
+            // Final review N2: VPB picks its live ids before spawning; the user's 'Toy' arrives first.
+            _duringImport = () => _live.Add("Toy");
+            VamMcpTools.Result r = Import("\"mode\":\"import_atoms\",\"from\":\"Anna\",\"to\":\"Person\"");
+            Assert.Equal(new[] { "Lamp#2" }, Sorted(r.Content["added"]));
+            JSONNode u = Ok("{\"mode\":\"undo_atoms\"}");
+            Assert.DoesNotContain("Toy", _removed);
+            Assert.Contains("Toy", _live);
+        }
+
+        [Fact]
+        public void An_atom_vpb_spawned_then_replaced_before_the_import_ends_is_not_undone()
+        {
+            // The life is taken when VPB spawns, not when the import ends.
+            _afterSpawn = () => _life.Remove("Toy");          // removed and a new 'Toy' made: a new life
+            Import("\"mode\":\"import_atoms\",\"from\":\"Anna\",\"to\":\"Person\"");
+            JSONNode u = Ok("{\"mode\":\"undo_atoms\"}");
+            Assert.Equal(new[] { "Lamp#2" }, Sorted(u["removed"]));
+            Assert.Contains("Toy", _live);
         }
 
         [Fact]
@@ -473,6 +514,34 @@ namespace VPB.Tests
         }
 
         [Fact]
+        public void An_atom_vpb_counts_as_already_in_the_scene_by_a_numbered_copy_is_skipped()
+        {
+            // Final review N3: VPB's AtomAlreadyInScene also counts a live 'Room#2'; the exact id is not live.
+            _collides.Add("Room");
+            VamMcpTools.Result r = Import("\"mode\":\"import_atoms\",\"atoms\":[\"Room\"]");
+            Assert.Equal("error", r.Status);
+            Assert.Contains("already has every atom", r.Message);
+            VamMcpTools.Result two = Import("\"mode\":\"import_atoms\",\"atoms\":[\"Room\",\"Toy\"],\"from\":\"Anna\",\"to\":\"Person\"");
+            Assert.Equal(new[] { "Room" }, Sorted(two.Content["skipped"]));
+        }
+
+        [Fact]
+        public void A_remap_for_a_reference_vpb_resolves_itself_says_so()
+        {
+            // Final review N5: 'Auto1' first appears in pass 2 and needs no choice; VPB maps it on its own.
+            _refsFor = ids => ids.Contains("Chain1")
+                ? new List<SceneAtomImporter.BrokenUidRef> { Row("Auto1", "Person", false) }
+                : new List<SceneAtomImporter.BrokenUidRef> { Row("Chain1", null, true) };
+            _needs.Clear();
+            _needs.Add("Chain1");
+            VamMcpTools.Result r = Import("\"mode\":\"import_atoms\",\"atoms\":[\"Room\"],\"acceptSuggested\":true,\"remap\":{\"Auto1\":\"skip\"}");
+            Assert.Equal("error", r.Status);
+            Assert.Contains("resolves 'Auto1' itself", r.Message);
+            Assert.DoesNotContain("last pass", r.Message);
+            Assert.Empty(_atomImports);
+        }
+
+        [Fact]
         public void A_remap_for_a_reference_beyond_vpbs_last_pass_is_refused()
         {
             // Each created atom brings in the next one: Chain1 .. Chain10; VPB's dialog stops after 8 passes.
@@ -505,15 +574,44 @@ namespace VPB.Tests
         [Fact]
         public void An_import_whose_coroutine_stopped_running_frees_the_next_after_two_minutes()
         {
+            VpbMcpSceneAtoms.ImportAtoms = req => VpbImportSettingItsFlag();
             VamMcpTools.Job first = Start("{\"mode\":\"import_atoms\",\"scene\":\"" + Scene + "\"}");
             Assert.Null(first.Step());
+            _running[0].MoveNext();                             // VPB's import starts and sets its flag
+            Assert.True(_vpbImporting);
             _running.Clear();                                   // Unity stopped it (host destroyed): never stepped again
             Assert.Equal("error", Call("{\"mode\":\"import_atoms\",\"scene\":\"" + Scene + "\"}").Status);
             Assert.Contains("still importing", Call("{\"mode\":\"undo_atoms\"}").Message);
             _now += VpbMcpSceneAtoms.StaleAfterMs + 1;
             VamMcpTools.Result u = Call("{\"mode\":\"undo_atoms\"}");
             Assert.DoesNotContain("still importing", u.Message);   // the stopped import holds nothing up
+            Assert.False(_vpbImporting);                             // and VPB's own import was ended too
+            Assert.Contains(_logged, m => m.Contains("was not stepped"));
+            VpbMcpSceneAtoms.ImportAtoms = req => { _atomImports.Add(req); return Spawn(); };
             Assert.Equal("ok", Import("\"mode\":\"import_atoms\"").Status);
+        }
+
+        [Fact]
+        public void A_stale_import_that_wakes_late_leaves_the_next_import_alone()
+        {
+            // An import declared stale may still be stepped later (it was slow, not dropped): it must not end
+            // or unhook the import that started after it.
+            VpbMcpSceneAtoms.ImportAtoms = req => VpbImportSettingItsFlag();
+            Assert.Null(Start("{\"mode\":\"import_atoms\",\"scene\":\"" + Scene + "\"}").Step());
+            IEnumerator old = _running[0];
+            old.MoveNext();
+            _running.Clear();
+            _now += VpbMcpSceneAtoms.StaleAfterMs + 1;
+            Call("{\"mode\":\"undo_atoms\"}");                       // ends the stale one
+            VpbMcpSceneAtoms.ImportAtoms = req => { _atomImports.Add(req); return Spawn(); };
+            VamMcpTools.Job second = Start("{\"mode\":\"import_atoms\",\"from\":\"Anna\",\"to\":\"Person\",\"scene\":\"" + Scene + "\"}");
+            Assert.Null(second.Step());
+            Assert.Equal(1, _running.Count);                           // the second import is running
+            Drive(old);                                                // the old coroutine wakes and runs out
+            Assert.Contains("still importing", Call("{\"mode\":\"undo_atoms\"}").Message);
+            Finish();
+            VamMcpTools.Result done = second.Step();
+            Assert.Equal(new[] { "Lamp#2", "Toy" }, Sorted(done.Content["added"]));
         }
 
         [Fact]
@@ -526,9 +624,12 @@ namespace VPB.Tests
         }
 
         [Fact]
-        public void Undo_modes_answer_even_while_another_vpb_job_runs()
+        public void Every_vpb_job_tool_marks_its_quick_modes_instant_and_undo_is_one()
         {
             // Review C M8: the toolkit refuses a Job tool's call while any job runs, unless the call is instant.
+            // This checks VPB's side (which calls are instant); the toolkit's side (an instant call answers beside
+            // a running job, which keeps its slot) is tested with the toolkit in vam-mcp's
+            // tests/csharp-plugin/VamMcpToolsTests.cs, which can host it (VPB's tests cannot make a MonoBehaviour).
             var built = new Dictionary<string, VamMcpTools.ToolBuilder>();
             VpbMcpHost.DeclareAll(delegate(string name)
             {

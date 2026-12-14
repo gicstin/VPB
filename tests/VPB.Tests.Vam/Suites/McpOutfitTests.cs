@@ -75,9 +75,27 @@ namespace VPB.Tests
             JSONNode r = Ok(MergeTool, "{\"mode\":\"merge\",\"atom\":\"Person\",\"look\":\"" + Look + "\",\"items\":[\"" + Dress + "\",\"" + VpbImport.MergeOutfitSkinUid + "\"]}");
             Assert.True(_lookCaptured);
             Assert.Contains("skin", r["undo"].Value);
+            // Final review N7: VPB's fuller snapshot also puts back morphs and scale; the texts say so.
+            Assert.Contains("morphs", r["undo"].Value);
             JSONNode u = Ok(MergeTool, "{\"mode\":\"undo\",\"atom\":\"Person\"}");
             Assert.Equal(1, _lookUndone);
             Assert.Contains("skin", u["note"].Value);
+            Assert.Contains("morphs", u["note"].Value);
+        }
+
+        [Fact]
+        public void The_merge_description_says_a_merge_with_the_skin_undoes_the_look_too()
+        {
+            var built = new List<VamMcpTools.ToolBuilder>();
+            VpbMcpOutfit.Declare(delegate(string name)
+            {
+                var b = new VamMcpTools.ToolBuilder(name);
+                built.Add(b);
+                return b;
+            });
+            string text = built.Find(b => b.Name == VpbMcpOutfit.MergeTool).DescriptionText;
+            Assert.Contains("morphs", text);
+            Assert.True(text.Length <= 1024, text.Length.ToString());
         }
 
         [Fact]

@@ -29,6 +29,9 @@ namespace VPB
         /// <summary>One installed package item with its signals; null when VPB has no entry for the ref.</summary>
         internal static Func<string, ContentRow> Item = LiveItem;
 
+        /// <summary>VPB's entry for an item ref (FileManager.GetVarFileEntry); a seam for tests.</summary>
+        internal static Func<string, VarFileEntry> ItemEntry = r => FileManager.GetVarFileEntry(r);
+
         /// <summary>The user's saved gallery filters (quick filters); null when VPB could not read them.</summary>
         internal static Func<List<QuickFilterEntry>> SavedFilters = LiveSavedFilters;
 
@@ -65,10 +68,12 @@ namespace VPB
             if (hubType) r.DataPack["hubType"] = overlay.HubTypeCategory;
         }
 
-        private static ContentRow LiveItem(string reference)
+        internal static ContentRow LiveItem(string reference)
         {
-            VarFileEntry entry = FileManager.GetVarFileEntry(reference);
+            VarFileEntry entry = ItemEntry(reference);
             if (entry == null) return null;
+            // VaM resolves the entry case-insensitively: key the row (ratings join, hide lookup) by VPB's own uid.
+            if (!string.IsNullOrEmpty(entry.Uid)) reference = entry.Uid;
             int sep = reference.IndexOf(":/", StringComparison.Ordinal);
             if (sep <= 0) return null;
             string pkg = reference.Substring(0, sep);

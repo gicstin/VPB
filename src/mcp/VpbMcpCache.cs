@@ -40,6 +40,8 @@ namespace VPB
         {
             public Sizes Sizes;
             public List<StaleFile> Stale;
+            /// <summary>VPB's cache work started or ended while the worker walked the cache.</summary>
+            public bool WorkChanged;
         }
 
         // ---- Seams: VPB's own calls (tests replace them) ----
@@ -182,7 +184,10 @@ namespace VPB
 
         private static Reading Read()
         {
-            return new Reading { Sizes = ReadSizes(), Stale = ReadStale() };
+            bool before = WorkRunning();
+            var r = new Reading { Sizes = ReadSizes(), Stale = ReadStale() };
+            r.WorkChanged = WorkRunning() != before;
+            return r;
         }
 
         /// <summary>Main thread: VPB's exemptions, applied to the worker's stale files.</summary>
@@ -207,7 +212,14 @@ namespace VPB
                 s_WasBusy = busy;
                 Changed();
             }
-            return s_Read.Poll(out error);
+            Reading r = s_Read.Poll(out error);
+            // Work that began or ended mid-walk may be over by the next poll, so the check above never sees it.
+            if (r != null && r.WorkChanged)
+            {
+                Changed();
+                return null;
+            }
+            return r;
         }
 
         private static bool s_WasBusy;

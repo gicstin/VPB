@@ -256,7 +256,7 @@ namespace VPB
             r["look"] = look;
             r["merged"] = merged;
             r["undo"] = "merge_outfit undo {atom} puts back the clothing and hair worn before this merge"
-                + (skin ? ", and the skin" : "");
+                + (skin ? ", and the look (morphs, skin, scale), as VPB's snapshot with the skin holds them" : "");
             r["note"] = "VPB merged the pieces onto what the person wears, with the look's materials; VaM loads them "
                 + "over the next frames (check_outfit worn reads them).";
             return VamMcpTools.Ok(r);
@@ -278,7 +278,7 @@ namespace VPB
             var r = new JSONClass();
             r["atom"] = atom;
             r["undone"].AsBool = true;
-            r["note"] = "VPB put back the clothing and hair" + (undo.Skin ? " and the skin" : "")
+            r["note"] = "VPB put back the clothing and hair" + (undo.Skin ? " and the look (morphs, skin, scale)" : "")
                 + " from before the last merge; VaM reloads them over the next frames.";
             return VamMcpTools.Ok(r);
         }
@@ -356,8 +356,8 @@ namespace VPB
                 .Description(
                     "VPB's Merge Outfit: merge: put a look's picked pieces (all its clothing when items is "
                     + "omitted; hair and skin when named) onto a person on top of what they wear, with the look's "
-                    + "materials; nothing is taken off. VPB captures the clothing and hair worn first. undo: put "
-                    + "that back (the last merge per person, once). Answers when VaM starts loading the pieces; "
+                    + "materials; nothing is taken off. VPB captures the clothing and hair worn first (with the skin, "
+                    + "the look too: morphs, skin, scale). undo: put that back (the last merge per person, once). Answers when VaM starts loading the pieces; "
                     + "check_outfit worn reads the result. To wear a single item, use vam-mcp's own wear tools.")
                 .Mutate(), ArgType, ArgDescription, OutputSchemaOf(MergeTool));
         }

@@ -84,6 +84,8 @@ namespace VPB.Tests
         public void Job_tools_say_a_running_job_makes_other_calls_busy(string tool)
         {
             Assert.Contains("busy", Tool(tool).DescriptionText);
+            // Final review N6: since InstantWhen only slow calls wait; quick modes answer during a job.
+            Assert.Contains("the rest answer at once", Tool(tool).DescriptionText);
         }
 
         [Fact]

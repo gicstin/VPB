@@ -156,6 +156,24 @@ namespace VPB.Tests
             }
         }
 
+        // Final review N1: find_content's search reads an omitted match as 'all'; so does save_filter.
+        [Theory]
+        [InlineData(true, true)]
+        [InlineData(false, false)]
+        public void A_two_tag_search_with_no_match_saves_only_when_vpb_combines_by_all(bool isolate, bool accepted)
+        {
+            VpbMcpContentSearch.UserTagsRequireAll = () => isolate;
+            VamMcpTools.Result r = Call(VpbMcpTagTools.OrganiseTool, "{\"mode\":\"save_filter\",\"filter\":\"F\",\"search\":"
+                + "{\"category\":\"Hair\",\"tags\":[\"a\",\"b\"]}}");
+            Assert.Equal(accepted ? "ok" : "error", r.Status);
+            if (!accepted)
+            {
+                Assert.Contains("'all' (find_content's default)", r.Message);
+                Assert.Contains("match 'any'", r.Message);
+                Assert.Empty(_store.Filters);
+            }
+        }
+
         [Fact]
         public void Match_with_one_tag_is_moot_and_saves()
         {
@@ -166,7 +184,7 @@ namespace VPB.Tests
         [Fact]
         public void A_two_tag_filter_lists_back_and_saves_again_unchanged()
         {
-            Save("F", "{\"category\":\"Hair\",\"tags\":[\"a\",\"b\"]}");
+            Save("F", "{\"category\":\"Hair\",\"tags\":[\"a\",\"b\"],\"match\":\"any\"}");
             JSONNode listed = VpbMcpContentSearch.FilterToSearchArgs(Named("F"))["search"];
             Assert.Equal("any", listed["match"].Value);
             Save("G", listed.ToString());

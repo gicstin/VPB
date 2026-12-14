@@ -663,6 +663,19 @@ namespace VPB.Tests
         }
 
         [Fact]
+        public void ACappedFailureLeavesRoomForTheModeLabelWithinTheHubsCut()
+        {
+            // Final review N9: VpbMcpModeTool prefixes "<tool> (mode '<mode>'): " (about 35 characters) to the
+            // capped text; the hub then cuts at about 1000, so the cap leaves that room and the "..." shows.
+            var state = new JSONClass();
+            state["note"] = new string('x', 3000);
+            VamMcpTools.Result r = VpbMcpTagTools.Fail(new string('m', 50), state);
+            string labelled = "organise_tags (mode 'save_filter'): " + r.Message;
+            Assert.True(labelled.Length <= 1000, labelled.Length + " characters");
+            Assert.EndsWith("...", labelled);
+        }
+
+        [Fact]
         public void AReadBackThatFailsAfterADeleteKeepsTheWholeRebuildListInAFile()
         {
             using (var install = new TempInstall("mcptags"))

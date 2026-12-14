@@ -9,6 +9,18 @@ namespace VPB.src.util
 {
     public static class SceneAtomImporter
     {
+        /// <summary>
+        /// Called with the live uid of each atom an import creates, right after VaM makes it (both importers).
+        /// VPB's MCP undo listens while its own import runs, so it records exactly what was spawned; null otherwise.
+        /// </summary>
+        internal static Action<string> AtomSpawned;
+
+        internal static void NoteSpawned(string uid)
+        {
+            Action<string> h = AtomSpawned;
+            if (h != null) h(uid);
+        }
+
         public struct SceneAtomEntry
         {
             public string Id;
@@ -267,8 +279,7 @@ namespace VPB.src.util
             bool relativeToTargetPerson,
             bool skipExistingInScene,
             Dictionary<string, string> uidRemap,
-            Dictionary<string, Dictionary<string, string>> receiverRemapByUid,
-            Dictionary<string, string> liveIdSink = null)
+            Dictionary<string, Dictionary<string, string>> receiverRemapByUid)
         {
             if (sourceScene == null || selectedIds == null || selectedIds.Count == 0)
             {
@@ -301,7 +312,7 @@ namespace VPB.src.util
                 yield return ImportSelectedAtomsCore(
                     sourceScene, sourcePersonAtomId, targetPerson, sourceHostUid,
                     selectedIds, relativeToTargetPerson, skipExistingInScene,
-                    uidRemap, receiverRemapByUid, liveIdSink);
+                    uidRemap, receiverRemapByUid);
             }
             finally
             {
@@ -998,8 +1009,7 @@ namespace VPB.src.util
             bool relativeToTargetPerson,
             bool skipExistingInScene,
             Dictionary<string, string> uidRemap,
-            Dictionary<string, Dictionary<string, string>> receiverRemapByUid,
-            Dictionary<string, string> liveIdSink)
+            Dictionary<string, Dictionary<string, string>> receiverRemapByUid)
         {
             JSONArray atoms = sourceScene["atoms"] != null ? sourceScene["atoms"].AsArray : null;
             if (atoms == null)
@@ -1050,10 +1060,6 @@ namespace VPB.src.util
                     yield return CUAAtomImporter.ImportSelectedCUAsAsAtoms(
                         sourceScene, sourcePersonAtomId, targetPerson, sourceHostUid,
                         cuaIds, relativeToTargetPerson, replaceExisting: false, liveIdSink: cuaLiveIds);
-                    // Source id -> live id of each atom this import spawns, for a caller that must know exactly
-                    // what it added (VPB's MCP undo); null from the sidebar.
-                    if (liveIdSink != null)
-                        foreach (KeyValuePair<string, string> kv in cuaLiveIds) liveIdSink[kv.Key] = kv.Value;
                 }
                 else
                 {
@@ -1106,9 +1112,6 @@ namespace VPB.src.util
                         LogAtom("idMap '" + id + "' -> '" + liveId + "'");
                 }
             }
-
-            if (liveIdSink != null)
-                foreach (KeyValuePair<string, string> kv in idMap) liveIdSink[kv.Key] = kv.Value;
 
             var parentLiveIds = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (KeyValuePair<string, string> kv in cuaLiveIds)
@@ -1323,6 +1326,7 @@ namespace VPB.src.util
 
                 try { atom.SetOn(true); } catch (Exception ex) { LogAtomWarn("spawn '" + uid + "' SetOn: " + ex.Message); }
                 LogAtom("spawn OK '" + uid + "' type='" + atom.type + "' on=" + atom.on);
+                NoteSpawned(uid);
                 created.Add(new KeyValuePair<Atom, JSONClass>(atom, node));
             }
 

@@ -103,16 +103,18 @@ namespace VPB
             string category = Str(s, "category");
             List<string> tags = Lower(s, "tags");
             if (category == null && tags.Count == 0) { problem = "a saved filter needs 'category' (a gallery tab) or 'tags'"; return null; }
-            if (Has(s, "match"))
             {
-                string match = s["match"].Value;
+                // Omitted, it is 'all', as find_content's search reads it.
+                bool given = Has(s, "match");
+                string match = given ? s["match"].Value : "all";
                 if (match != "all" && match != "any") { problem = "'match' must be 'all' or 'any'"; return null; }
                 // VPB has no per-filter AND/OR; with fewer than 2 tags the setting is moot.
                 string vpb = VpbMcpContentSearch.TagMatch();
                 if (tags.Count >= 2 && match != vpb)
                 {
-                    problem = "a saved filter cannot hold match '" + match + "': VPB combines a filter's tags by one "
-                        + "global setting (tag filter combine mode), now '" + vpb + "'";
+                    problem = "a saved filter cannot hold match " + (given ? "'" + match + "'" : "'all' (find_content's default)")
+                        + ": VPB combines a filter's tags by one global setting (tag filter combine mode), now '" + vpb
+                        + "'; pass match '" + vpb + "' to save it as VPB will apply it";
                     return null;
                 }
             }

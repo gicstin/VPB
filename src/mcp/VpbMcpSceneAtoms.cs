@@ -24,8 +24,6 @@ namespace VPB
             public bool Relative, SkipExisting;
             public Dictionary<string, string> UidRemap;
             public Dictionary<string, Dictionary<string, string>> ReceiverRemap;
-            /// <summary>VPB fills it: donor id -> live id of each atom it spawns.</summary>
-            public readonly Dictionary<string, string> Sink = new Dictionary<string, string>(StringComparer.Ordinal);
         }
 
         internal sealed class CuasRequest
@@ -35,8 +33,6 @@ namespace VPB
             /// <summary>Null: every CUA linked to the donor person, as VPB does with its picker off.</summary>
             public HashSet<string> Ids;
             public bool Relative;
-            /// <summary>VPB fills it: donor id -> live id of each CUA it spawns.</summary>
-            public readonly Dictionary<string, string> Sink = new Dictionary<string, string>(StringComparer.Ordinal);
         }
 
         internal static Func<JSONClass, string, List<SceneAtomImporter.SceneAtomEntry>> Enumerate;
@@ -67,6 +63,8 @@ namespace VPB
         private static bool s_Running;
         private static List<Added> s_Last;
         private static long s_LastStepMs;
+        private static Stack<IEnumerator> s_Stack;
+        private static int s_RunId;
 
         internal static void ResetSeams()
         {
@@ -78,10 +76,10 @@ namespace VPB
             AutoReceivers = SceneAtomImporter.BuildAutoReceiverRemapByUid;
             Receivers = (rows, choices) => SceneAtomImporter.BuildReceiverRemapByUid(rows, choices, null);
             ImportAtoms = r => SceneAtomImporter.ImportSelectedAtoms(r.Scene, r.From, Find(r.To), r.HostUid, r.Ids,
-                r.Relative, r.SkipExisting, r.UidRemap, r.ReceiverRemap, r.Sink);
+                r.Relative, r.SkipExisting, r.UidRemap, r.ReceiverRemap);
             // Merge only: replaceExisting would remove CUAs VPB cannot put back.
             ImportCuas = r => CUAAtomImporter.ImportSelectedCUAsAsAtoms(r.Scene, r.From, Find(r.To), r.HostUid, r.Ids,
-                r.Relative, false, r.Sink);
+                r.Relative, false);
             RunCoroutine = e => NativeTextureOnDemandCache.ResolveCacheBuildHost().StartCoroutine(e);
             LiveUids = () =>
             {
@@ -119,7 +117,8 @@ namespace VPB
         /// <summary>Forget the last import's record (tests).</summary>
         internal static void Forget()
         {
-            lock (s_Lock) { s_Running = false; s_Last = null; }
+            lock (s_Lock) { s_Running = false; s_Last = null; s_Stack = null; s_RunId++; }
+            SceneAtomImporter.AtomSpawned = null;
         }
 
         // ---- atoms ----
@@ -175,11 +174,14 @@ namespace VPB
 
             var listed = new HashSet<string>(StringComparer.Ordinal);
             var cuaIds = new HashSet<string>(StringComparer.Ordinal);
+            // VPB's own AtomAlreadyInScene (the id, or a numbered copy 'id#N', is live): what skipExisting skips.
+            var taken = new HashSet<string>(StringComparer.Ordinal);
             foreach (SceneAtomImporter.SceneAtomEntry e in Enumerate(d.Scene, from))
             {
                 if (string.IsNullOrEmpty(e.Id)) continue;
                 listed.Add(e.Id);
                 if (e.Type == "CustomUnityAsset") cuaIds.Add(e.Id);
+                if (e.UidCollision) taken.Add(e.Id);
             }
             var ids = new HashSet<string>(StringComparer.Ordinal);
             if (a.Has("atoms"))
@@ -200,9 +202,8 @@ namespace VPB
                 return Done(VamMcpTools.Error("VPB imports CUAs only with 'from' and 'to' (the donor person and the open "
                     + "scene's person to place them on); give both, or use import_cuas; nothing was imported"));
             bool skipExisting = !a.Has("skipExisting") || a.Node("skipExisting").Value == "true";
-            HashSet<string> live = LiveUids();
             List<string> imported, skippedCuas, skippedLive;
-            Split(ids, to == null ? cuaIds : null, skipExisting ? live : null, out imported, out skippedCuas, out skippedLive);
+            Split(ids, to == null ? cuaIds : null, skipExisting ? taken : null, out imported, out skippedCuas, out skippedLive);
             if (imported.Count == 0)
                 return Done(VamMcpTools.Error("the open scene already has every atom chosen (skipExisting skips them; "
                     + "false adds them renamed, e.g. '<id>#2'); nothing was imported"));
@@ -222,7 +223,7 @@ namespace VPB
             var r = new JSONClass();
             r["scene"] = a.Str("scene");
             // Again: the references may have added atoms to create.
-            Split(ids, to == null ? cuaIds : null, skipExisting ? live : null, out imported, out skippedCuas, out skippedLive);
+            Split(ids, to == null ? cuaIds : null, skipExisting ? taken : null, out imported, out skippedCuas, out skippedLive);
             r["imported"] = Strings(imported);
             var skipped = new List<string>(skippedCuas);
             skipped.AddRange(skippedLive);
@@ -232,7 +233,7 @@ namespace VPB
             var remapped = new JSONClass();
             if (uidMap != null) foreach (KeyValuePair<string, string> kv in uidMap) remapped[kv.Key] = kv.Value;
             r["remapped"] = remapped;
-            return Run(ImportAtoms(req), req.Sink, r, also);
+            return Run(ImportAtoms(req), r, also);
         }
 
         /// <summary>The chosen ids VPB imports, and those its importer skips: CUAs without a target person, and
@@ -279,6 +280,7 @@ namespace VPB
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
             Dictionary<string, Dictionary<string, string>> recv = null;
             var decided = new HashSet<string>(StringComparer.Ordinal);
+            var resolvedByVpb = new HashSet<string>(StringComparer.Ordinal);
             for (int pass = 1; rows != null && rows.Count > 0; pass++)
             {
                 var needs = new HashSet<string>(StringComparer.Ordinal);
@@ -323,6 +325,7 @@ namespace VPB
                 foreach (SceneAtomImporter.BrokenUidRef row in more) seen.Add(row.OriginalUid);
                 if (more.Count > 0 && Attention(more).Count == 0)
                 {
+                    foreach (SceneAtomImporter.BrokenUidRef row in more) resolvedByVpb.Add(row.OriginalUid);
                     recv = Merge(recv, AutoReceivers(more));
                     more.Clear();
                 }
@@ -334,6 +337,9 @@ namespace VPB
                 if (!seen.Contains(key))
                     return VamMcpTools.Error("remap names '" + key + "', which no imported atom refers to outside the "
                         + "import; nothing was imported");
+                if (!decided.Contains(key) && resolvedByVpb.Contains(key))
+                    return VamMcpTools.Error("remap names '" + key + "', but VPB resolves '" + key + "' itself (it needs no "
+                        + "choice), so a remap for it is never applied; drop it. Nothing was imported");
                 if (!decided.Contains(key))
                     return VamMcpTools.Error("remap names '" + key + "', which VPB's Remap Atom UIDs dialog only reaches after "
                         + "its last pass (" + MaxPasses + "), so VPB would never apply it; nothing was imported");
@@ -430,7 +436,7 @@ namespace VPB
             r["from"] = from;
             r["to"] = to;
             r["imported"] = Strings(ids != null ? (IEnumerable<string>)ids : linked);
-            return Run(ImportCuas(req), req.Sink, r, "");
+            return Run(ImportCuas(req), r, "");
         }
 
         // ---- running and the record ----
@@ -446,23 +452,70 @@ namespace VPB
         /// by Unity (its host destroyed) without reaching its end, so nothing else would ever clear it.</summary>
         private static bool RunningNow()
         {
+            Stack<IEnumerator> stale = null;
             lock (s_Lock)
             {
-                if (s_Running && VpbMcpWorker.Clock() - s_LastStepMs > StaleAfterMs) s_Running = false;
-                return s_Running;
+                if (s_Running && VpbMcpWorker.Clock() - s_LastStepMs > StaleAfterMs)
+                {
+                    s_Running = false;
+                    s_RunId++;                 // a Track that wakes after all publishes nothing
+                    stale = s_Stack;
+                    s_Stack = null;
+                }
+                else if (s_Running) return true;
+            }
+            if (stale != null)
+            {
+                // Unity dropped our coroutine mid-import, so VPB's own finally blocks never ran and its importer
+                // still says it is running: end VPB's import as Track would have.
+                SceneAtomImporter.AtomSpawned = null;
+                Dispose(stale);
+                LogError("[VPB] MCP import stopped: its coroutine was not stepped for " + (StaleAfterMs / 1000)
+                    + " s (its host was destroyed); VPB's import was ended and nothing it added is recorded.");
+            }
+            return false;
+        }
+
+        private static void Dispose(Stack<IEnumerator> stack)
+        {
+            while (stack.Count > 0)
+            {
+                var d = stack.Pop() as IDisposable;
+                if (d == null) continue;
+                try { d.Dispose(); }
+                catch (Exception) { }
             }
         }
 
-        private static VamMcpTools.Job Run(IEnumerator import, Dictionary<string, string> sink, JSONClass answer, string also)
+        private static VamMcpTools.Job Run(IEnumerator import, JSONClass answer, string also)
         {
             HashSet<string> before = LiveUids();
             int generation = VpbMcpAtomLife.SceneGeneration;
             var job = new WaitJob(answer, also);
-            lock (s_Lock) { s_Running = true; s_Last = null; s_LastStepMs = VpbMcpWorker.Clock(); }
-            try { RunCoroutine(Track(import, sink, before, generation, job)); }
+            var stack = new Stack<IEnumerator>();
+            if (import != null) stack.Push(import);
+            int run;
+            lock (s_Lock)
+            {
+                s_Running = true;
+                s_Last = null;
+                s_LastStepMs = VpbMcpWorker.Clock();
+                s_Stack = stack;
+                run = ++s_RunId;
+            }
+            // VPB reports each atom it creates as it creates it; its life is taken in that same frame, so an atom
+            // made or replaced by anyone else, before or after, is never ours.
+            var spawned = new List<Added>();
+            SceneAtomImporter.AtomSpawned = uid =>
+            {
+                if (!string.IsNullOrEmpty(uid)) spawned.Add(new Added { Uid = uid, Life = VpbMcpSceneImport.AtomIdentity(uid) });
+            };
+            try { RunCoroutine(Track(stack, spawned, before, generation, run, job)); }
             catch (Exception ex)
             {
-                lock (s_Lock) s_Running = false;
+                SceneAtomImporter.AtomSpawned = null;
+                lock (s_Lock) { s_Running = false; s_Stack = null; }
+                Dispose(stack);
                 LogError("[VPB] MCP import could not start: " + ex);
                 return Done(VamMcpTools.Error("VPB could not start the import (" + ex.Message + "); nothing was imported"));
             }
@@ -474,11 +527,9 @@ namespace VPB
         /// throw inside it is caught here: Unity would otherwise end this coroutine too, leaving no record and the
         /// next import refused for good. Disposing the stack runs VPB's own finally blocks (its running flag).
         /// </summary>
-        private static IEnumerator Track(IEnumerator import, Dictionary<string, string> sink, HashSet<string> before,
-            int generation, WaitJob job)
+        private static IEnumerator Track(Stack<IEnumerator> stack, List<Added> spawned, HashSet<string> before,
+            int generation, int run, WaitJob job)
         {
-            var stack = new Stack<IEnumerator>();
-            if (import != null) stack.Push(import);
             string failed = null;
             while (stack.Count > 0)
             {
@@ -501,37 +552,40 @@ namespace VPB
                 if (nested != null) stack.Push(nested);
                 else yield return top.Current;
             }
-            while (stack.Count > 0)
-            {
-                var d = stack.Pop() as IDisposable;
-                if (d == null) continue;
-                try { d.Dispose(); }
-                catch (Exception) { }
-            }
-            // Only what VPB itself spawned (its live-id sink, and a SubScene's own atoms), never an atom someone
-            // else added meanwhile; and nothing at all across a scene load, whose new atoms are not ours.
+            // Declared stale and ended meanwhile (it was slow, not dropped): the next import owns the hook
+            // and the record now.
+            lock (s_Lock) if (run != s_RunId) yield break;
+            Dispose(stack);
+            SceneAtomImporter.AtomSpawned = null;
+            // Only what VPB itself spawned, with the life it had then, and a SubScene's own atoms should VaM make
+            // them; never an atom someone else added; and nothing at all across a scene load.
             var added = new List<Added>();
             string lost = null;
             if (generation != VpbMcpAtomLife.SceneGeneration || VpbMcpAtomLife.SceneLoading())
                 lost = "A scene was loaded during the import, so nothing it added is recorded and undo_atoms has nothing to remove.";
             else
             {
-                var mine = new List<string>(sink.Values);
-                foreach (string uid in LiveUids())
-                    if (!before.Contains(uid) && Spawned(uid, mine))
+                HashSet<string> live = LiveUids();
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (Added x in spawned)
+                    if (live.Contains(x.Uid) && seen.Add(x.Uid)) added.Add(x);
+                foreach (string uid in live)
+                    if (!before.Contains(uid) && !seen.Contains(uid) && UnderSpawnedSubScene(uid, spawned) && seen.Add(uid))
                         added.Add(new Added { Uid = uid, Life = VpbMcpSceneImport.AtomIdentity(uid) });
             }
-            lock (s_Lock) { s_Last = lost != null ? null : added; s_Running = false; }
+            lock (s_Lock)
+            {
+                s_Last = lost != null ? null : added;
+                s_Running = false;
+                s_Stack = null;
+            }
             job.Finished(added, failed, lost);
         }
 
-        private static bool Spawned(string uid, List<string> spawned)
+        private static bool UnderSpawnedSubScene(string uid, List<Added> spawned)
         {
-            foreach (string s in spawned)
-            {
-                if (string.IsNullOrEmpty(s)) continue;
-                if (uid == s || uid.StartsWith(s + "/", StringComparison.Ordinal)) return true;
-            }
+            foreach (Added s in spawned)
+                if (uid.StartsWith(s.Uid + "/", StringComparison.Ordinal)) return true;
             return false;
         }
 

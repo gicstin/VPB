@@ -189,7 +189,7 @@ namespace VPB
                     return "save_filter: find_content search arguments the filter holds: category, query, creator, "
                         + "tags, excludeTags, hidden, loaded, newestOnly, used ('any' or 'never') and by (not "
                         + "'lastUsed'); a list_saved_filters 'search' as listed. VPB combines a filter's tags by one "
-                        + "global setting, so 'match' is taken only when it equals that setting.";
+                        + "global setting, so 'match' (omitted: 'all') is taken only when it equals that setting.";
                 case "match":
                     return "search: 'all' (default) for items carrying ALL the tags, or 'any' for ANY of them.";
                 case "offset":
@@ -344,8 +344,9 @@ namespace VPB
             return VamMcpTools.Error(message);
         }
 
-        /// <summary>The hub passes on only about this many characters of an error message.</summary>
-        private const int ErrorTextCap = 1000;
+        /// <summary>The hub passes on only about 1000 characters of an error message, and VpbMcpModeTool puts
+        /// "&lt;tool&gt; (mode '&lt;mode&gt;'): " (about 35) in front, so the text stops short of that.</summary>
+        private const int ErrorTextCap = 940;
 
         /// <summary>
         /// An error that carries what VPB holds now. The hub cuts an error's text at about 1000 characters, so

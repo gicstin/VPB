@@ -174,9 +174,10 @@ namespace VPB
             }
         }
 
-        /// <summary>The toolkit runs one Job at a time for the whole plugin (VamMcpTools.StartJob).</summary>
-        internal const string OneJob = "One VPB job runs at a time (a Hub check, a load, a quality change): "
-            + "meanwhile check_packages, load_packages and tune_performance answer busy; call again once it ends.";
+        /// <summary>The toolkit runs one slow Job at a time for the whole plugin (VamMcpTools.StartJob); a mode
+        /// tool's instant modes answer beside it (InstantWhen).</summary>
+        internal const string OneJob = "One slow VPB call runs at a time (a Hub check, a scan, a load, a quality "
+            + "change); other slow calls answer busy until it ends, the rest answer at once.";
 
         internal const string CheckDescription =
             "Read where packages are and what VaM makes of them. status: up to 50 packages, each: "
