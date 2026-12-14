@@ -46,6 +46,9 @@ namespace VPB
         /// <summary>Seconds since the kept result was made (0 when there is none).</summary>
         internal int AgeSec { get { lock (m_Lock) return m_HasResultAt ? (int)((VpbMcpWorker.Clock() - m_ResultAtMs) / 1000) : 0; } }
 
+        /// <summary>A worker is queued or running (it may not have started its work yet).</summary>
+        internal bool Running { get { lock (m_Lock) return m_Running; } }
+
         /// <summary>The kept result, if any (a caller may edit it, e.g. drop what it moved).</summary>
         internal TResult Kept { get { lock (m_Lock) return m_Result; } }
 

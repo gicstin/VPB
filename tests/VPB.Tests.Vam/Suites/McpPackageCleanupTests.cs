@@ -372,6 +372,25 @@ namespace VPB.Tests
             }
         }
 
+        // Review A M3: between queueing the MCP scan and its worker taking the scan lock, the toolbox
+        // must still see a scan coming, or its main-thread scan and the worker block each other.
+        [Fact]
+        public void The_toolbox_sees_an_mcp_scan_that_is_queued_but_not_yet_running()
+        {
+            using (var box = new McpPackageDeleteTests.Sandbox())
+            {
+                StageLibrary(box);
+                System.Action held = null;
+                VpbMcpWorker.Start = work => held = work;
+                VpbMcpPackageCleanup.WaitMs = 0;
+                Assert.False(GalleryPanel.IsVarCleanupScanRunning());
+                Assert.True(Check("{\"mode\":\"cleanup\"}")["pending"].AsBool);
+                Assert.True(GalleryPanel.IsVarCleanupScanRunning());
+                held();
+                Assert.False(GalleryPanel.IsVarCleanupScanRunning());
+            }
+        }
+
         [Fact]
         public void Cleanup_apply_answers_busy_during_a_refresh()
         {

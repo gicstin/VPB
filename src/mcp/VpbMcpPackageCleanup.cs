@@ -83,6 +83,9 @@ namespace VPB
 
         internal static void Reset() { s_Scan.Reset(); }
 
+        /// <summary>An MCP cleanup scan is queued or running (before its worker takes VPB's scan lock).</summary>
+        internal static bool ScanQueuedOrRunning { get { return s_Scan.Running; } }
+
         /// <summary>Main thread: the current scan, or null while one runs (one is started when none is current).</summary>
         internal static List<GalleryPanel.CleanupCandidate> Poll(out string error) { return s_Scan.Poll(out error); }
 

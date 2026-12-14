@@ -775,9 +775,13 @@ namespace VPB
         /// <summary>One var file scan at a time (the hash cache and diag counters are shared).</summary>
         private static readonly object s_VarFileScanLock = new object();
 
-        /// <summary>True while a var file scan runs (e.g. an MCP tool's, on a worker thread).</summary>
+        /// <summary>
+        /// True while a var file scan runs (e.g. an MCP tool's, on a worker thread), or an MCP scan is queued:
+        /// until its worker takes the lock, a toolbox scan started now would block it or be blocked by it.
+        /// </summary>
         internal static bool IsVarCleanupScanRunning()
         {
+            if (VpbMcpPackageCleanup.ScanQueuedOrRunning) return true;
             if (!System.Threading.Monitor.TryEnter(s_VarFileScanLock)) return true;
             System.Threading.Monitor.Exit(s_VarFileScanLock);
             return false;
