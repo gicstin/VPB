@@ -24,6 +24,9 @@ namespace VPB.Tests
         private bool _captured, _capturedBeforeMerge;
 
         private object _identity = new object();
+        private bool _lookCaptured, _loading;
+        private int _lookUndone;
+        private Func<bool> _wasLoading;
 
         public McpOutfitTests(VamFixture vam)
         {
@@ -53,6 +56,9 @@ namespace VPB.Tests
                 : item == Shoes ? new List<string>() : null;
             VpbMcpOutfit.ReplaceSetting = () => "Anything in the way";
             VpbMcpOutfit.CaptureUndo = atom => { _captured = true; return () => _undone++; };
+            VpbMcpOutfit.CaptureLookUndo = atom => { _lookCaptured = true; return () => _lookUndone++; };
+            _wasLoading = VpbMcpAtomLife.SceneLoading;
+            VpbMcpAtomLife.SceneLoading = () => _loading;
             VpbMcpOutfit.AtomIdentity = atom => _identity;
             VpbMcpOutfit.Merge = (look, atom, uids) => { _capturedBeforeMerge = _captured; _mergedOnto = atom; _merged.AddRange(uids); };
         }
@@ -60,7 +66,44 @@ namespace VPB.Tests
         public void Dispose()
         {
             VpbMcpOutfit.ResetSeams();
+            VpbMcpAtomLife.SceneLoading = _wasLoading;
         }
+
+        [Fact]
+        public void A_merge_with_the_looks_skin_snapshots_the_skin_so_undo_puts_it_back()
+        {
+            JSONNode r = Ok(MergeTool, "{\"mode\":\"merge\",\"atom\":\"Person\",\"look\":\"" + Look + "\",\"items\":[\"" + Dress + "\",\"" + VpbImport.MergeOutfitSkinUid + "\"]}");
+            Assert.True(_lookCaptured);
+            Assert.Contains("skin", r["undo"].Value);
+            JSONNode u = Ok(MergeTool, "{\"mode\":\"undo\",\"atom\":\"Person\"}");
+            Assert.Equal(1, _lookUndone);
+            Assert.Contains("skin", u["note"].Value);
+        }
+
+        [Fact]
+        public void A_merge_without_the_skin_keeps_the_clothing_and_hair_snapshot()
+        {
+            Ok(MergeTool, "{\"mode\":\"merge\",\"atom\":\"Person\",\"look\":\"" + Look + "\",\"items\":[\"" + Dress + "\"]}");
+            Assert.True(_captured);
+            Assert.False(_lookCaptured);
+        }
+
+        [Fact]
+        public void Merge_and_undo_are_refused_while_vam_loads_a_scene()
+        {
+            Ok(MergeTool, "{\"mode\":\"merge\",\"atom\":\"Person\",\"look\":\"" + Look + "\",\"items\":[\"" + Dress + "\"]}");
+            _merged.Clear();
+            _loading = true;
+            VamMcpTools.Result m = Call(VpbMcpOutfit.MergeTool, "{\"mode\":\"merge\",\"atom\":\"Person\",\"look\":\"" + Look + "\"}");
+            Assert.Equal("error", m.Status);
+            Assert.Contains("loading", m.Message);
+            VamMcpTools.Result u = Call(VpbMcpOutfit.MergeTool, "{\"mode\":\"undo\",\"atom\":\"Person\"}");
+            Assert.Equal("error", u.Status);
+            Assert.Empty(_merged);
+            Assert.Equal(0, _undone);
+        }
+
+        private const string MergeTool = VpbMcpOutfit.MergeTool;
 
         private static AppearanceOutfitPickItem Item(string uid, string name, string cat, AppearanceOutfitPickKind kind)
         {

@@ -62,7 +62,7 @@ namespace VamMcpToolkit
     public sealed class VamMcpTools
     {
         /// <summary>This file's version, recorded in the manifest as "VamMcpTools/&lt;version&gt;".</summary>
-        public const string LibraryVersion = "1";
+        public const string LibraryVersion = "2";
 
         /// <summary>How many Tick()s a Job may take before it is ended as unfinished. At 60 fps this
         /// is four seconds; the hub stops waiting for a call after about ten.</summary>
@@ -160,6 +160,7 @@ namespace VamMcpToolkit
             internal string OutputSchema;
             internal Handler HandlerFn;
             internal JobFactory JobFn;
+            internal Predicate<Args> InstantFn;
             internal bool Keybinding;
 
             internal ToolBuilder(string name) { Name = name; }
@@ -192,6 +193,11 @@ namespace VamMcpToolkit
             public ToolBuilder Handler(Handler handler) { HandlerFn = handler; return this; }
 
             public ToolBuilder Job(JobFactory factory) { JobFn = factory; return this; }
+
+            /// <summary>For a Job tool some of whose calls are quick (a mode that only reads, or an
+            /// undo): when this says a call is instant, its job must finish on its first step, and the
+            /// call runs and answers at once, even while another job is running.</summary>
+            public ToolBuilder InstantWhen(Predicate<Args> instant) { InstantFn = instant; return this; }
 
             /// <summary>Also publish this tool as a Keybindings command. Only for a tool with no
             /// arguments and a Handler (Keybindings carries actions only). A Keybindings command needs
@@ -399,6 +405,11 @@ namespace VamMcpToolkit
 
         void StartJob(ToolBuilder tool, JSONClass args, string callId)
         {
+            if (IsInstant(tool, args))
+            {
+                RunInstant(tool, args, callId);
+                return;
+            }
             if (_job != null)
             {
                 WriteOutcome(Error(tool.Name + ": busy with '" + _jobTool
@@ -422,6 +433,29 @@ namespace VamMcpToolkit
             _jobTool = tool.Name;
             _jobSteps = 0;
             Write(new Result("pending", null, null), callId);
+        }
+
+        static bool IsInstant(ToolBuilder tool, JSONClass args)
+        {
+            if (tool.InstantFn == null) return false;
+            try { return tool.InstantFn(new Args(args)); }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>A call the tool says is instant: its job runs one step now and answers, beside any
+        /// job already running (which keeps its slot and its call id).</summary>
+        void RunInstant(ToolBuilder tool, JSONClass args, string callId)
+        {
+            Result result;
+            try
+            {
+                Job job = tool.JobFn(new Args(args));
+                result = job == null ? Error(tool.Name + ": the tool started no work") : job.Step();
+            }
+            catch (Exception e) { result = Error(Failure(tool.Name, e)); }
+            WriteOutcome(result ?? Error(tool.Name + ": a call it marks instant did not finish on its first step"),
+                callId, tool.Name + ": the tool ran but its result could not be written; check its effect "
+                + "before calling it again");
         }
 
         void RunCommand(ToolBuilder tool)

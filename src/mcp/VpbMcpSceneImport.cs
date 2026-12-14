@@ -44,7 +44,12 @@ namespace VPB
         /// <summary>Runs the pose apply once the target person has settled.</summary>
         internal static Action<string, Action> StartPose;
 
-        private sealed class UndoEntry { public object Atom; public Action Restore; }
+        private sealed class UndoEntry { public object Atom; public Action Restore; public bool Undone; }
+
+        /// <summary>Parts VPB's import snapshot does not cover (GalleryPanel.CaptureAtomSnapshotAction leaves
+        /// pose, plugins and physics out), so undo cannot put them back.</summary>
+        private static readonly HashSet<string> NotUndoableParts = new HashSet<string>(StringComparer.Ordinal)
+            { "breast_physics", "glute_physics", "plugins", "pose" };
         private static readonly Dictionary<string, UndoEntry> s_Undo = new Dictionary<string, UndoEntry>();
 
         /// <summary>Parts in the order they are applied; pose always last.</summary>
@@ -330,20 +335,29 @@ namespace VPB
             if (apply.Count == 0)
                 return VamMcpTools.Error("'" + from + "' has none of " + string.Join(", ", ToArray(skipped))
                     + ", so VPB's import sidebar would not apply them; nothing was changed");
+            if (VpbMcpAtomLife.SceneLoading()) return VamMcpTools.Error(VpbMcpAtomLife.LoadingRefusal + "; nothing was changed");
 
-            s_Undo[to] = new UndoEntry { Atom = AtomIdentity(to), Restore = CaptureUndo(to) };
+            var entry = new UndoEntry { Atom = AtomIdentity(to), Restore = CaptureUndo(to) };
+            s_Undo[to] = entry;
             bool merge = a.Has("mergeClothingAndHair") && a.Node("mergeClothingAndHair").Value == "true";
             var parts = new JSONArray();
+            var notUndoable = new JSONArray();
             bool pose = false;
             foreach (int i in apply)
             {
                 parts.Add(Parts[i]);
+                if (NotUndoableParts.Contains(Parts[i])) notUndoable.Add(Parts[i]);
                 VpbResourceType type = PartTypes[i];
                 if (type == VpbResourceType.Pose) { pose = true; continue; }
                 Apply(type, DonorPreset(d.Scene, from), d, from, to, merge);
             }
             if (pose)
-                StartPose(to, () => Apply(VpbResourceType.Pose, DonorPreset(d.Scene, from), d, from, to, merge));
+                StartPose(to, () =>
+                {
+                    // The person settles frames later: by then this import may be undone, or 'to' another person.
+                    if (entry.Undone || !ReferenceEquals(entry.Atom, AtomIdentity(to))) return;
+                    Apply(VpbResourceType.Pose, DonorPreset(d.Scene, from), d, from, to, merge);
+                });
 
             var r = new JSONClass();
             r["scene"] = scene;
@@ -352,6 +366,7 @@ namespace VPB
             r["parts"] = parts;
             if (skipped.Count > 0) r["skipped"] = skipped;
             r["poseQueued"].AsBool = pose;
+            r["notUndoable"] = notUndoable;
             r["undo"] = "import_from_scene undo {to} puts back the look, clothing and hair from before this import";
             r["note"] = "VPB applied the parts as its import sidebar does; VaM loads them over the next frames"
                 + (pose ? ", and the pose follows once the person has settled" : "") + ".";
@@ -363,10 +378,12 @@ namespace VPB
             string to = a.Str("to");
             VamMcpTools.Result error = Person(to);
             if (error != null) return error;
+            if (VpbMcpAtomLife.SceneLoading()) return VamMcpTools.Error(VpbMcpAtomLife.LoadingRefusal + "; nothing was changed");
             UndoEntry undo;
             if (!s_Undo.TryGetValue(to, out undo) || undo == null || undo.Restore == null)
                 return VamMcpTools.Error("nothing to undo: no import_from_scene import onto '" + to + "' since VPB started (or it was undone)");
             s_Undo.Remove(to);
+            undo.Undone = true;
             if (!ReferenceEquals(undo.Atom, AtomIdentity(to)))
                 return VamMcpTools.Error("'" + to + "' is not the person the import was made on (a scene was loaded or the atom replaced since); nothing was changed");
             undo.Restore();
@@ -374,7 +391,8 @@ namespace VPB
             r["to"] = to;
             r["undone"].AsBool = true;
             r["note"] = "VPB put back the look (morphs, skin, scale), clothing and hair from before the last import; "
-                + "pose, plugins and physics are not in VPB's undo snapshot and stay as imported.";
+                + "pose, plugins and physics are not in VPB's undo snapshot and stay as imported (a pose still waiting "
+                + "for the person to settle is dropped).";
             return VamMcpTools.Ok(r);
         }
 
@@ -490,7 +508,7 @@ namespace VPB
         {
             const string S = VpbMcpTagTools.SchemaString, B = VpbMcpTagTools.SchemaBoolean;
             return VpbMcpTagTools.Obj("scene", S, "people", VpbMcpTagTools.StringList, "from", S, "to", S,
-                "parts", VpbMcpTagTools.StringList, "skipped", VpbMcpTagTools.StringList, "poseQueued", B, "undo", S, "note", S, "undone", B,
+                "parts", VpbMcpTagTools.StringList, "skipped", VpbMcpTagTools.StringList, "poseQueued", B, "notUndoable", VpbMcpTagTools.StringList, "undo", S, "note", S, "undone", B,
                 "atoms", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("id", S, "type", S, "linksToPerson", B, "uidTaken", B,
                     "subSceneChildren", VpbMcpTagTools.StringList)),
                 "cuas", VpbMcpTagTools.Arr(VpbMcpTagTools.Obj("id", S, "linksToPerson", B)),

@@ -95,7 +95,15 @@ namespace VPB
             foreach (Mode m in m_Modes) if (m.Start != null) anyJob = true;
             // The toolkit takes a Handler or a Job per tool, not both: a tool with any slow mode is a
             // Job, and its instant modes finish on the first step.
-            if (anyJob) tool.Job(delegate(VamMcpTools.Args a) { return StartJob(a); });
+            // Its instant modes (a reader, an undo, any refusal) answer at once even while another VPB job
+            // runs; only a slow mode waits for the toolkit's one job slot.
+            if (anyJob)
+                tool.Job(delegate(VamMcpTools.Args a) { return StartJob(a); })
+                    .InstantWhen(delegate(VamMcpTools.Args a)
+                    {
+                        Mode spec = Find(a.Str("mode"));
+                        return spec == null || spec.Start == null;
+                    });
             else tool.Handler(delegate(VamMcpTools.Args a) { return Run(a); });
         }
 

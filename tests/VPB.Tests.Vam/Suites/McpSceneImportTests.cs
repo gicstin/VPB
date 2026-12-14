@@ -41,6 +41,65 @@ namespace VPB.Tests
             };
             VpbMcpSceneImport.StartPose = (to, apply) => _poseLater = apply;
             VpbMcpSceneImport.AtomIdentity = uid => _identity;
+            _wasLoading = VpbMcpAtomLife.SceneLoading;
+            VpbMcpAtomLife.SceneLoading = () => _loading;
+        }
+
+        private bool _loading;
+        private Func<bool> _wasLoading;
+
+        private const string AnnaHairAndPose = "{\"mode\":\"import\",\"scene\":\"" + Scene
+            + "\",\"from\":\"Anna\",\"to\":\"Person\",\"parts\":[\"hair\",\"pose\"]}";
+
+        [Fact]
+        public void A_pose_still_queued_when_the_import_is_undone_is_never_applied()
+        {
+            Ok(AnnaHairAndPose);
+            Ok("{\"mode\":\"undo\",\"to\":\"Person\"}");
+            _poseLater();                                    // the person settles after the undo
+            Assert.DoesNotContain("Pose", _applied);
+        }
+
+        [Fact]
+        public void A_queued_pose_is_not_applied_to_another_person_of_that_name()
+        {
+            Ok(AnnaHairAndPose);
+            _identity = new object();                        // a scene load made a new 'Person'
+            _poseLater();
+            Assert.DoesNotContain("Pose", _applied);
+        }
+
+        [Fact]
+        public void A_queued_pose_lands_on_the_person_it_was_imported_onto()
+        {
+            Ok(AnnaHairAndPose);
+            _poseLater();
+            Assert.Contains("Pose", _applied);
+        }
+
+        [Fact]
+        public void Import_and_undo_are_refused_while_vam_loads_a_scene()
+        {
+            Ok("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Anna\",\"to\":\"Person\",\"parts\":[\"hair\"]}");
+            _applied.Clear();
+            _loading = true;
+            VamMcpTools.Result i = Call("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Anna\",\"to\":\"Person\",\"parts\":[\"hair\"]}");
+            Assert.Equal("error", i.Status);
+            Assert.Contains("loading", i.Message);
+            VamMcpTools.Result u = Call("{\"mode\":\"undo\",\"to\":\"Person\"}");
+            Assert.Equal("error", u.Status);
+            Assert.Contains("loading", u.Message);
+            Assert.Empty(_applied);
+            Assert.Equal(0, _undone);
+        }
+
+        [Fact]
+        public void The_answer_names_the_imported_parts_undo_cannot_put_back()
+        {
+            JSONNode r = Ok("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Anna\",\"to\":\"Person\",\"parts\":[\"hair\",\"breast_physics\",\"pose\"]}");
+            Assert.Equal(new[] { "breast_physics", "pose" }, ToList((JSONArray)r["notUndoable"]));
+            JSONNode h = Ok("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Anna\",\"to\":\"Person\",\"parts\":[\"hair\"]}");
+            Assert.Empty((JSONArray)h["notUndoable"]);
         }
 
         private object _identity = new object();
@@ -84,6 +143,7 @@ namespace VPB.Tests
             VpbMcpWorker.Start = VpbMcpWorker.Pool;
             VpbMcpWorker.Clock = VpbMcpWorker.Monotonic;
             VpbMcpSceneImport.ResetSeams();
+            VpbMcpAtomLife.SceneLoading = _wasLoading;
         }
 
         private static VamMcpTools.Result Call(string json)

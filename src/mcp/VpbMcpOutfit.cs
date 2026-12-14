@@ -30,11 +30,14 @@ namespace VPB
         internal static Func<string> ReplaceSetting;
         /// <summary>Captures VPB's clothing and hair undo state now; the action puts it back.</summary>
         internal static Func<string, Action> CaptureUndo;
+        /// <summary>The fuller snapshot VPB's import sidebar takes (skin, textures, morphs, clothing and hair), for a
+        /// merge that brings the look's skin.</summary>
+        internal static Func<string, Action> CaptureLookUndo;
         /// <summary>A token for the atom's current life (VpbMcpAtomLife: VaM pools atoms), so an undo never lands on a different atom of that name.</summary>
         internal static Func<string, object> AtomIdentity;
         internal static Action<string, string, List<string>> Merge;
 
-        private sealed class UndoEntry { public object Atom; public Action Restore; }
+        private sealed class UndoEntry { public object Atom; public Action Restore; public bool Skin; }
         private static readonly Dictionary<string, UndoEntry> s_Undo = new Dictionary<string, UndoEntry>();
 
         static VpbMcpOutfit() { ResetSeams(); }
@@ -86,6 +89,7 @@ namespace VPB
                     if (a != null) ClothingLoadingUtils.RestoreClothingHairUndoState(a, state);
                 };
             };
+            CaptureLookUndo = uid => GalleryPanel.CaptureAtomSnapshotAction(FindAtom(uid));
             Merge = (look, atom, uids) => VpbImport.MergeAppearanceOutfitItems(Entry(look), FindAtom(atom), uids, null);
         }
 
@@ -241,7 +245,9 @@ namespace VPB
             if (error != null) return error;
             List<string> picked = Picked(a, items, out error);
             if (error != null) return error;
-            s_Undo[atom] = new UndoEntry { Atom = AtomIdentity(atom), Restore = CaptureUndo(atom) };
+            if (VpbMcpAtomLife.SceneLoading()) return VamMcpTools.Error(VpbMcpAtomLife.LoadingRefusal + "; nothing was changed");
+            bool skin = picked.Contains(VpbImport.MergeOutfitSkinUid);
+            s_Undo[atom] = new UndoEntry { Atom = AtomIdentity(atom), Restore = skin ? CaptureLookUndo(atom) : CaptureUndo(atom), Skin = skin };
             Merge(look, atom, picked);
             var merged = new JSONArray();
             foreach (string uid in picked) merged.Add(uid);
@@ -249,7 +255,8 @@ namespace VPB
             r["atom"] = atom;
             r["look"] = look;
             r["merged"] = merged;
-            r["undo"] = "merge_outfit undo {atom} puts back the clothing and hair worn before this merge";
+            r["undo"] = "merge_outfit undo {atom} puts back the clothing and hair worn before this merge"
+                + (skin ? ", and the skin" : "");
             r["note"] = "VPB merged the pieces onto what the person wears, with the look's materials; VaM loads them "
                 + "over the next frames (check_outfit worn reads them).";
             return VamMcpTools.Ok(r);
@@ -260,6 +267,7 @@ namespace VPB
             string atom = a.Str("atom");
             VamMcpTools.Result error = Person(atom);
             if (error != null) return error;
+            if (VpbMcpAtomLife.SceneLoading()) return VamMcpTools.Error(VpbMcpAtomLife.LoadingRefusal + "; nothing was changed");
             UndoEntry undo;
             if (!s_Undo.TryGetValue(atom, out undo) || undo == null || undo.Restore == null)
                 return VamMcpTools.Error("nothing to undo: no merge_outfit merge onto '" + atom + "' since VPB started (or it was undone)");
@@ -270,7 +278,8 @@ namespace VPB
             var r = new JSONClass();
             r["atom"] = atom;
             r["undone"].AsBool = true;
-            r["note"] = "VPB put back the clothing and hair worn before the last merge; VaM reloads them over the next frames.";
+            r["note"] = "VPB put back the clothing and hair" + (undo.Skin ? " and the skin" : "")
+                + " from before the last merge; VaM reloads them over the next frames.";
             return VamMcpTools.Ok(r);
         }
 

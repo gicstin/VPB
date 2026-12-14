@@ -14,6 +14,22 @@ namespace VPB
         private static SuperController s_Hooked;
         /// <summary>VaM's SuperController (a seam: tests hand in one whose events they fire).</summary>
         internal static System.Func<SuperController> Controller = () => SuperController.singleton;
+        /// <summary>True while VaM loads a scene (a seam). Changes are refused then: the new scene's atoms are
+        /// being restored, and the load's end ends every life.</summary>
+        internal static System.Func<bool> SceneLoading = () =>
+        {
+            SuperController sc = SuperController.singleton;
+            return !ReferenceEquals(sc, null) && sc.isLoading;
+        };
+        internal const string LoadingRefusal = "VaM is loading a scene; try again when it finishes";
+        private static int s_SceneGeneration;
+
+        /// <summary>Goes up each time a loaded scene ends every life: compare two readings to tell whether a scene
+        /// was loaded in between.</summary>
+        internal static int SceneGeneration
+        {
+            get { Hook(); return s_SceneGeneration; }
+        }
 
         internal static object TokenOf(object atom)
         {
@@ -36,6 +52,7 @@ namespace VPB
         internal static void ForgetAll()
         {
             s_Tokens.Clear();
+            s_SceneGeneration++;
         }
 
         private static void Hook()
