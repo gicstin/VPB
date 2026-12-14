@@ -763,8 +763,12 @@ namespace VPB
             var c = new JSONClass();
             c["deleted"] = CategoryJson(target);
             c["tagsCleared"] = Strings(Sorted(members));
-            c["rebuild"] = "to undo: create_tag_category with this name and colour (VPB gives it a new id), "
-                + "then set_tag_category with tagsCleared";
+            c["rebuild"] = IsHexColor(target.Color)
+                ? "to undo: create_tag_category with this name and colour " + target.Color + " (VPB gives it a new id), "
+                    + "then set_tag_category with tagsCleared"
+                : "to undo: create_tag_category with this name (VPB gives it a new id), then set_tag_category with "
+                    + "tagsCleared; the old colour '" + target.Color + "' is not #RRGGBB, which create_tag_category "
+                    + "takes, so restore it in VPB's Tag Editor (Category, then Manage categories, then Color)";
 
             bool ok = VpbLocalDatabase.TryDeleteGalleryUserTagCategory(target.Id);
             List<CatRow> after;

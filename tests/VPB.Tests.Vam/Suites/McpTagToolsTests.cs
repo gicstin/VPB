@@ -356,6 +356,24 @@ namespace VPB.Tests
             }
         }
 
+        // Review B M-10: create_tag_category takes only #RRGGBB, so a rebuild must not tell it to take another.
+        [Fact]
+        public void DeletingACategoryWhoseColourIsNotHexSaysWhereToRestoreIt()
+        {
+            using (new TempInstall("mcptags"))
+            using (new CategorySource("Scenes"))
+            {
+                long id;
+                Assert.True(VpbLocalDatabase.TryCreateGalleryUserTagCategory("McpNamed", "red", out id));
+                JSONNode r = Ok("delete_tags", "{\"mode\":\"delete_tag_category\",\"tagCategory\":\"McpNamed\"}");
+                Assert.Contains("Tag Editor", r["rebuild"].Value);
+                Assert.True(VpbLocalDatabase.TryCreateGalleryUserTagCategory("McpHex", "#112233", out id));
+                JSONNode hex = Ok("delete_tags", "{\"mode\":\"delete_tag_category\",\"tagCategory\":\"McpHex\"}");
+                Assert.Contains("create_tag_category", hex["rebuild"].Value);
+                Assert.Contains("#112233", hex["rebuild"].Value);
+            }
+        }
+
         [Fact]
         public void RemovingATagTheItemNeverHadIsReportedNotSilentlyIgnored()
         {
