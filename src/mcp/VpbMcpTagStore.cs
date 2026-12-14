@@ -55,12 +55,20 @@ namespace VPB
             return rows;
         }
 
-        internal static HashSet<string> TagsForRow(string category, string pkg, string path)
+        /// <summary>One item's tags in one tab; replaced by the headless tests to fail a read.</summary>
+        internal static Func<string, string, string, HashSet<string>> RowTagsSource = ReadRowTags;
+
+        private static HashSet<string> ReadRowTags(string category, string pkg, string path)
         {
             var tags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (!VpbLocalDatabase.TryGetGalleryUserTagsForRow(category, pkg, path, tags))
                 throw new InvalidOperationException("VPB could not read the item's tags");
             return tags;
+        }
+
+        internal static HashSet<string> TagsForRow(string category, string pkg, string path)
+        {
+            return RowTagsSource(category, pkg, path);
         }
 
         internal static bool Assign(string category, string pkg, string path, List<string> tags, out int inserted)

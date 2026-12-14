@@ -329,6 +329,33 @@ namespace VPB.Tests
             }
         }
 
+        // Review B M-7: a read-back that fails after the write must say the write may have landed.
+        [Theory]
+        [InlineData("add_tags")]
+        [InlineData("remove_tags")]
+        public void AFailedReadBackAfterATagWriteSaysTheWriteMayHaveLanded(string mode)
+        {
+            using (new TempInstall("mcptags"))
+            using (new CategorySource("Scenes"))
+            {
+                Func<string, string, string, HashSet<string>> real = VpbMcpTagStore.RowTagsSource;
+                int reads = 0;
+                VpbMcpTagStore.RowTagsSource = delegate(string c, string p, string i)
+                {
+                    if (++reads > 1) throw new InvalidOperationException("VPB could not read the item's tags");
+                    return real(c, p, i);
+                };
+                try
+                {
+                    VamMcpTools.Result r = Call("organise_content", "{\"mode\":\"" + mode + "\",\"item\":\"" + Item + "\",\"category\":\"Scenes\",\"tags\":[\"mcpred\"]}");
+                    Assert.Equal("error", r.Status);
+                    Assert.Contains("may have landed", r.Message);
+                    Assert.Contains("get_item", r.Message);
+                }
+                finally { VpbMcpTagStore.RowTagsSource = real; }
+            }
+        }
+
         [Fact]
         public void RemovingATagTheItemNeverHadIsReportedNotSilentlyIgnored()
         {

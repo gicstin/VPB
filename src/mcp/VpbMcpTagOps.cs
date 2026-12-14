@@ -211,11 +211,20 @@ namespace VPB
             bool ok = add
                 ? VpbMcpTagStore.Assign(cat, pkg, path, tags, out n)
                 : VpbMcpTagStore.Remove(cat, pkg, path, tags, out n);
-            HashSet<string> after = VpbMcpTagStore.TagsForRow(cat, pkg, path);
 
             var c = new JSONClass();
             c["item"] = pkg + ":/" + path;
             c["category"] = cat;
+            HashSet<string> after;
+            try { after = VpbMcpTagStore.TagsForRow(cat, pkg, path); }
+            catch (InvalidOperationException e)
+            {
+                c["before"] = Strings(Sorted(before));
+                c["requested"] = Strings(tags);
+                return Fail((ok ? "VPB reported the tags " + (add ? "added" : "removed") : "VPB reported failure")
+                    + ", but reading the item's tags back failed (" + e.Message + "). The write may have landed: "
+                    + "read mode get_item of find_content to check.", c);
+            }
             c["before"] = Strings(Sorted(before));
             c["after"] = Strings(Sorted(after));
             bool known = false;
