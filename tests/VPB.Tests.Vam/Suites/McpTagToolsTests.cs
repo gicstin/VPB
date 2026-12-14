@@ -356,6 +356,40 @@ namespace VPB.Tests
             }
         }
 
+        // Review B M-3: VPB's merge gives a target with no category the sources' shared one
+        // (CarryGalleryUserTagCategory); the result must say so and the rebuild must undo it.
+        [Fact]
+        public void MergingIntoATagWithNoCategoryReportsTheCategoryVpbGaveIt()
+        {
+            using (new TempInstall("mcptags"))
+            using (new CategorySource("Scenes"))
+            {
+                Ok("organise_content", "{\"mode\":\"add_tags\",\"item\":\"" + Item + "\",\"category\":\"Scenes\",\"tags\":[\"mcpsrc\"]}");
+                Ok("organise_content", "{\"mode\":\"create_tag_category\",\"tagCategory\":\"McpCat\"}");
+                Ok("organise_content", "{\"mode\":\"set_tag_category\",\"tags\":[\"mcpsrc\"],\"tagCategory\":\"McpCat\"}");
+                JSONNode r = Ok("delete_tags", "{\"mode\":\"merge_tags\",\"tags\":[\"mcpsrc\"],\"into\":\"mcpdst\"}");
+                Assert.Equal("McpCat", r["intoTagCategoryAfter"]["name"].Value);
+                Assert.Contains("clear_tag_category", r["rebuild"].Value);
+                JSONNode cats = Ok("find_content", "{\"mode\":\"list_tag_categories\"}");
+                Assert.Equal(new List<string> { "mcpdst" }, Names(CategoryNamed(cats, "McpCat")["tags"]));
+            }
+        }
+
+        [Fact]
+        public void TheIntoArgumentSaysATagWithNoCategoryTakesTheSourcesShared()
+        {
+            var built = new List<VamMcpTools.ToolBuilder>();
+            VpbMcpTagTools.Declare(delegate(string name)
+            {
+                var b = new VamMcpTools.ToolBuilder(name);
+                built.Add(b);
+                return b;
+            });
+            foreach (VamMcpTools.ToolBuilder b in built)
+                foreach (VamMcpTools.ArgSpec arg in b.ArgList)
+                    if (arg.Name == "into") Assert.Contains("shared", arg.Description);
+        }
+
         // Review B M-9: a panel still EXCLUDING a deleted or renamed tag filters on it too.
         private static GalleryPanel PanelFiltering(string[] included, string[] excluded)
         {

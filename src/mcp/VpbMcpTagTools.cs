@@ -176,7 +176,8 @@ namespace VPB
                     return "#RRGGBB. create_tag_category: optional (default VPB's own new-category colour, "
                         + DefaultCategoryColor + "); set_tag_category_color: the new colour.";
                 case "into":
-                    return "The tag to merge into: created if missing; it keeps its own tag category.";
+                    return "The tag to merge into: created if missing. It keeps its own tag category; with none, VPB "
+                        + "gives it the sources' shared category (when every source with one has the same).";
                 case "filter":
                     return "A saved filter's name, exactly as find_content list_saved_filters lists it (save_filter, "
                         + "merge_filters: the new name; merge_filters defaults to VPB's 'A + B').";

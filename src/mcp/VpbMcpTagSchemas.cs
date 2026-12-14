@@ -200,6 +200,7 @@ namespace VPB
                             "into", SchemaString,
                             "intoExisted", SchemaBoolean,
                             "intoTagCategory", CategorySchema,
+                            "intoTagCategoryAfter", CategorySchema,
                             "intoBefore", Obj(ItemBlock),
                             "sources", Arr(Join(new[] { "tag", SchemaString, "tagCategory", CategorySchema }, ItemBlock)),
                             "itemLinksMoved", SchemaInteger,

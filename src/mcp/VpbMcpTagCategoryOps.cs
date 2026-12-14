@@ -626,10 +626,12 @@ namespace VPB
             bool ok = VpbLocalDatabase.TryMergeGalleryUserTagsInto(sources, into, out mergedInto, out moved);
             HashSet<string> vocabAfter;
             List<string[]> intoAfter;
+            JSONClass intoCategoryAfter;
             try
             {
                 vocabAfter = VocabularySet();
                 intoAfter = ItemsOf(new[] { into })[into];
+                intoCategoryAfter = TagCategoryOf(VpbMcpTagStore.Assignments(), VpbMcpTagStore.ListCategories(), into);
             }
             catch (InvalidOperationException e)
             {
@@ -648,6 +650,11 @@ namespace VPB
             c["notRemoved"] = Strings(notRemoved);
             c["intoItemsAfter"].AsInt = intoAfter.Count;
             c["itemsNotMoved"].AsInt = notMoved;
+            // VPB gives a target with no category the sources' shared one (CarryGalleryUserTagCategory).
+            if (intoCategoryAfter != null) c["intoTagCategoryAfter"] = intoCategoryAfter;
+            if (intoCategory == null && intoCategoryAfter != null)
+                c["rebuild"] = c["rebuild"].Value + "; VPB also gave the target the sources' shared category, so "
+                    + "clear_tag_category the target";
             if (!ok)
                 return Fail("VPB reported failure (its SQLite store may be unavailable). "
                     + "'notRemoved' shows what it holds now.", c);
