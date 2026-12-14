@@ -80,6 +80,12 @@ namespace VPB
             return entry;
         }
 
+        /// <summary>The address VPB itself keys the entry by (its Uid), or the caller's when it has none.</summary>
+        private static string Canonical(FileEntry entry, string itemRef)
+        {
+            return entry != null && !string.IsNullOrEmpty(entry.Uid) ? entry.Uid : itemRef;
+        }
+
         internal const string ItemRatingChanged = "item_rating", CreatorRatingChanged = "creator_rating",
             HiddenChanged = "hidden", UseRecorded = "use";
 
@@ -110,7 +116,7 @@ namespace VPB
             int previous = rm.GetRating(entry);
             rm.SetRating(entry, a.Int("rating"));
             JSONClass c = Change(Int(previous), Int(rm.GetRating(entry)), ItemRatingChanged, entry);
-            c["item"] = itemRef;
+            c["item"] = Canonical(entry, itemRef);
             return VamMcpTools.Ok(c);
         }
 
@@ -139,13 +145,18 @@ namespace VPB
             {
                 string itemRef = a.Str("item"), uid, path;
                 VamMcpTools.Result error;
-                if (Known(itemRef, out uid, out path, out error) == null) return error;
-                bool previous = VpbHideIndex.IsItemHidden(uid, path);
-                if (!VpbHideIndex.SetItemHidden(uid, path, hide) && previous != hide)
-                    return Bad("VPB could not " + (hide ? "write" : "remove") + " the hide marker for '" + itemRef + "'");
+                FileEntry entry = Known(itemRef, out uid, out path, out error);
+                if (entry == null) return error;
+                // VPB's own hide: the entry keys its marker by its own uid and path, not the caller's spelling.
+                bool previous = entry.IsHidden();
+                entry.SetHidden(hide);
                 VpbHideIndex.Invalidate();
-                JSONClass c = Change(Bool(previous), Bool(VpbHideIndex.IsItemHidden(uid, path)), HiddenChanged, null);
-                c["item"] = itemRef;
+                bool now = entry.IsHidden();
+                if (now != hide)
+                    return Bad("VPB could not " + (hide ? "write" : "remove") + " the hide marker for '"
+                        + Canonical(entry, itemRef) + "'");
+                JSONClass c = Change(Bool(previous), Bool(now), HiddenChanged, null);
+                c["item"] = Canonical(entry, itemRef);
                 return VamMcpTools.Ok(c);
             }
             string pkg = a.Str("package");
@@ -168,13 +179,15 @@ namespace VPB
         {
             string itemRef = a.Str("item"), uid, path;
             VamMcpTools.Result error;
-            if (Known(itemRef, out uid, out path, out error) == null) return error;
-            string key = VpbMcpContentSources.UsageKey(itemRef);
+            FileEntry entry = Known(itemRef, out uid, out path, out error);
+            if (entry == null) return error;
+            // VPB's own key for the entry (what its history views read), not the caller's spelling.
+            string key = VpbLocalDatabase.BuildUsageKey(entry);
             int previous = UseCount(key);
             VpbLocalDatabase.TryRecordItemUse(key, UsageKind(path));
             int now = UseCount(key);
             JSONClass c = Change(Int(previous), Int(now), UseRecorded, null);
-            c["item"] = itemRef;
+            c["item"] = Canonical(entry, itemRef);
             if (now == previous)
                 c["note"] = "VPB did not count this use: it drops a repeat of the same item within a few seconds "
                     + "(one user action can reach it twice), or its database is unavailable.";

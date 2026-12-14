@@ -293,6 +293,63 @@ namespace VPB.Tests
             }
         }
 
+        // Review B M-2: VaM resolves package entries case-insensitively and GetVarFileEntry strips a leading
+        // '/', so a caller's spelling can differ from VPB's entry. VPB's own hide and use writes key by the
+        // entry (SetHidden, BuildUsageKey); the MCP wrote the caller's spelling.
+        private const string CanonPath = "Saves/scene/Canon.json";
+        private const string CanonRef = Uid + ":/" + CanonPath;
+
+        private sealed class Canonical : IDisposable
+        {
+            private readonly Func<string, FileEntry> _entry = VpbMcpContentSignals.ResolveEntry;
+
+            public Canonical()
+            {
+                VpbMcpContentSignals.ResolveEntry = delegate(string itemRef)
+                {
+                    int sep = itemRef.IndexOf(":/", StringComparison.Ordinal);
+                    string spelled = itemRef.Substring(0, sep) + ":/" + itemRef.Substring(sep + 2).TrimStart('/');
+                    if (!string.Equals(spelled, CanonRef, StringComparison.OrdinalIgnoreCase)) return null;
+                    return new VarFileEntry(Uid, CanonPath, DateTime.UtcNow, 1, "", "", 0);
+                };
+            }
+
+            public void Dispose() { VpbMcpContentSignals.ResolveEntry = _entry; }
+        }
+
+        [Fact]
+        public void Hide_writes_vpbs_own_entry_spelling_not_the_callers()
+        {
+            using (var install = new TempInstall("mcpsignals"))
+            using (new Canonical())
+            {
+                JSONNode r = Ok("{\"mode\":\"hide\",\"item\":\"creator.pack.1:/saves/scene/canon.json\"}");
+                Assert.True(r["now"].AsBool);
+                string want = System.IO.Path.Combine(Uid, System.IO.Path.Combine("Saves", System.IO.Path.Combine("scene", "Canon.json.hide")));
+                var markers = new List<string>(System.IO.Directory.GetFiles(VpbHideIndex.PrefsDirFullPath, "*.hide",
+                    System.IO.SearchOption.AllDirectories));
+                Assert.True(markers.Exists(m => m.EndsWith(want, StringComparison.Ordinal)), string.Join("; ", markers.ToArray()));
+                Assert.Equal(CanonRef, r["item"].Value);
+                Ok("{\"mode\":\"unhide\",\"item\":\"creator.pack.1:/saves/scene/canon.json\"}");
+                Assert.False(VpbHideIndex.IsItemHidden(Uid, CanonPath));
+            }
+        }
+
+        [Fact]
+        public void Record_use_counts_under_vpbs_own_usage_key()
+        {
+            using (new TempInstall("mcpsignals"))
+            using (new Canonical())
+            {
+                JSONNode r = Ok("{\"mode\":\"record_use\",\"item\":\"" + Uid + "://" + CanonPath + "\"}");
+                Assert.Equal(1, r["now"].AsInt);
+                string key = VpbLocalDatabase.BuildUsageKey(new VarFileEntry(Uid, CanonPath, DateTime.UtcNow, 1, "", "", 0));
+                var usage = new Dictionary<string, VpbLocalDatabase.ItemUsage>();
+                Assert.True(VpbLocalDatabase.TryReadItemUsage(new[] { key }, usage));
+                Assert.True(usage.ContainsKey(key), "the use was counted under the caller's spelling, not " + key);
+            }
+        }
+
         [Theory]
         [InlineData("{\"mode\":\"set_rating\",\"item\":\"" + Ref + "\",\"rating\":6}", "'rating'")]
         [InlineData("{\"mode\":\"set_rating\",\"item\":\"" + Ref + "\"}", "'rating' is required")]
