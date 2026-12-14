@@ -117,6 +117,29 @@ namespace VPB.Tests
             }
         }
 
+        // Review A M9: a VaM refresh that starts mid-job stops the moves (delete, unload and restore refuse
+        // during one); what moved is reported and the rest is named.
+        [Fact]
+        public void Load_stops_when_vam_starts_refreshing_mid_job()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "One", 1);
+                box.Stage("A", "Two", 1);
+                VamMcpTools.Job job = VpbMcpPackages.StartLoad(new VamMcpTools.Args(
+                    (JSONClass)JSON.Parse("{\"mode\":\"load\",\"packages\":[\"A.One.1\",\"A.Two.1\"]}")));
+                Assert.Null(job.Step());
+                VpbMcpPackageMoves.RefreshInProgress = () => true;
+                VamMcpTools.Result r = job.Step();
+                Assert.NotNull(r);
+                Assert.Equal("ok", r.Status);
+                Assert.Equal(1, r.Content["moved"].Count);
+                Assert.False(box.OnDisk("AddonPackages/A.Two.1.var"));
+                Assert.Equal("refresh_in_progress", Skip(r.Content, "A.Two.1")["reason"].Value);
+                Assert.Contains("refresh", r.Content["note"].Value);
+            }
+        }
+
         // Seen live: with VPB's scan whitelist on, a loaded package sits in AddonPackages but VaM never
         // registers it, and the result read like success. VPB's own load does the same; the result says so.
         [Fact]
@@ -359,6 +382,25 @@ namespace VPB.Tests
                 JSONNode forced = Ok("{\"mode\":\"unload\",\"packages\":[\"A.Root.1\"],\"force\":true}");
                 Assert.Equal(1, forced["moved"].Count);
                 Assert.True(box.OnDisk("AllPackages/A.Root.1.var"));
+            }
+        }
+
+        // Review A M10: VPB moves an auto-install package back into AddonPackages at the next start, so
+        // the unload does not stick; the reply says so, as delete's warnings do.
+        [Fact]
+        public void Unload_warns_when_the_package_is_marked_for_auto_install()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "Auto", 1, "AddonPackages");
+                box.Stage("A", "Plain", 1, "AddonPackages");
+                FileEntry.SetAutoInstallKey("A.Auto.1", true);
+                JSONNode r = Ok("{\"mode\":\"unload\",\"packages\":[\"A.Auto.1\",\"A.Plain.1\"]}");
+                Assert.Equal(2, r["moved"].Count);
+                JSONArray warned = (JSONArray)r["warnings"];
+                Assert.Equal(1, warned.Count);
+                Assert.Equal("A.Auto.1", warned[0]["package"].Value);
+                Assert.Contains("auto-install", warned[0]["warnings"][0].Value);
             }
         }
 

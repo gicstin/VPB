@@ -92,16 +92,30 @@ namespace VPB
 
             public override VamMcpTools.Result Step()
             {
+                bool stopped = false;
                 if (m_Next < m_Uids.Count)
                 {
-                    LoadOne(m_Uids[m_Next++]);
-                    if (m_Next < m_Uids.Count) return null;
+                    // A VaM refresh that starts mid-job stops the moves, as delete, unload and restore
+                    // refuse during one; what moved stays moved and is reported.
+                    if (m_Next > 0 && RefreshInProgress())
+                    {
+                        stopped = true;
+                        while (m_Next < m_Uids.Count) m_Skipped.Add(Skip(m_Uids[m_Next++], "refresh_in_progress"));
+                    }
+                    else
+                    {
+                        LoadOne(m_Uids[m_Next++]);
+                        if (m_Next < m_Uids.Count) return null;
+                    }
                 }
                 JSONClass c = Done(m_Moved, m_Skipped, m_MovedUids, "load_packages load");
                 var miss = new JSONArray();
                 foreach (string m in m_Missing) miss.Add(m);
                 c["missingDependencies"] = miss;
                 var notes = new List<string>();
+                if (stopped)
+                    notes.Add("VaM began refreshing its packages, so the packages skipped as refresh_in_progress were "
+                        + "not moved; call load again for them once it ends.");
                 if (m_WithDeps && Settings.Instance != null && Settings.Instance.LoadDependenciesWithPackage != null
                     && !Settings.Instance.LoadDependenciesWithPackage.Value)
                     notes.Add("VPB's 'load dependencies with package' setting is off, so only the packages themselves moved.");
@@ -178,7 +192,24 @@ namespace VPB
                 }
                 catch (Exception e) { skipped.Add(Skip(p.Uid, "failed", e.Message)); }
             }
-            return VamMcpTools.Ok(Done(moved, skipped, movedUids, "load_packages unload"));
+            JSONClass c = Done(moved, skipped, movedUids, "load_packages unload");
+            // VPB's startup auto-install moves such a package back into AddonPackages (VamHookPlugin.TryAutoInstall).
+            var warned = new JSONArray();
+            foreach (string uid in movedUids)
+            {
+                bool auto = false;
+                try { auto = FileEntry.AutoInstallLookup.Contains(uid); } catch { }
+                if (!auto) continue;
+                var o = new JSONClass();
+                var w = new JSONArray();
+                w.Add("it is marked for auto-install: VPB moves it back into AddonPackages when VaM next starts "
+                    + "(auto_install_off stops that)");
+                o["package"] = uid;
+                o["warnings"] = w;
+                warned.Add(o);
+            }
+            if (warned.Count > 0) c["warnings"] = warned;
+            return VamMcpTools.Ok(c);
         }
 
         /// <summary>One refresh per call, after all moves, and only when something moved.</summary>
