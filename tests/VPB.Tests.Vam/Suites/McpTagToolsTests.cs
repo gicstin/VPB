@@ -277,6 +277,58 @@ namespace VPB.Tests
             }
         }
 
+        // Review B I-6: VaM resolves package entries case-insensitively, but VPB's tag rows match pkg_uid and
+        // internal_path exactly and VPB keys them by its entry's own uid and path. A caller's other spelling
+        // made a second row VPB's grid never shows.
+        private sealed class EntrySource : IDisposable
+        {
+            private readonly Func<string, FileEntry> _previous = VpbMcpTagTools.ResolveItemEntry;
+
+            public EntrySource(string uid, string path)
+            {
+                VpbMcpTagTools.ResolveItemEntry = delegate(string r)
+                {
+                    return string.Equals(r, uid + ":/" + path, StringComparison.OrdinalIgnoreCase)
+                        ? new VarFileEntry(uid, path, DateTime.UtcNow, 1, "", "", 0) : null;
+                };
+            }
+
+            public void Dispose() { VpbMcpTagTools.ResolveItemEntry = _previous; }
+        }
+
+        [Fact]
+        public void TagsAreKeyedByVpbsOwnEntryNotTheCallersSpelling()
+        {
+            using (new TempInstall("mcptags"))
+            using (new CategorySource("Scenes"))
+            using (new EntrySource("Creator.Pack.1", "Saves/scene/One.json"))
+            {
+                JSONNode added = Ok("organise_content", "{\"mode\":\"add_tags\",\"item\":\"creator.pack.1:/saves/scene/one.json\",\"category\":\"Scenes\",\"tags\":[\"mcpred\"]}");
+                Assert.Contains("mcpred", VpbMcpTagStore.TagsForRow("Scenes", "Creator.Pack.1", "Saves/scene/One.json"));
+                Assert.Empty(VpbMcpTagStore.TagsForRow("Scenes", "creator.pack.1", "saves/scene/one.json"));
+                Assert.Equal("Creator.Pack.1:/Saves/scene/One.json", added["item"].Value);
+                Ok("organise_content", "{\"mode\":\"add_tags\",\"item\":\"Creator.Pack.1:/Saves/scene/One.json\",\"category\":\"Scenes\",\"tags\":[\"mcpred\"]}");
+                Assert.Equal(1, TagNamed(Ok("find_content", "{\"mode\":\"list_tags\"}"), "mcpred")["items"].AsInt);
+                JSONNode item = Ok("find_content", "{\"mode\":\"get_item\",\"item\":\"CREATOR.PACK.1:/SAVES/SCENE/ONE.JSON\"}");
+                Assert.Equal("mcpred", item["tagged"][0]["tags"][0].Value);
+                JSONNode removed = Ok("organise_content", "{\"mode\":\"remove_tags\",\"item\":\"creator.pack.1:/saves/scene/one.json\",\"category\":\"Scenes\",\"tags\":[\"mcpred\"]}");
+                Assert.Equal(new List<string> { "mcpred" }, Names(removed["removed"]));
+            }
+        }
+
+        [Fact]
+        public void AnItemVpbHasNoEntryForIsTaggedAsGivenAndSaysSo()
+        {
+            using (new TempInstall("mcptags"))
+            using (new CategorySource("Scenes"))
+            using (new EntrySource("Other.Pack.1", "x.json"))
+            {
+                JSONNode added = Ok("organise_content", "{\"mode\":\"add_tags\",\"item\":\"" + Item + "\",\"category\":\"Scenes\",\"tags\":[\"mcpred\"]}");
+                Assert.Equal(Item, added["item"].Value);
+                Assert.Contains("as given", added["note"].Value);
+            }
+        }
+
         [Fact]
         public void RemovingATagTheItemNeverHadIsReportedNotSilentlyIgnored()
         {

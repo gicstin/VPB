@@ -7,6 +7,9 @@ namespace VPB
 {
     internal static partial class VpbMcpTagTools
     {
+        /// <summary>VPB's entry for an item address, or null when it has none (e.g. its package is gone).</summary>
+        internal static Func<string, FileEntry> ResolveItemEntry = r => FileManager.GetVarFileEntry(r);
+
         private static bool TryParseItem(string raw, out string pkg, out string path, out string why)
         {
             pkg = path = why = null;
@@ -43,6 +46,25 @@ namespace VPB
                     + "not '" + pkg + "'";
                 return false;
             }
+            return true;
+        }
+
+        private const string AsGiven = "VPB has no entry for this item (is its package gone?), so its tags are read and "
+            + "written under the address as given";
+
+        /// <summary>
+        /// Swaps a parsed address for the keys VPB tags its entry by (its own uid and path: VaM resolves
+        /// an address case-insensitively, VPB's tag rows match exactly). False when VPB has no entry, so the
+        /// address stays as given.
+        /// </summary>
+        private static bool ToVpbKeys(ref string pkg, ref string path)
+        {
+            FileEntry entry = null;
+            try { entry = ResolveItemEntry(pkg + ":/" + path); } catch (Exception) { entry = null; }
+            string p, ip;
+            if (entry == null || !GalleryPanel.GalleryRowKeysForUserTags(entry, out p, out ip)) return false;
+            pkg = p;
+            path = ip;
             return true;
         }
 
@@ -121,6 +143,7 @@ namespace VPB
         {
             string pkg, path, why;
             if (!TryParseItem(a.Str("item"), out pkg, out path, out why)) return Bad(why);
+            bool vpbEntry = ToVpbKeys(ref pkg, ref path);
             var tagged = new JSONArray();
             foreach (string cat in VpbMcpTagStore.Categories())
             {
@@ -136,6 +159,7 @@ namespace VPB
             c["package"] = pkg;
             c["path"] = path;
             c["tagged"] = tagged;
+            if (!vpbEntry) c["note"] = AsGiven;
             return VamMcpTools.Ok(c);
         }
 
@@ -172,6 +196,7 @@ namespace VPB
         {
             string pkg, path, why;
             if (!TryParseItem(args.Str("item"), out pkg, out path, out why)) return Bad(why);
+            bool vpbEntry = ToVpbKeys(ref pkg, ref path);
             string cat = args.Str("category");
             if (!TryGalleryCategory(cat, out why)) return Bad(why);
             if (add && string.Equals(cat, PackageListCategory, StringComparison.Ordinal))
@@ -197,6 +222,7 @@ namespace VPB
             try { known = MVR.FileManagement.FileManager.FileExists(pkg + ":/" + path, false, false); }
             catch (Exception) { }
             c["knownToVaM"].AsBool = known;
+            if (!vpbEntry) c["note"] = AsGiven;
             if (!ok)
                 return Fail("VPB reported failure (its SQLite store may be unavailable). 'before' and "
                     + "'after' show what it holds now.", c);
