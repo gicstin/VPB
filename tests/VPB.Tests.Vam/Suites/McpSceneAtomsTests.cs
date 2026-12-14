@@ -428,7 +428,7 @@ namespace VPB.Tests
             _duringImport = () => VpbMcpAtomLife.ForgetAll();   // VaM's scene-loaded event
             VamMcpTools.Result r = Import("\"mode\":\"import_atoms\"");
             Assert.Equal("ok", r.Status);
-            Assert.Empty(r.Content["added"].AsArray);
+            McpResultCheck.NoItems(r.Content["added"]);
             Assert.Contains("scene", r.Content["note"].Value);
             Assert.Equal("error", Call("{\"mode\":\"undo_atoms\"}").Status);
             Assert.Empty(_removed);
@@ -440,7 +440,7 @@ namespace VPB.Tests
             _duringImport = () => _loading = true;
             VamMcpTools.Result r = Import("\"mode\":\"import_atoms\"");
             Assert.Equal("ok", r.Status);
-            Assert.Empty(r.Content["added"].AsArray);
+            McpResultCheck.NoItems(r.Content["added"]);
             Assert.Contains("scene was loaded", r.Content["note"].Value);
             _loading = false;                                     // the load ends: still nothing of ours to remove
             Assert.Equal("error", Call("{\"mode\":\"undo_atoms\"}").Status);
@@ -555,7 +555,7 @@ namespace VPB.Tests
             _live.Remove("Toy");                 // the user removed it
             _life.Remove("Lamp#2");              // pooled and reused for another atom: a new life
             JSONNode u = Ok("{\"mode\":\"undo_atoms\"}");
-            Assert.Empty(u["removed"].AsArray);
+            McpResultCheck.NoItems(u["removed"]);
             Assert.Equal(new[] { "Lamp#2", "Toy" }, Sorted(u["gone"]));
             Assert.Empty(_removed);
             Assert.Equal("error", Call("{\"mode\":\"undo_atoms\"}").Status); // nothing left to undo

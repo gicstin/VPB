@@ -99,7 +99,7 @@ namespace VPB.Tests
             JSONNode r = Ok("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Anna\",\"to\":\"Person\",\"parts\":[\"hair\",\"breast_physics\",\"pose\"]}");
             Assert.Equal(new[] { "breast_physics", "pose" }, ToList((JSONArray)r["notUndoable"]));
             JSONNode h = Ok("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Anna\",\"to\":\"Person\",\"parts\":[\"hair\"]}");
-            Assert.Empty((JSONArray)h["notUndoable"]);
+            McpResultCheck.NoItems(h["notUndoable"]);
         }
 
         private object _identity = new object();

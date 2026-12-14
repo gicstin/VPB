@@ -172,7 +172,7 @@ namespace VPB.Tests
             JSONArray items = (JSONArray)r["items"];
             Assert.Equal(Dress, items[0]["uid"].Value);
             Assert.Equal("Other.Skirt.1:/Custom/Clothing/Female/Other/Skirt/Skirt.vam", ((JSONArray)items[0]["takesOff"])[0].Value);
-            Assert.Empty((JSONArray)items[1]["takesOff"]);
+            McpResultCheck.NoItems(items[1]["takesOff"]);
         }
 
         [Fact]
