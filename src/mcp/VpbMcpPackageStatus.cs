@@ -121,6 +121,9 @@ namespace VPB
         private static int _snapshotFrame = -1;
         private static OnDemandSnapshot _snapshot;
 
+        /// <summary>VPB's on-demand loader state, read once per frame (a seam: the frame clock is Unity's).</summary>
+        internal static Func<OnDemandSnapshot> OnDemandState = Snapshot;
+
         private static OnDemandSnapshot Snapshot()
         {
             int frame = UnityEngine.Time.frameCount;
@@ -141,7 +144,7 @@ namespace VPB
             HubBrowse.singleton.FindPackages(names, done, err => done(null));
         };
 
-        private static PackageStatus LiveStatus(string uid)
+        internal static PackageStatus LiveStatus(string uid)
         {
             var s = new PackageStatus();
             s.Package = uid;
@@ -150,7 +153,7 @@ namespace VPB
             s.Location = LocationOf(path, p == null && InAddonFolder(uid));
             try { s.ScanExcluded = p != null && ScanWhitelistManager.Instance.IsPackageScanExcluded(uid, path); } catch { }
             s.RegisteredInVam = VamOnDemandLoader.IsUidAlreadyRegisteredInVam(uid);
-            OnDemandSnapshot snap = Snapshot();
+            OnDemandSnapshot snap = OnDemandState();
             s.OnDemand = snap.RegisteredOnDemand.Contains(uid);
             long failed;
             if (snap.LastFailedTicks.TryGetValue(uid, out failed))

@@ -106,17 +106,29 @@ namespace VPB.Tests
             {
                 box.Stage("A", "Locked", 1);
                 box.Stage("A", "Scene", 1);
+                box.Stage("A", "Used", 1);
+                box.Stage("A", "Deps", 1).DependentCount = 2;
+                box.Stage("A", "Auto", 1);
+                box.Stage("A", "Gone", 1, "DeletedPackages");
                 LockedPackagesManager.Instance.SetLocked("A.Locked.1", true);
+                FileEntry.AutoInstallLookup.Add("A.Auto.1");
                 var blocked = new List<string>();
                 var warned = new List<string>();
                 var toDelete = new List<string>();
                 GalleryPanel.ClassifyUidsForTboxDelete(
-                    new HashSet<string> { "A.Locked.1", "A.Scene.1", "Nobody.None.1" }, "A.Scene.1", null,
+                    new HashSet<string> { "A.Locked.1", "A.Scene.1", "Nobody.None.1", "A.Used.1", "A.Deps.1", "A.Auto.1", "A.Gone.1" },
+                    "A.Scene.1", new HashSet<string> { "A.Used.1" },
                     blocked, warned, toDelete);
+                // Review A M12: every string the toolbox shows, as VPB wrote it before the extraction (d251f3eb).
                 Assert.Contains("A.Locked.1.var (locked)", blocked);
                 Assert.Contains("Nobody.None.1.var (file not found)", blocked);
+                Assert.Contains("A.Gone.1.var (already in DeletedPackages)", blocked);
                 Assert.Contains("A.Scene.1.var (currently loaded scene)", warned);
-                Assert.Equal(new List<string> { "A.Scene.1" }, toDelete);
+                Assert.Contains("A.Used.1.var (referenced by running scene)", warned);
+                Assert.Contains("A.Deps.1.var (2 dependents)", warned);
+                Assert.Contains("A.Auto.1.var (auto-install enabled)", warned);
+                toDelete.Sort(StringComparer.Ordinal);
+                Assert.Equal(new List<string> { "A.Auto.1", "A.Deps.1", "A.Scene.1", "A.Used.1" }, toDelete);
             }
         }
 

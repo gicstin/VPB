@@ -802,12 +802,31 @@ namespace VPB.Tests
             }
         }
 
-        // The live status read calls into VaM (not reachable here); the live check covers the read itself.
+        // Review A M12: drives VPB's live status read with a staged AutoInstall entry (it used to echo a
+        // hand-built PackageStatus, which no regression in the read could fail).
         [Fact]
         public void Status_reports_auto_install()
         {
-            Assert.True(VpbMcpPackageStatus.StatusJson(new PackageStatus { Package = "A.P.1", AutoInstall = true })["autoInstall"].AsBool);
-            Assert.False(VpbMcpPackageStatus.StatusJson(new PackageStatus { Package = "A.P.1" })["autoInstall"].AsBool);
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1, "AllPackages");
+                box.Stage("A", "Q", 1, "AllPackages");
+                FileEntry.SetAutoInstallKey("A.P.1", true);
+                Func<OnDemandSnapshot> state = VpbMcpPackageStatus.OnDemandState;
+                VpbMcpPackageStatus.OnDemandState = () => new OnDemandSnapshot
+                {
+                    RegisteredOnDemand = new HashSet<string>(),
+                    LastFailedTicks = new Dictionary<string, long>(),
+                };
+                try
+                {
+                    Assert.True(VpbMcpPackageStatus.LiveStatus("A.P.1").AutoInstall);
+                    Assert.True(VpbMcpPackageStatus.LiveStatus("a.p.1").AutoInstall);
+                    Assert.False(VpbMcpPackageStatus.LiveStatus("A.Q.1").AutoInstall);
+                    Assert.True(VpbMcpPackageStatus.StatusJson(VpbMcpPackageStatus.LiveStatus("A.P.1"))["autoInstall"].AsBool);
+                }
+                finally { VpbMcpPackageStatus.OnDemandState = state; }
+            }
         }
     }
 }
