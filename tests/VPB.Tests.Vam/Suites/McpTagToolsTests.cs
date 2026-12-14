@@ -356,6 +356,38 @@ namespace VPB.Tests
             }
         }
 
+        // Review B M-9: a panel still EXCLUDING a deleted or renamed tag filters on it too.
+        private static GalleryPanel PanelFiltering(string[] included, string[] excluded)
+        {
+            // Unity objects cannot be constructed outside the engine; the tag sets are plain fields.
+            var p = (GalleryPanel)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(GalleryPanel));
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            typeof(GalleryPanel).GetField("activeUserTags", flags).SetValue(p, new HashSet<string>(included, StringComparer.OrdinalIgnoreCase));
+            typeof(GalleryPanel).GetField("excludedUserTags", flags).SetValue(p, new HashSet<string>(excluded, StringComparer.OrdinalIgnoreCase));
+            return p;
+        }
+
+        [Fact]
+        public void APanelExcludingAGoneTagIsReportedAsStale()
+        {
+            GalleryPanel p = PanelFiltering(new[] { "mcpred", "kept" }, new[] { "mcpgone", "other" });
+            var gone = new HashSet<string>(new[] { "mcpred", "mcpgone" }, StringComparer.OrdinalIgnoreCase);
+            List<string> included = p.McpActiveFiltersAmong(gone);
+            List<string> excluded = p.McpExcludedFiltersAmong(gone);
+            Assert.Equal(new List<string> { "mcpred" }, included);
+            Assert.Equal(new List<string> { "mcpgone" }, excluded);
+            JSONNode row = VpbMcpTagStore.StaleRow(2, included, excluded);
+            Assert.Equal(2, row["panel"].AsInt);
+            Assert.Equal("mcpred", row["tags"][0].Value);
+            Assert.Equal("mcpgone", row["excludedTags"][0].Value);
+            Assert.Null(Mismatch(row, JSON.Parse(VpbMcpTagTools.OutputSchemaOf("delete_tags"))["properties"]["gallery"]["properties"]["staleFilters"]["items"], "row"));
+
+            GalleryPanel onlyExcluding = PanelFiltering(new string[0], new[] { "mcpgone" });
+            Assert.NotNull(VpbMcpTagStore.StaleRow(0, onlyExcluding.McpActiveFiltersAmong(gone), onlyExcluding.McpExcludedFiltersAmong(gone)));
+            GalleryPanel neither = PanelFiltering(new[] { "kept" }, new[] { "other" });
+            Assert.Null(VpbMcpTagStore.StaleRow(0, neither.McpActiveFiltersAmong(gone), neither.McpExcludedFiltersAmong(gone)));
+        }
+
         // Review B M-10: create_tag_category takes only #RRGGBB, so a rebuild must not tell it to take another.
         [Fact]
         public void DeletingACategoryWhoseColourIsNotHexSaysWhereToRestoreIt()

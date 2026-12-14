@@ -124,6 +124,23 @@ namespace VPB
             return p != null && p.isActiveAndEnabled;
         }
 
+        /// <summary>One open panel still filtering on gone tags (included or excluded); null when it is not.</summary>
+        internal static JSONClass StaleRow(int panel, List<string> included, List<string> excluded)
+        {
+            if (included.Count == 0 && excluded.Count == 0) return null;
+            var row = new JSONClass();
+            row["panel"].AsInt = panel;
+            included.Sort(StringComparer.OrdinalIgnoreCase);
+            excluded.Sort(StringComparer.OrdinalIgnoreCase);
+            var tagList = new JSONArray();
+            foreach (string t in included) tagList.Add(t);
+            row["tags"] = tagList;
+            var excludedList = new JSONArray();
+            foreach (string t in excluded) excludedList.Add(t);
+            row["excludedTags"] = excludedList;
+            return row;
+        }
+
         internal static JSONClass RefreshGallery(ICollection<string> gone)
         {
             return RefreshGallery(gone, null);
@@ -157,15 +174,8 @@ namespace VPB
                         }
                         catch (Exception) { failed++; }
                         if (goneSet == null) continue;
-                        List<string> hit = p.McpActiveFiltersAmong(goneSet);
-                        if (hit.Count == 0) continue;
-                        hit.Sort(StringComparer.OrdinalIgnoreCase);
-                        var row = new JSONClass();
-                        row["panel"].AsInt = index;
-                        var tagList = new JSONArray();
-                        foreach (string t in hit) tagList.Add(t);
-                        row["tags"] = tagList;
-                        stale.Add(row);
+                        JSONClass row = StaleRow(index, p.McpActiveFiltersAmong(goneSet), p.McpExcludedFiltersAmong(goneSet));
+                        if (row != null) stale.Add(row);
                     }
                 }
             }
@@ -178,8 +188,8 @@ namespace VPB
                 r["skippedInactivePanels"].AsInt = skippedInactive;
                 r["staleFilters"] = stale;
                 if (stale.Count > 0)
-                    r["staleMeans"] = "these open gallery panels still filter on a tag that no longer exists; "
-                        + "clear it in that panel's tag filter";
+                    r["staleMeans"] = "these open gallery panels still filter on a tag that no longer exists "
+                        + "(tags: shown only with it; excludedTags: hidden with it); clear it in that panel's tag filter";
             }
             return r;
         }

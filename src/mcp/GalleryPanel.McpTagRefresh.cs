@@ -47,10 +47,23 @@ namespace VPB
             RefreshFilesThenUpdateTabs(true);
         }
 
+        /// <summary>The panel's included tag filters among these names.</summary>
         internal List<string> McpActiveFiltersAmong(ICollection<string> names)
         {
+            return Among(activeUserTags, names);
+        }
+
+        /// <summary>The panel's excluded tag filters among these names.</summary>
+        internal List<string> McpExcludedFiltersAmong(ICollection<string> names)
+        {
+            return Among(excludedUserTags, names);
+        }
+
+        private static List<string> Among(IEnumerable<string> filters, ICollection<string> names)
+        {
             var hit = new List<string>();
-            foreach (string f in activeUserTags)
+            if (filters == null) return hit;
+            foreach (string f in filters)
                 if (f != null && names.Contains(f)) hit.Add(f);
             return hit;
         }

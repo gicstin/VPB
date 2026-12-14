@@ -89,7 +89,7 @@ namespace VPB
             {
                 return Obj("refreshedPanels", SchemaInteger, "failedPanels", SchemaInteger, "why", SchemaString,
                     "skippedInactivePanels", SchemaInteger,
-                    "staleFilters", Arr(Obj("panel", SchemaInteger, "tags", StringList)),
+                    "staleFilters", Arr(Obj("panel", SchemaInteger, "tags", StringList, "excludedTags", StringList)),
                     "staleMeans", SchemaString);
             }
         }
