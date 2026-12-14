@@ -81,7 +81,7 @@ namespace VPB
         {
             M("delete", new[] { "packages" }, new[] { "force" }, VpbMcpPackageDelete.Delete),
             M("restore", new[] { "files" }, None, VpbMcpPackageDelete.Restore),
-            M("cleanup", new[] { "files" }, None, VpbMcpPackageCleanup.Apply),
+            M("cleanup", new[] { "files" }, new[] { "force" }, VpbMcpPackageCleanup.Apply),
         }, DeleteArgs, DeleteValueProblem);
 
         /// <summary>One delete_packages call (tests).</summary>
@@ -97,7 +97,7 @@ namespace VPB
             switch (arg)
             {
                 case "packages": return "delete: 1 to " + MaxMoves + " package ids ('Creator.Package.<version>').";
-                case "force": return "delete: also delete a package the open scene uses (default false: it is skipped). A locked package is never deleted.";
+                case "force": return "delete / cleanup: also move a package the open scene uses (default false: it is skipped). A locked package is never moved.";
                 case "files": return "restore / cleanup: 1 to " + MaxMoves + " files as check_packages deleted / cleanup list them ('Folder/<file>.var').";
                 default: return "";
             }
@@ -218,7 +218,8 @@ namespace VPB
                     + "delete_check shows the same verdicts without moving anything. restore: files from "
                     + "check_packages deleted go back to AllPackages (VPB's library); a package already installed is "
                     + "skipped, never overwritten. cleanup: files check_packages cleanup lists move to "
-                    + "DeletedPackages/<kind> with VPB's cleanup mover; a locked or Exclude-tagged file is skipped."),
+                    + "DeletedPackages/<kind> with VPB's cleanup mover; a locked or Exclude-tagged file is skipped, "
+                    + "and one the open scene uses as delete does (a duplicate whose kept copy stays is not)."),
                 DeleteArgType, DeleteArgDescription, OutputSchemaOf(DeleteTool));
         }
 

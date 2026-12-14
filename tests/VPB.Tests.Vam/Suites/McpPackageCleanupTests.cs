@@ -306,6 +306,72 @@ namespace VPB.Tests
             Assert.False(GalleryPanel.IsVarCleanupScanRunning());
         }
 
+        // Review A I4: delete skips a package the open scene uses unless force; cleanup moved it with no
+        // check and no warning (an old version a scene pins is the common case).
+        [Fact]
+        public void Cleanup_apply_skips_what_the_open_scene_uses_unless_force()
+        {
+            using (var box = new McpPackageDeleteTests.Sandbox())
+            {
+                StageLibrary(box);
+                box.InUse.Add("A.Old.1");
+                JSONNode r = Delete("{\"mode\":\"cleanup\",\"files\":[\"AddonPackages/A.Old.1.var\"]}");
+                McpResultCheck.NoItems(r["moved"]);
+                Assert.Equal(VpbMcpPackageCleanup.InUseReason, Row(r, "skipped", "file", "AddonPackages/A.Old.1.var")["reason"].Value);
+                Assert.True(box.OnDisk("AddonPackages/A.Old.1.var"));
+                Assert.Equal(0, box.FullRefreshes.Count);
+
+                r = Delete("{\"mode\":\"cleanup\",\"files\":[\"AddonPackages/A.Old.1.var\"],\"force\":true}");
+                Assert.NotNull(Row(r, "moved", "package", "A.Old.1"));
+                Assert.Contains("the open scene uses it", Values(Row(r, "warnings", "package", "A.Old.1")["warnings"]));
+                Assert.True(box.OnDisk("DeletedPackages/OldVersions/A.Old.1.var"));
+            }
+        }
+
+        [Fact]
+        public void Cleanup_apply_skips_the_open_scenes_own_package_unless_force()
+        {
+            using (var box = new McpPackageDeleteTests.Sandbox())
+            {
+                StageLibrary(box);
+                box.ScenePackage = "A.Old.1";
+                JSONNode r = Delete("{\"mode\":\"cleanup\",\"files\":[\"AddonPackages/A.Old.1.var\"]}");
+                Assert.Equal(VpbMcpPackageCleanup.InUseReason, Row(r, "skipped", "file", "AddonPackages/A.Old.1.var")["reason"].Value);
+                Assert.True(box.OnDisk("AddonPackages/A.Old.1.var"));
+            }
+        }
+
+        // A duplicate whose kept copy stays installed loses the scene nothing.
+        [Fact]
+        public void Cleanup_apply_moves_a_duplicate_the_open_scene_uses()
+        {
+            using (var box = new McpPackageDeleteTests.Sandbox())
+            {
+                StageLibrary(box);
+                box.InUse.Add("A.Dup.1");
+                JSONNode r = Delete("{\"mode\":\"cleanup\",\"files\":[\"AllPackages/A.Dup.1.var\"]}");
+                Assert.NotNull(Row(r, "moved", "package", "A.Dup.1"));
+                Assert.Null(Row(r, "warnings", "package", "A.Dup.1"));
+                Assert.True(box.OnDisk("AddonPackages/A.Dup.1.var"));
+            }
+        }
+
+        // Review A M8: the gallery purge removes by uid; a duplicate's uid is also its kept, installed
+        // copy, which must not vanish from the open gallery.
+        [Fact]
+        public void Cleanup_apply_purges_only_packages_no_longer_installed()
+        {
+            using (var box = new McpPackageDeleteTests.Sandbox())
+            {
+                StageLibrary(box);
+                var purged = new List<string>();
+                VpbMcpPackageDelete.AfterMove = moved => purged.AddRange(moved);
+                JSONNode r = Delete("{\"mode\":\"cleanup\",\"files\":[\"AddonPackages/A.Old.1.var\",\"AllPackages/A.Dup.1.var\"]}");
+                Assert.Equal(2, r["moved"].Count);
+                Assert.Equal(new List<string> { "A.Old.1" }, purged);
+            }
+        }
+
         [Fact]
         public void Cleanup_apply_answers_busy_during_a_refresh()
         {

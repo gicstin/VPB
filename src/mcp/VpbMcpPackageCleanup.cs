@@ -10,7 +10,8 @@ namespace VPB
     /// <summary>
     /// VPB's package cleanup scan (GalleryPanel.ScanVarCleanup: duplicates, old versions, damaged files),
     /// listed by check_packages cleanup and applied by delete_packages cleanup with the toolbox's own
-    /// mover. Unlike the toolbox, the apply never moves a locked file or one tagged Exclude.
+    /// mover. Unlike the toolbox, the apply never moves a locked file or one tagged Exclude, and moves a
+    /// package the open scene uses only with force, as delete does.
     /// </summary>
     internal static class VpbMcpPackageCleanup
     {
@@ -18,6 +19,7 @@ namespace VPB
 
         internal const string NotCandidate = "not a cleanup candidate now (check_packages cleanup lists them)";
         internal const string ExcludedReason = "tagged Exclude in VPB's cleanup view";
+        internal const string InUseReason = "the open scene uses it; cleanup skips it unless force";
 
         internal static string Kind(GalleryPanel.CleanupCandidateType t)
         {
@@ -131,6 +133,38 @@ namespace VPB
             return VamMcpTools.Ok(result);
         }
 
+        /// <summary>A duplicate whose kept copy is still there: moving it leaves the package installed.</summary>
+        internal static bool KeptCopyStays(GalleryPanel.CleanupCandidate c)
+        {
+            return c.HasFlag(GalleryPanel.CleanupCandidateType.Duplicate)
+                && !string.IsNullOrEmpty(c.KeepPath) && File.Exists(c.KeepPath);
+        }
+
+        /// <summary>delete's verdicts (open scene, dependents, auto-install) for the packages the files hold.</summary>
+        private static Dictionary<string, GalleryPanel.DeleteVerdict> SceneVerdicts(List<string> files,
+            Dictionary<string, GalleryPanel.CleanupCandidate> byFile)
+        {
+            var pkgs = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string file in files)
+            {
+                GalleryPanel.CleanupCandidate c;
+                if (!byFile.TryGetValue(file.Replace('\\', '/'), out c) || KeptCopyStays(c)) continue;
+                string pkg = PackageOf(c);
+                if (pkg != null && seen.Add(pkg)) pkgs.Add(pkg);
+            }
+            var inUse = new HashSet<string>(VpbMcpPackageMoves.InUseByScene() ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            var map = new Dictionary<string, GalleryPanel.DeleteVerdict>(StringComparer.OrdinalIgnoreCase);
+            foreach (GalleryPanel.DeleteVerdict v in GalleryPanel.ClassifyForDelete(pkgs, VpbMcpPackageDelete.CurrentScenePackage(), inUse, true))
+            {
+                // A verdict blocked before its auto-install read (no file resolved) still warns from VPB's list.
+                if (v.Blocked != null && !v.AutoInstall)
+                    try { v.AutoInstall = FileEntry.AutoInstallLookup.Contains(v.Package); } catch { }
+                map[v.Package] = v;
+            }
+            return map;
+        }
+
         /// <summary>
         /// Moves the named files with VPB's cleanup mover (DeletedPackages/&lt;kind&gt;), each only if a fresh
         /// scan still lists it and it is neither locked nor tagged Exclude. One full refresh after the moves.
@@ -158,14 +192,18 @@ namespace VPB
                 string f = FileOf(root, c.SourcePath);
                 if (!byFile.ContainsKey(f)) byFile[f] = c;
             }
+            bool force = a.Has("force") && a.Bool("force");
             var moved = new JSONArray();
             var skipped = new JSONArray();
+            var warned = new JSONArray();
             var movedUids = new List<string>();
             // Read now, like Locked: an Exclude tag added in VPB's cleanup view after the scan still holds.
             var excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try { VpbLocalDatabase.TryReadCleanupExcludedUids(excluded); }
             catch { excluded.Clear(); }
-            foreach (string file in VpbMcpPackageDelete.Unique((JSONArray)a.Node("files")))
+            List<string> files = VpbMcpPackageDelete.Unique((JSONArray)a.Node("files"));
+            Dictionary<string, GalleryPanel.DeleteVerdict> verdicts = null;
+            foreach (string file in files)
             {
                 GalleryPanel.CleanupCandidate c;
                 string key = file.Replace('\\', '/');
@@ -180,6 +218,16 @@ namespace VPB
                     skipped.Add(VpbMcpPackageDelete.Skip(pkg, file, "the copy VPB keeps (" + FileOf(root, c.KeepPath) + ") is gone; check_packages cleanup scans again after a refresh"));
                     continue;
                 }
+                // delete's rules for the open scene: a package it uses moves only with force, and the move
+                // carries delete's warnings. A duplicate leaves its kept copy installed, so nothing is lost.
+                GalleryPanel.DeleteVerdict v = null;
+                bool keptStays = KeptCopyStays(c);
+                if (pkg != null && !keptStays)
+                {
+                    if (verdicts == null) verdicts = SceneVerdicts(files, byFile);
+                    verdicts.TryGetValue(pkg, out v);
+                }
+                if (v != null && VpbMcpPackageDelete.InUse(v) && !force) { skipped.Add(VpbMcpPackageDelete.Skip(pkg, file, InUseReason)); continue; }
                 string fail, dst;
                 if (!GalleryPanel.MoveCleanupCandidate(c, out fail, out dst))
                 {
@@ -187,19 +235,33 @@ namespace VPB
                     continue;
                 }
                 moved.Add(VpbMcpPackageDelete.Move(pkg, FileOf(root, c.SourcePath), FileOf(root, dst)));
-                if (pkg != null) movedUids.Add(pkg);
+                // The gallery purge removes by uid: a duplicate's uid is its kept copy, still installed.
+                if (pkg != null && !keptStays) movedUids.Add(pkg);
+                if (v != null)
+                {
+                    JSONArray w = VpbMcpPackageDelete.Warnings(v);
+                    if (w.Count > 0)
+                    {
+                        var o = new JSONClass();
+                        o["package"] = pkg;
+                        o["warnings"] = w;
+                        warned.Add(o);
+                    }
+                }
                 byFile.Remove(key);
                 { var kept = s_Scan.Kept; if (kept != null) kept.Remove(c); }
             }
             if (moved.Count > 0)
             {
-                try { VpbMcpPackageDelete.AfterMove(movedUids); }
-                catch (Exception ex) { LogUtil.LogError("[VPB] delete_packages cleanup gallery purge: " + ex.Message); }
+                if (movedUids.Count > 0)
+                    try { VpbMcpPackageDelete.AfterMove(movedUids); }
+                    catch (Exception ex) { LogUtil.LogError("[VPB] delete_packages cleanup gallery purge: " + ex.Message); }
                 VpbMcpPackageMoves.FullRefresh("delete_packages cleanup");
             }
             var result = new JSONClass();
             result["moved"] = moved;
             result["skipped"] = skipped;
+            result["warnings"] = warned;
             result["refreshed"].AsBool = moved.Count > 0;
             if (moved.Count > 0)
                 result["note"] = "check_packages deleted lists the moved files; delete_packages restore puts one back.";
