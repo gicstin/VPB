@@ -174,6 +174,7 @@ namespace VPB
         internal static void Reset()
         {
             s_Read.Reset();
+            s_WasBusy = false;
             WaitMs = 4000;
         }
 
@@ -197,7 +198,28 @@ namespace VPB
         private static Reading Poll(out string error)
         {
             s_Root = CacheRoot();
+            // VPB's batch, purge and compression change the cache as they run (compression deletes
+            // originals continuously): a reading from before or during the work is dropped when it starts
+            // or ends, whoever started it.
+            bool busy = WorkRunning();
+            if (busy != s_WasBusy)
+            {
+                s_WasBusy = busy;
+                Changed();
+            }
             return s_Read.Poll(out error);
+        }
+
+        private static bool s_WasBusy;
+
+        private static bool WorkRunning()
+        {
+            try
+            {
+                var z = Compression();
+                return TexturesBusy() || (z != null && z.IsRunning);
+            }
+            catch { return false; }
         }
 
         internal const string PendingNote = "VPB is reading the texture cache (it walks every file); nothing was "
@@ -577,7 +599,8 @@ namespace VPB
                     + "auto-install or 4-5 star package is never stale) and their size, and what VPB is doing to the "
                     + "cache now (caching, purging, compressing). stale: the stale files, paged, with the packages "
                     + "each serves. Sizing walks every file (minutes on a big cache), so a call can answer "
-                    + "pending:true with the work alone; the reading is kept up to 10 minutes (readAgoSec).")
+                    + "pending:true with the work alone; the reading is kept up to 10 minutes (readAgoSec), and "
+                    + "read again when VPB's work on the cache starts or ends.")
                 .Read(), ArgType, ArgDescription, OutputSchemaOf(CheckTool));
             Textures.Declare(tool(TexturesTool)
                 .Title("Build VPB's texture cache for packages or scenes")

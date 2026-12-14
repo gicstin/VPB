@@ -199,6 +199,28 @@ namespace VPB.Tests
             Assert.Equal(2, _reads);
         }
 
+        // Review A M2: a reading taken while VPB's batch or compression ran is not kept once the work ends.
+        [Fact]
+        public void A_reading_taken_during_work_is_read_again_when_the_work_ends()
+        {
+            _texturesBusy = true;
+            CheckCache("{\"mode\":\"status\"}");
+            CheckCache("{\"mode\":\"status\"}");
+            Assert.Equal(1, _reads);
+            _texturesBusy = false;
+            CheckCache("{\"mode\":\"status\"}");
+            Assert.Equal(2, _reads);
+            CheckCache("{\"mode\":\"status\"}");
+            Assert.Equal(2, _reads);
+
+            _compression = new ImageLoadingMgr.ZstdStats { IsRunning = true };
+            CheckCache("{\"mode\":\"status\"}");
+            Assert.Equal(3, _reads);
+            _compression = new ImageLoadingMgr.ZstdStats { IsRunning = false };
+            CheckCache("{\"mode\":\"status\"}");
+            Assert.Equal(4, _reads);
+        }
+
         // ---- cache_textures ----
 
         [Fact]
