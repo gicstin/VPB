@@ -74,7 +74,8 @@ namespace VPB.Tests
         {
             JSONNode r = Save("Blondes", Full);
             JSONNode listed = VpbMcpContentSearch.FilterToSearchArgs(Named("Blondes"));
-            Assert.Empty((JSONArray)listed["unmapped"]);
+            JSONNode unmapped = listed["unmapped"];
+            Assert.True(unmapped is JSONArray && unmapped.Count == 0, "unmapped: " + unmapped);
             Assert.True(SameKeys(JSONNode.Parse(Full.Replace("\"Fav\"", "\"fav\"")), listed["search"]), listed["search"].ToString());
             Assert.Equal(listed["search"].ToString(), r["search"].ToString());
         }
