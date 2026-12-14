@@ -67,9 +67,14 @@ namespace VPB
             // Refuse a move whose file is not named for the package asked for, so a delete never moves
             // some other file VPB's path lookup lands on.
             foreach (GalleryPanel.DeleteVerdict v in verdicts)
+            {
+                // VPB's IsLocked is case-sensitive; a key stored in another case (an older build, a hand
+                // edit) still locks the package, as it does for cleanup.
+                if (v.Blocked == null && VpbMcpPackageCleanup.Locked(v.Package)) v.Blocked = "locked";
                 if (v.Blocked == null && !string.IsNullOrEmpty(v.Path)
                     && !string.Equals(Path.GetFileNameWithoutExtension(v.Path), v.Package, StringComparison.OrdinalIgnoreCase))
                     v.Blocked = "resolves to another file (" + v.Path.Replace('\\', '/') + ")";
+            }
             return verdicts;
         }
 
@@ -345,6 +350,7 @@ namespace VPB
             var changed = new List<string>();
             var unchanged = new List<string>();
             var notFound = new List<string>();
+            var clearedKeys = new List<string>();
             foreach (string id in Unique((JSONArray)a.Node("packages")))
             {
                 // VPB's list is case-sensitive and keyed by the package's own uid. unlock also clears an
@@ -352,15 +358,25 @@ namespace VPB
                 string uid = ExactUid(id);
                 if (uid == null && !locked) uid = StoredKey(m.GetLockedPackages(), id);
                 if (uid == null) { notFound.Add(id); continue; }
-                if (m.IsLocked(uid) == locked) { unchanged.Add(uid); continue; }
-                m.SetLocked(uid, locked, false);
+                if (!locked)
+                {
+                    // delete honours a lock stored in any case, so unlock clears every case of it.
+                    var keys = StoredKeys(m.GetLockedPackages(), uid);
+                    if (keys.Count == 0) { unchanged.Add(uid); continue; }
+                    foreach (string k in keys) m.SetLocked(k, false, false);
+                    changed.Add(uid);
+                    clearedKeys.AddRange(keys);
+                    continue;
+                }
+                if (m.IsLocked(uid)) { unchanged.Add(uid); continue; }
+                m.SetLocked(uid, true, false);
                 changed.Add(uid);
             }
             bool saved = true;
             if (changed.Count > 0)
             {
                 SaveLocks();
-                saved = OnDisk(LockedFile, changed, locked);
+                saved = OnDisk(LockedFile, locked ? changed : clearedKeys, locked);
             }
             return Changes(changed, unchanged, notFound, "now", saved, "locked list");
         }
@@ -376,6 +392,15 @@ namespace VPB
             if (list == null) return null;
             foreach (string k in list) if (string.Equals(k, id, StringComparison.OrdinalIgnoreCase)) return k;
             return null;
+        }
+
+        /// <summary>Every entry a list holds for <paramref name="id"/>, matched ignoring case.</summary>
+        private static List<string> StoredKeys(IEnumerable<string> list, string id)
+        {
+            var keys = new List<string>();
+            if (list != null)
+                foreach (string k in list) if (string.Equals(k, id, StringComparison.OrdinalIgnoreCase)) keys.Add(k);
+            return keys;
         }
 
         /// <summary>

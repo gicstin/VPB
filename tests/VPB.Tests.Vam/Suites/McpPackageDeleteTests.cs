@@ -573,6 +573,38 @@ namespace VPB.Tests
             }
         }
 
+        // Review A M4: a lock stored in another case (an older VPB, a hand edit) still blocks delete, as it
+        // blocks cleanup.
+        [Fact]
+        public void A_lock_stored_in_another_case_blocks_delete()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                LockedPackagesManager.Instance.SetLocked("a.p.1", true);
+                JSONNode r = Delete("{\"mode\":\"delete\",\"packages\":[\"A.P.1\"],\"force\":true}");
+                McpResultCheck.NoItems(r["moved"]);
+                Assert.Equal("locked", Row(r, "skipped", "A.P.1")["reason"].Value);
+                Assert.True(box.OnDisk("AddonPackages/A.P.1.var"));
+                Assert.Equal("blocked", Verdict(Check("{\"mode\":\"delete_check\",\"packages\":[\"A.P.1\"]}"), "A.P.1")["verdict"].Value);
+            }
+        }
+
+        // With delete honouring a lock in any case, unlock must clear one in any case too.
+        [Fact]
+        public void Unlock_clears_a_lock_stored_in_another_case()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1);
+                LockedPackagesManager.Instance.SetLocked("a.p.1", true);
+                JSONNode r = Load("{\"mode\":\"unlock\",\"packages\":[\"A.P.1\"]}");
+                Assert.True(Has(r["updated"], "A.P.1"));
+                Assert.False(VpbMcpPackageCleanup.Locked("A.P.1"));
+                Assert.True(r["saved"].AsBool);
+            }
+        }
+
         [Fact]
         public void Lock_stores_the_packages_own_uid()
         {
