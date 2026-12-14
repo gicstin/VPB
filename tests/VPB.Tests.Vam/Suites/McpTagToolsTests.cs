@@ -526,6 +526,177 @@ namespace VPB.Tests
             }
         }
 
+        // ---- Review B I-3: rebuild data past the cap ----
+
+        private sealed class RebuildFiles : IDisposable
+        {
+            private readonly Func<string> _previous;
+            public readonly string Dir;
+
+            public RebuildFiles(TempInstall install)
+            {
+                _previous = VpbMcpTagTools.RebuildDir;
+                Dir = System.IO.Path.Combine(install.Root, "rebuild");
+                VpbMcpTagTools.RebuildDir = () => Dir;
+            }
+
+            public string[] Files
+            {
+                get { return System.IO.Directory.Exists(Dir) ? System.IO.Directory.GetFiles(Dir) : new string[0]; }
+            }
+
+            public void Dispose() { VpbMcpTagTools.RebuildDir = _previous; }
+        }
+
+        private static void TagMany(string tag, int count, string prefix)
+        {
+            int n;
+            for (int i = 0; i < count; i++)
+                Assert.True(VpbLocalDatabase.TryAssignGalleryUserTagsToRow("Scenes", "Creator.Pack.1",
+                    "Saves/scene/" + prefix + i.ToString("000") + ".json", new[] { tag }, out n));
+        }
+
+        private static int Links(string tag)
+        {
+            JSONNode t = TagNamed(Ok("find_content", "{\"mode\":\"list_tags\"}"), tag);
+            return t == null ? 0 : t["items"].AsInt;
+        }
+
+        [Fact]
+        public void DeletingATagWithMoreLinksThanTheRebuildListHoldsIsRefusedUntilAcknowledged()
+        {
+            using (var install = new TempInstall("mcptags"))
+            using (var files = new RebuildFiles(install))
+            using (new CategorySource("Scenes"))
+            {
+                TagMany("mcpmany", 201, "m");
+                VamMcpTools.Result r = Call("delete_tags", "{\"mode\":\"delete_tag\",\"tag\":\"mcpmany\"}");
+                Assert.Equal("error", r.Status);
+                Assert.Contains("201", r.Message);
+                Assert.Contains("partialRebuild", r.Message);
+                Assert.Contains("find_content", r.Message);
+                Assert.Equal(201, Links("mcpmany"));
+
+                JSONNode done = Ok("delete_tags", "{\"mode\":\"delete_tag\",\"tag\":\"mcpmany\",\"partialRebuild\":true}");
+                Assert.True(done["complete"].AsBool);
+                Assert.Equal(201, done["itemsTotal"].AsInt);
+                Assert.Equal(1, done["itemsOmitted"].AsInt);
+                Assert.Equal(0, Links("mcpmany"));
+                Assert.Single(files.Files);
+                Assert.Equal(files.Files[0], done["rebuildFile"].Value);
+                Assert.Equal(201, JSON.Parse(System.IO.File.ReadAllText(files.Files[0]))["items"].Count);
+            }
+        }
+
+        [Fact]
+        public void MergingGivesTheSourcesItemsBeforeTheTargetsAndMarksWhatTheTargetHad()
+        {
+            using (var install = new TempInstall("mcptags"))
+            using (var files = new RebuildFiles(install))
+            using (new CategorySource("Scenes"))
+            {
+                TagMany("mcpblonde", 250, "b");
+                TagMany("mcpblond", 40, "s");
+                int n;
+                Assert.True(VpbLocalDatabase.TryAssignGalleryUserTagsToRow("Scenes", "Creator.Pack.1", "Saves/scene/b000.json", new[] { "mcpblond" }, out n));
+                JSONNode r = Ok("delete_tags", "{\"mode\":\"merge_tags\",\"tags\":[\"mcpblond\"],\"into\":\"mcpblonde\"}");
+                JSONNode src = r["sources"][0];
+                Assert.Equal(41, src["items"].Count);
+                Assert.Equal(0, src["itemsOmitted"].AsInt);
+                int also = 0;
+                foreach (JSONNode it in src["items"].AsArray) if (it["alsoInto"].AsBool) also++;
+                Assert.Equal(1, also);
+                Assert.Equal(250, r["intoBefore"]["itemsTotal"].AsInt);
+                Assert.Equal(200 - 41, r["intoBefore"]["items"].Count);
+                Assert.Contains("alsoInto", r["rebuild"].Value);
+                Assert.Equal(250, JSON.Parse(System.IO.File.ReadAllText(r["rebuildFile"].Value))["intoBefore"]["items"].Count);
+                Assert.True(r["complete"].AsBool);
+            }
+        }
+
+        [Fact]
+        public void MergingSourcesWithMoreLinksThanTheRebuildListHoldsIsRefusedUntilAcknowledged()
+        {
+            using (var install = new TempInstall("mcptags"))
+            using (var files = new RebuildFiles(install))
+            using (new CategorySource("Scenes"))
+            {
+                TagMany("mcpa", 120, "a");
+                TagMany("mcpb", 120, "b");
+                VamMcpTools.Result r = Call("delete_tags", "{\"mode\":\"merge_tags\",\"tags\":[\"mcpa\",\"mcpb\"],\"into\":\"mcpab\"}");
+                Assert.Equal("error", r.Status);
+                Assert.Contains("240", r.Message);
+                Assert.Equal(120, Links("mcpa"));
+                Assert.Equal(0, Links("mcpab"));
+                JSONNode done = Ok("delete_tags", "{\"mode\":\"merge_tags\",\"tags\":[\"mcpa\",\"mcpb\"],\"into\":\"mcpab\",\"partialRebuild\":true}");
+                Assert.True(done["complete"].AsBool);
+                JSONNode saved = JSON.Parse(System.IO.File.ReadAllText(done["rebuildFile"].Value));
+                Assert.Equal(120, saved["sources"][1]["items"].Count);
+            }
+        }
+
+        // ---- Review B I-4: the hub passes on only ~1000 characters of an error ----
+
+        [Fact]
+        public void AFailureStateIsShortAndPutsItsStatusFieldsFirst()
+        {
+            var state = new JSONClass();
+            state["tag"] = "mcpred";
+            var items = new JSONArray();
+            for (int i = 0; i < 200; i++)
+            {
+                var row = new JSONClass();
+                row["category"] = "Scenes";
+                row["item"] = "Creator.Pack.1:/Saves/scene/some-long-scene-name-" + i + ".json";
+                items.Add(row);
+            }
+            state["items"] = items;
+            state["itemsTotal"].AsInt = 200;
+            state["rebuild"] = "to undo: add_tags with this tag to each item (category = its gallery tab), then set_tag_category";
+            state["stillListed"].AsBool = false;
+            state["linksLeft"].AsInt = 0;
+            VamMcpTools.Result r = VpbMcpTagTools.Fail("VPB reported the tag deleted, but reading it back failed.", state);
+            Assert.True(r.Message.Length <= 900, r.Message.Length + " characters: " + r.Message);
+            Assert.Contains("stillListed", r.Message);
+            Assert.Contains("linksLeft", r.Message);
+            Assert.True(r.Message.IndexOf("stillListed", StringComparison.Ordinal) < r.Message.IndexOf("items\"", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public void AReadBackThatFailsAfterADeleteKeepsTheWholeRebuildListInAFile()
+        {
+            using (var install = new TempInstall("mcptags"))
+            using (var rebuild = new RebuildFiles(install))
+            using (new CategorySource("Scenes"))
+            {
+                TagMany("mcpgone", 3, "g");
+                Func<List<string>> real = VpbMcpTagStore.VocabularySource;
+                int reads = 0;
+                VpbMcpTagStore.VocabularySource = delegate
+                {
+                    if (++reads > 1) throw new InvalidOperationException("VPB could not read its tag vocabulary");
+                    return real();
+                };
+                try
+                {
+                    VamMcpTools.Result r = Call("delete_tags", "{\"mode\":\"delete_tag\",\"tag\":\"mcpgone\"}");
+                    Assert.Equal("error", r.Status);
+                    Assert.Contains("may have landed", r.Message);
+                    Assert.True(r.Message.Length <= 1000, r.Message.Length + " characters");
+                    string[] files = rebuild.Files;
+                    Assert.Single(files);
+                    Assert.Contains(files[0], r.Message);
+                    JSONNode saved = JSON.Parse(System.IO.File.ReadAllText(files[0]));
+                    Assert.Equal("mcpgone", saved["tag"].Value);
+                    Assert.Equal(3, saved["items"].Count);
+                }
+                finally
+                {
+                    VpbMcpTagStore.VocabularySource = real;
+                }
+            }
+        }
+
         [Fact]
         public void AFailureCarriesWhatVpbHoldsNowInItsMessage()
         {

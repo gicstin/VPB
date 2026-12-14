@@ -100,7 +100,7 @@ namespace VPB
             {
                 return new[]
                 {
-                    "items", Arr(Obj("category", SchemaString, "item", SchemaString, "note", SchemaString)),
+                    "items", Arr(Obj("category", SchemaString, "item", SchemaString, "note", SchemaString, "alsoInto", SchemaBoolean)),
                     "itemsTotal", SchemaInteger, "itemsOmitted", SchemaInteger, "itemsNotRestorable", SchemaInteger,
                 };
             }
@@ -188,6 +188,7 @@ namespace VPB
                             "tag", SchemaString,
                             "tagCategory", CategorySchema,
                             "rebuild", SchemaString,
+                            "rebuildFile", SchemaString,
                             "itemLinksRemoved", SchemaInteger,
                             "vpbCountAgrees", SchemaBoolean,
                             "stillListed", SchemaBoolean,

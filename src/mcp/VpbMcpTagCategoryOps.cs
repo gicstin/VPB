@@ -10,6 +10,13 @@ namespace VPB
     {
         private const int CategoryNamesShown = 30;
         private const int RebuildItemCap = 200;
+
+        /// <summary>Where a delete or merge that could not be read back keeps its whole rebuild data.</summary>
+        internal static Func<string> RebuildDir = delegate
+        {
+            string cache = VpbSqlite3.GetCacheVpbDirectoryOrFallback();
+            return string.IsNullOrEmpty(cache) ? null : System.IO.Path.Combine(cache, "mcp-rebuild");
+        };
         private const string LoosePkgUid = "__local__";
         private const string CreateRefused = "VPB did not create the category: its store may be unavailable, "
             + "or it already holds VPB's maximum of 512 categories.";
@@ -333,7 +340,12 @@ namespace VPB
 
         private static string LinkKey(string[] it) { return it[0] + "\n" + it[1] + "\n" + it[2]; }
 
-        private static void PutItems(JSONClass into, List<string[]> items, HashSet<string> addable, ref int budget)
+        /// <summary>
+        /// The item rows that rebuild a tag, up to the budget. intoKeys (merge sources only) marks the links the
+        /// merge target already had, so undoing a merge needs no full list of the target's own items.
+        /// </summary>
+        private static void PutItems(JSONClass into, List<string[]> items, HashSet<string> addable, ref int budget,
+            HashSet<string> intoKeys)
         {
             var arr = new JSONArray();
             int shown = 0, notRestorable = 0;
@@ -349,6 +361,7 @@ namespace VPB
                 row["category"] = it[0];
                 row["item"] = loose ? it[2] : it[1] + ":/" + it[2];
                 if (note != null) row["note"] = note;
+                if (intoKeys != null && intoKeys.Contains(LinkKey(it))) row["alsoInto"].AsBool = true;
                 arr.Add(row);
                 shown++;
                 budget--;
@@ -357,6 +370,55 @@ namespace VPB
             into["itemsTotal"].AsInt = items.Count;
             into["itemsOmitted"].AsInt = items.Count - shown;
             into["itemsNotRestorable"].AsInt = notRestorable;
+        }
+
+        /// <summary>
+        /// Refuses a delete or merge whose rebuild list would be cut, unless the caller acknowledged that
+        /// (partialRebuild): the items list is the only record of which items carried the tag.
+        /// </summary>
+        private static VamMcpTools.Result RebuildTooLong(VamMcpTools.Args args, int links, string listWith)
+        {
+            if (links <= RebuildItemCap || args.Bool("partialRebuild")) return null;
+            return Bad("this would remove " + links + " item links, more than the " + RebuildItemCap + " its rebuild "
+                + "list holds, so nothing was changed. List every one first with find_content search " + listWith
+                + " and hidden 'include', paged by offset; then call again with partialRebuild true.");
+        }
+
+        /// <summary>
+        /// The whole rebuild data of a delete or merge whose outcome could not be confirmed, written where it
+        /// survives the call (an error carries no data); the file's path, or null when it could not be written.
+        /// </summary>
+        private static string SaveRebuild(string mode, JSONClass data)
+        {
+            try
+            {
+                string dir = RebuildDir();
+                if (string.IsNullOrEmpty(dir)) return null;
+                System.IO.Directory.CreateDirectory(dir);
+                string path = System.IO.Path.Combine(dir, mode + "-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff",
+                    System.Globalization.CultureInfo.InvariantCulture) + ".json");
+                System.IO.File.WriteAllText(path, data.ToString());
+                return path;
+            }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>A failure after a delete or merge wrote: the rebuild data is kept in a file, named first.</summary>
+        private static VamMcpTools.Result FailKeepingRebuild(string mode, string message, JSONClass shown, JSONClass full)
+        {
+            string path = SaveRebuild(mode, full);
+            return Fail((path != null ? "The whole rebuild data is in " + path + ". "
+                : "The rebuild data could not be saved to a file; 'items' below is cut. ") + message, shown);
+        }
+
+        /// <summary>A delete or merge whose rebuild list was cut (partialRebuild) keeps the whole of it in a file.</summary>
+        private static void KeepCutRebuild(string mode, JSONClass c, JSONClass full, bool cut)
+        {
+            if (!cut) return;
+            string path = SaveRebuild(mode, full);
+            if (path != null) c["rebuildFile"] = path;
+            else c["rebuild"] = c["rebuild"].Value + "; the items lists are cut and the whole of them could not "
+                + "be saved to a file";
         }
 
         private static HashSet<string> AddableCategories()
@@ -524,14 +586,21 @@ namespace VPB
             List<CatRow> cats = VpbMcpTagStore.ListCategories();
             JSONClass category = TagCategoryOf(VpbMcpTagStore.Assignments(), cats, tag);
             List<string[]> items = ItemsOf(new[] { tag })[tag];
+            VamMcpTools.Result tooLong = RebuildTooLong(args, items.Count, "{tags:['" + tag + "']}");
+            if (tooLong != null) return tooLong;
 
             var c = new JSONClass();
-            c["tag"] = tag;
-            if (category != null) c["tagCategory"] = category;
-            int budget = RebuildItemCap;
-            PutItems(c, items, AddableCategories(), ref budget);
-            c["rebuild"] = "to undo: add_tags with this tag to each item (category = its gallery tab), then "
-                + "set_tag_category if it had one; items with a note cannot be put back by add_tags";
+            var full = new JSONClass();
+            HashSet<string> addable = AddableCategories();
+            foreach (JSONClass o in new[] { c, full })
+            {
+                o["tag"] = tag;
+                if (category != null) o["tagCategory"] = category;
+                int budget = ReferenceEquals(o, c) ? RebuildItemCap : int.MaxValue;
+                PutItems(o, items, addable, ref budget, null);
+                o["rebuild"] = "to undo: add_tags with this tag to each item (category = its gallery tab), then "
+                    + "set_tag_category if it had one; items with a note cannot be put back by add_tags";
+            }
 
             int removed;
             bool ok = VpbLocalDatabase.TryPurgeGalleryUserTagGlobally(tag, out removed);
@@ -545,20 +614,22 @@ namespace VPB
             catch (InvalidOperationException e)
             {
                 c["gallery"] = VpbMcpTagStore.RefreshGallery(new[] { tag });
-                return Fail((ok ? "VPB reported the tag deleted" : "VPB reported failure")
-                    + ", but reading it back failed (" + e.Message + "). " + MayHaveLanded, c);
+                return FailKeepingRebuild("delete_tag", (ok ? "VPB reported the tag deleted" : "VPB reported failure")
+                    + ", but reading it back failed (" + e.Message + "). " + MayHaveLanded, c, full);
             }
             c["itemLinksRemoved"].AsInt = removed;
             c["vpbCountAgrees"].AsBool = removed == items.Count;
             c["stillListed"].AsBool = stillListed;
             c["linksLeft"].AsInt = linksLeft;
             if (!ok)
-                return Fail("VPB reported failure (its SQLite store may be unavailable). "
-                    + "'stillListed' and 'linksLeft' show what it holds now.", c);
+                return FailKeepingRebuild("delete_tag", "VPB reported failure (its SQLite store may be unavailable). "
+                    + "'stillListed' and 'linksLeft' show what it holds now.", c, full);
             c["gallery"] = VpbMcpTagStore.RefreshGallery(new[] { tag });
             if (stillListed)
-                return Fail("VPB reported the tag deleted, but it is still listed on read-back.", c);
+                return FailKeepingRebuild("delete_tag", "VPB reported the tag deleted, but it is still listed on "
+                    + "read-back.", c, full);
             c["complete"].AsBool = linksLeft == 0;
+            KeepCutRebuild("delete_tag", c, full, c["itemsOmitted"].AsInt > 0);
             return VamMcpTools.Ok(c);
         }
 
@@ -592,34 +663,50 @@ namespace VPB
             Dictionary<string, List<string[]>> itemsBefore = ItemsOf(wanted);
             bool intoExisted = vocab.Contains(into);
             HashSet<string> addable = AddableCategories();
+            int sourceLinks = 0;
+            foreach (string s in real) sourceLinks += itemsBefore[s].Count;
+            // Only the sources' items rebuild a merge (alsoInto marks what the target already had), so only
+            // they count against the rebuild list.
+            VamMcpTools.Result tooLong = RebuildTooLong(args, sourceLinks,
+                "{tags:[t]} for each source t");
+            if (tooLong != null) return tooLong;
+
+            var intoKeys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string[] it in itemsBefore[into]) intoKeys.Add(LinkKey(it));
+            var expected = new HashSet<string>(intoKeys, StringComparer.Ordinal);
+            foreach (string s in real)
+                foreach (string[] it in itemsBefore[s]) expected.Add(LinkKey(it));
+            JSONClass intoCategory = TagCategoryOf(assigned, cats, into);
 
             var c = new JSONClass();
-            c["into"] = into;
-            c["intoExisted"].AsBool = intoExisted;
-            JSONClass intoCategory = TagCategoryOf(assigned, cats, into);
-            if (intoCategory != null) c["intoTagCategory"] = intoCategory;
-            int budget = RebuildItemCap;
-            var intoBefore = new JSONClass();
-            PutItems(intoBefore, itemsBefore[into], addable, ref budget);
-            c["intoBefore"] = intoBefore;
-            var srcs = new JSONArray();
-            var expected = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string[] it in itemsBefore[into]) expected.Add(LinkKey(it));
-            int sourceLinks = 0;
-            foreach (string s in real)
+            var full = new JSONClass();
+            foreach (JSONClass o in new[] { c, full })
             {
-                var row = new JSONClass();
-                row["tag"] = s;
-                JSONClass sc = TagCategoryOf(assigned, cats, s);
-                if (sc != null) row["tagCategory"] = sc;
-                PutItems(row, itemsBefore[s], addable, ref budget);
-                srcs.Add(row);
-                sourceLinks += itemsBefore[s].Count;
-                foreach (string[] it in itemsBefore[s]) expected.Add(LinkKey(it));
+                o["into"] = into;
+                o["intoExisted"].AsBool = intoExisted;
+                if (intoCategory != null) o["intoTagCategory"] = intoCategory;
+                int budget = ReferenceEquals(o, c) ? RebuildItemCap : int.MaxValue;
+                // Sources first: they are what an undo needs; the target's own list only fills what is left.
+                var srcs = new JSONArray();
+                foreach (string s in real)
+                {
+                    var row = new JSONClass();
+                    row["tag"] = s;
+                    JSONClass sc = TagCategoryOf(assigned, cats, s);
+                    if (sc != null) row["tagCategory"] = sc;
+                    PutItems(row, itemsBefore[s], addable, ref budget, intoKeys);
+                    srcs.Add(row);
+                }
+                var intoBefore = new JSONClass();
+                PutItems(intoBefore, itemsBefore[into], addable, ref budget, null);
+                o["intoBefore"] = intoBefore;
+                o["sources"] = srcs;
+                o["rebuild"] = "to undo: for each source, add_tags to its items and set_tag_category if it had "
+                    + "one; then remove_tags of the target from each source item without alsoInto (the target "
+                    + "had those before)";
             }
-            c["sources"] = srcs;
-            c["rebuild"] = "to undo: for each source, add_tags to its items and set_tag_category if it had "
-                + "one; then remove_tags of the target from every item not in intoBefore";
+            bool cut = c["intoBefore"]["itemsOmitted"].AsInt > 0;
+            foreach (JSONNode row in c["sources"].AsArray) if (row["itemsOmitted"].AsInt > 0) cut = true;
 
             string mergedInto;
             int moved;
@@ -636,8 +723,8 @@ namespace VPB
             catch (InvalidOperationException e)
             {
                 c["gallery"] = VpbMcpTagStore.RefreshGallery(real);
-                return Fail((ok ? "VPB reported the merge" : "VPB reported failure")
-                    + ", but reading it back failed (" + e.Message + "). " + MayHaveLanded, c);
+                return FailKeepingRebuild("merge_tags", (ok ? "VPB reported the merge" : "VPB reported failure")
+                    + ", but reading it back failed (" + e.Message + "). " + MayHaveLanded, c, full);
             }
             var notRemoved = new List<string>();
             foreach (string s in real) if (vocabAfter.Contains(s)) notRemoved.Add(s);
@@ -656,10 +743,12 @@ namespace VPB
                 c["rebuild"] = c["rebuild"].Value + "; VPB also gave the target the sources' shared category, so "
                     + "clear_tag_category the target";
             if (!ok)
-                return Fail("VPB reported failure (its SQLite store may be unavailable). "
-                    + "'notRemoved' shows what it holds now.", c);
+                return FailKeepingRebuild("merge_tags", "VPB reported failure (its SQLite store may be unavailable). "
+                    + "'notRemoved' shows what it holds now.", c, full);
             c["gallery"] = VpbMcpTagStore.RefreshGallery(real);
             c["complete"].AsBool = notRemoved.Count == 0 && notMoved == 0 && vocabAfter.Contains(into);
+            if (intoCategory == null && intoCategoryAfter != null) full["rebuild"] = c["rebuild"];
+            KeepCutRebuild("merge_tags", c, full, cut);
             return VamMcpTools.Ok(c);
         }
 

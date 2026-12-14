@@ -39,12 +39,20 @@ namespace VPB
             return CategoryNamesSource();
         }
 
-        internal static List<string> Vocabulary()
+        /// <summary>Every tag name VPB has; replaced by the headless tests to fail a read.</summary>
+        internal static Func<List<string>> VocabularySource = ReadVocabulary;
+
+        private static List<string> ReadVocabulary()
         {
             var names = new List<string>();
             if (!VpbLocalDatabase.TryReadAllGalleryUserTagNames(names))
                 throw new InvalidOperationException("VPB could not read its tag vocabulary");
             return names;
+        }
+
+        internal static List<string> Vocabulary()
+        {
+            return VocabularySource();
         }
 
         internal static Dictionary<string, HashSet<string>> LoadCategory(string category)

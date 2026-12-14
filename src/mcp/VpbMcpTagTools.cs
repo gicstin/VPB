@@ -30,7 +30,7 @@ namespace VPB
         private static readonly string[] SearchArgs = { "query", "category", "tags", "match", "excludeTags", "creator", "minRating", "hidden", "loaded", "newestOnly", "used", "by", "offset", "limit" };
         private static readonly string[] FindArgs = { "item", "query", "category", "tags", "match", "excludeTags", "creator", "minRating", "hidden", "loaded", "newestOnly", "used", "by", "offset", "limit", "kind" };
         private static readonly string[] OrganiseArgs = { "item", "category", "tags", "tag", "newName", "tagCategory", "color", "rating", "creator", "package", "filter", "search", "filters" };
-        private static readonly string[] DeleteArgs = { "tag", "tagCategory", "tags", "into", "filter" };
+        private static readonly string[] DeleteArgs = { "tag", "tagCategory", "tags", "into", "filter", "partialRebuild" };
 
         private static readonly VpbMcpModeTool Find = new VpbMcpModeTool(FindTool, new[]
         {
@@ -66,9 +66,9 @@ namespace VPB
 
         private static readonly VpbMcpModeTool Delete = new VpbMcpModeTool(DeleteTool, new[]
         {
-            M("delete_tag", new[] { "tag" }, None, DeleteTag),
+            M("delete_tag", new[] { "tag" }, new[] { "partialRebuild" }, DeleteTag),
             M("delete_tag_category", new[] { "tagCategory" }, None, DeleteTagCategory),
-            M("merge_tags", new[] { "tags", "into" }, None, MergeTags),
+            M("merge_tags", new[] { "tags", "into" }, new[] { "partialRebuild" }, MergeTags),
             M("delete_filter", new[] { "filter" }, None, VpbMcpSavedFilters.Delete),
         }, DeleteArgs, ValueProblem);
 
@@ -112,7 +112,7 @@ namespace VPB
                     "Remove VPB tags or tag categories for good; your MCP client asks you first (its own "
                     + "permission). delete_tag: a tag and every item link. delete_tag_category: a category "
                     + "(its tags stay, with none). merge_tags: tags into another, deleting them. Each returns "
-                    + "what rebuilds it (category, colour, items; capped) and reads back that it is gone. "
+                    + "what rebuilds it (category, colour, items) and reads back that it is gone. "
                     + "delete_filter: a saved filter; returns the search that save_filter rebuilds it from."),
                 ArgTypeOf, ArgDescription, OutputSchemaOf(DeleteTool));
         }
@@ -140,6 +140,7 @@ namespace VPB
                 case "minRating":
                 case "rating": return VamMcpTools.ArgType.Integer;
                 case "newestOnly": return VamMcpTools.ArgType.Boolean;
+                case "partialRebuild": return VamMcpTools.ArgType.Boolean;
                 case "search": return VamMcpTools.ArgType.Object;
                 default: return VamMcpTools.ArgType.String;
             }
@@ -218,6 +219,9 @@ namespace VPB
                     return "search: 'exclude' (default) drops items the user hid in VPB, 'only' lists just those, 'include' keeps both.";
                 case "loaded":
                     return "search: 'any' (default), 'loaded' (the package is in AddonPackages) or 'unloaded'.";
+                case "partialRebuild":
+                    return "delete_tag, merge_tags: true to go on when the rebuild list (200 items) would be cut; "
+                        + "the whole list is then saved to the file named in rebuildFile.";
                 case "newestOnly":
                     return "search: true (default) lists only the newest installed version of each package.";
                 case "used":
@@ -269,9 +273,10 @@ namespace VPB
                 case "used": return OneOf(a, arg, VpbMcpContentSearch.UsedValues);
                 case "by": return OneOf(a, arg, VpbMcpContentSearch.ByValues);
                 case "newestOnly":
+                case "partialRebuild":
                     {
                         string b = a.Node(arg).Value;
-                        return b == "true" || b == "false" ? null : "'newestOnly' must be true or false";
+                        return b == "true" || b == "false" ? null : "'" + arg + "' must be true or false";
                     }
                 case "tag":
                 case "newName":
@@ -339,10 +344,44 @@ namespace VPB
             return VamMcpTools.Error(message);
         }
 
+        /// <summary>The hub passes on only about this many characters of an error message.</summary>
+        private const int ErrorTextCap = 1000;
+
+        /// <summary>
+        /// An error that carries what VPB holds now. The hub cuts an error's text at about 1000 characters, so
+        /// the message (status and remedy) comes first, then the state's plain values, then its lists as counts.
+        /// </summary>
         internal static VamMcpTools.Result Fail(string message, JSONClass state)
         {
             if (state == null || state.Count == 0) return VamMcpTools.Error(message);
-            return VamMcpTools.Error(message + " State: " + state.ToString());
+            string text = message + " State: " + Compact(state, true).ToString();
+            if (text.Length > ErrorTextCap) text = text.Substring(0, ErrorTextCap - 3) + "...";
+            return VamMcpTools.Error(text);
+        }
+
+        private static JSONClass Compact(JSONClass state, bool top)
+        {
+            var o = new JSONClass();
+            foreach (KeyValuePair<string, JSONNode> kv in state)
+                if (!(kv.Value is JSONArray) && !(kv.Value is JSONClass)) o[kv.Key] = kv.Value;
+            foreach (KeyValuePair<string, JSONNode> kv in state)
+            {
+                var arr = kv.Value as JSONArray;
+                var obj = kv.Value as JSONClass;
+                if (arr != null)
+                {
+                    bool plain = arr.ToString().Length <= 120;
+                    foreach (JSONNode n in arr) if (n is JSONArray || n is JSONClass) plain = false;
+                    if (plain) o[kv.Key] = arr;
+                    else o[kv.Key] = arr.Count + " entries";
+                }
+                else if (obj != null)
+                {
+                    if (top) o[kv.Key] = Compact(obj, false);
+                    else o[kv.Key] = "{" + obj.Count + " fields}";
+                }
+            }
+            return o;
         }
 
         private static JSONArray Strings(IEnumerable<string> items)
