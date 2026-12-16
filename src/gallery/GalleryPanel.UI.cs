@@ -3491,7 +3491,7 @@ namespace VPB
 
         private void ToggleSideFromRailButton(ContentType type, bool fromLeftRailButton, bool rightClick)
         {
-            if (type == ContentType.Lookapedia)
+            if (type == ContentType.LooksLike)
                 type = ContentType.UserTags;
             if (PreferLeftSidePanelFromRail(fromLeftRailButton, rightClick))
                 ToggleLeft(type);
@@ -3516,7 +3516,7 @@ namespace VPB
             }
             bool hadSettingsPanel = IsSettingsPanelOpen();
             bool userTagsWasOpen = leftActiveContent == ContentType.UserTags || rightActiveContent == ContentType.UserTags;
-            if (type == ContentType.Lookapedia)
+            if (type == ContentType.LooksLike)
                 type = ContentType.UserTags;
             // Legacy middle-pane settings only — float Settings stays open with side panes (modeless).
             if (settingsListViewActive)

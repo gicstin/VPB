@@ -581,7 +581,7 @@ namespace VPB
         private string currentSizeFilter = "";
         private string categoryFilter = "";
         private string creatorFilter = "";
-        private string lookapediaFilter = "";
+        private string looksLikeFilter = "";
         private bool _lookFacetHubMode;
         private string pathFilter = "";
         private string removeClothingFilter = "";
@@ -725,7 +725,7 @@ namespace VPB
         private bool _userTagShowUnusedBucket;
         /// <summary>User Tags Available list: expand collapsed Hub tags bucket (data-pack, read-only).</summary>
         private bool _userTagShowHubBucket;
-        /// <summary>User Tags Available list: expand collapsed Looks like bucket (Look-A-Pedia, read-only).</summary>
+        /// <summary>User Tags Available list: expand collapsed Looks like bucket (read-only).</summary>
         private bool _userTagShowLooksBucket;
         private bool _userTagShowHubCatBucket;
         private bool _userTagHubBucketCollapsedOverride;

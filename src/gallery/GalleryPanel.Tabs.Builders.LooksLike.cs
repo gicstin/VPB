@@ -18,7 +18,7 @@ namespace VPB
             try
             {
                 var cfg = VPBConfig.Instance;
-                return cfg != null && (cfg.DataPackLookapediaEnabled || cfg.DataPackHubTagsEnabled);
+                return cfg != null && (cfg.DataPackLooksLikeEnabled || cfg.DataPackHubTagsEnabled);
             }
             catch { return false; }
         }
@@ -92,8 +92,8 @@ namespace VPB
             if (rightLookFacetSideBtnGO != null && rightLookFacetSideBtnGO.activeSelf)
                 rightLookFacetSideBtnGO.SetActive(false);
 
-            bool leftWas = remapOpenPane && leftActiveContent == ContentType.Lookapedia;
-            bool rightWas = remapOpenPane && rightActiveContent == ContentType.Lookapedia;
+            bool leftWas = remapOpenPane && leftActiveContent == ContentType.LooksLike;
+            bool rightWas = remapOpenPane && rightActiveContent == ContentType.LooksLike;
             if (leftWas) leftActiveContent = ContentType.UserTags;
             if (rightWas) rightActiveContent = ContentType.UserTags;
             if (leftWas || rightWas)
@@ -127,7 +127,7 @@ namespace VPB
         private bool LookFacetModeChromeVisible(bool isLeft)
         {
             ContentType? ct = isLeft ? leftActiveContent : rightActiveContent;
-            return ct.HasValue && ct.Value == ContentType.Lookapedia;
+            return ct.HasValue && ct.Value == ContentType.LooksLike;
         }
 
         private static bool LookFacetSubjectModeAvailable()
@@ -135,7 +135,7 @@ namespace VPB
             try
             {
                 var cfg = VPBConfig.Instance;
-                if (cfg == null || !cfg.DataPackLookapediaEnabled) return false;
+                if (cfg == null || !cfg.DataPackLooksLikeEnabled) return false;
                 string[] ids = VpbLocalDatabase.DataPackSubjectPackIds();
                 return ids == null || ids.Length > 0;
             }
@@ -168,25 +168,25 @@ namespace VPB
         {
             return _lookFacetHubMode
                 ? VPBTranslation.T("gallery.lookfacet.empty_hub", "No Hub tags matched this library.")
-                : VPBTranslation.T("gallery.lookfacet.empty", "No Look-A-Pedia matches in this library.");
+                : VPBTranslation.T("gallery.lookfacet.empty", "No Looks like matches in this library.");
         }
 
         private void SetLookFacetHubMode(bool hub)
         {
             if (_lookFacetHubMode == hub) return;
             _lookFacetHubMode = hub;
-            ClearLookapediaListSearch();
+            ClearLooksLikeListSearch();
             _lookFacetVirtViewSig = null;
             try { SyncLookFacetModeChrome(ChromeScale); } catch { }
             try { UpdateTabs(); } catch { }
         }
 
-        private void ClearLookapediaListSearch()
+        private void ClearLooksLikeListSearch()
         {
-            lookapediaFilter = "";
-            if (leftActiveContent == ContentType.Lookapedia)
+            looksLikeFilter = "";
+            if (leftActiveContent == ContentType.LooksLike)
                 SetSideSearchInputTextWithoutNotify(leftSearchInput, "", _leftMainSideSearchOnValueChanged);
-            if (rightActiveContent == ContentType.Lookapedia)
+            if (rightActiveContent == ContentType.LooksLike)
                 SetSideSearchInputTextWithoutNotify(rightSearchInput, "", _rightMainSideSearchOnValueChanged);
         }
 
@@ -197,9 +197,9 @@ namespace VPB
             try
             {
                 _lookFacetVirtViewSig = null;
-                if (leftActiveContent == ContentType.Lookapedia && leftTabContainerGO != null)
+                if (leftActiveContent == ContentType.LooksLike && leftTabContainerGO != null)
                     TryUpdateLookFacetMainPane(leftTabContainerGO, leftActiveTabButtons, true);
-                if (rightActiveContent == ContentType.Lookapedia && rightTabContainerGO != null)
+                if (rightActiveContent == ContentType.LooksLike && rightTabContainerGO != null)
                     TryUpdateLookFacetMainPane(rightTabContainerGO, rightActiveTabButtons, false);
             }
             catch { }
@@ -209,9 +209,9 @@ namespace VPB
         /// <summary>Chip on/off: keep the virt list, only refresh selected rims.</summary>
         private void RebindLookFacetVirtHighlightsIfOpen()
         {
-            if (leftActiveContent == ContentType.Lookapedia)
+            if (leftActiveContent == ContentType.LooksLike)
                 try { UpdateLookFacetVirtualVisible(true); } catch { }
-            if (rightActiveContent == ContentType.Lookapedia)
+            if (rightActiveContent == ContentType.LooksLike)
                 try { UpdateLookFacetVirtualVisible(false); } catch { }
         }
 
@@ -226,12 +226,12 @@ namespace VPB
             FillLookFacetVirtViewFromRows(src);
             SortLookFacetVirtView();
             _lookFacetVirtViewSig = LookFacetViewSigToCache(_lookFacetHubMode);
-            if (leftActiveContent == ContentType.Lookapedia)
+            if (leftActiveContent == ContentType.LooksLike)
             {
                 _leftLookFacetVirtLastFirstIdx = -1;
                 try { UpdateLookFacetVirtualVisible(true); } catch { }
             }
-            if (rightActiveContent == ContentType.Lookapedia)
+            if (rightActiveContent == ContentType.LooksLike)
             {
                 _rightLookFacetVirtLastFirstIdx = -1;
                 try { UpdateLookFacetVirtualVisible(false); } catch { }
@@ -242,7 +242,7 @@ namespace VPB
         {
             _lookFacetVirtView.Clear();
             if (src == null) return;
-            string filterNow = lookapediaFilter ?? "";
+            string filterNow = looksLikeFilter ?? "";
             for (int i = 0; i < src.Count; i++)
             {
                 CreatorCacheEntry e = src[i];
@@ -256,7 +256,7 @@ namespace VPB
 
         private SortState LookFacetSortState()
         {
-            SortState st = GetSortState("Lookapedia");
+            SortState st = GetSortState("LooksLike");
             SortDirection dir = st != null ? st.Direction : SortDirection.Ascending;
             SortType type = st != null && st.Type == SortType.Count ? SortType.Count : SortType.Name;
             return new SortState(type, dir);
@@ -419,7 +419,7 @@ namespace VPB
             AddTooltip(go,
                 hub ? "gallery.tooltip.hub_tags_mode" : "gallery.tooltip.looks_like_mode",
                 hub
-                    ? "Filter by Hub tags from Look-A-Pedia."
+                    ? "Filter by Hub tags from the Looks like list."
                     : "Filter by who this look resembles.");
             return go;
         }
@@ -453,7 +453,7 @@ namespace VPB
             GameObject holder = isLeft ? leftLookFacetTabHolder : rightLookFacetTabHolder;
             if (holder == null) return false;
             holder.SetActive(true);
-            UpdateTabs(ContentType.Lookapedia, holder, trackedButtons, isLeft);
+            UpdateTabs(ContentType.LooksLike, holder, trackedButtons, isLeft);
             return true;
         }
 
@@ -542,7 +542,7 @@ namespace VPB
 
             if (_lookFacetVirtView.Count == 0)
             {
-                string empty = string.IsNullOrEmpty(lookapediaFilter)
+                string empty = string.IsNullOrEmpty(looksLikeFilter)
                     ? LookFacetEmptyText()
                     : VPBTranslation.T("gallery.lookfacet.empty_filter", "No rows match this list search.");
                 CreateTabButton(container.transform, empty, ColorInactiveRow, false, () => { }, trackedButtons);
@@ -583,13 +583,13 @@ namespace VPB
 
         private string ComputeLookFacetVirtViewSignature()
         {
-            SortState st = GetSortState("Lookapedia");
+            SortState st = GetSortState("LooksLike");
             float scale = ChromeScale;
             int rev = 0;
             try { rev = VpbDataPackService.StatusRevision; } catch { }
             return "v4|" + rev
                 + "|" + (_lookFacetHubMode ? "h" : "s")
-                + "|" + (lookapediaFilter ?? "")
+                + "|" + (looksLikeFilter ?? "")
                 + "|" + (int)(st != null ? st.Type : 0)
                 + "|" + (int)(st != null ? st.Direction : 0)
                 + "|" + scale.ToString("R");

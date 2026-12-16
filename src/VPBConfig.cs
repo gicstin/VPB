@@ -859,7 +859,7 @@ namespace VPB
         public float OutlinerTargetsPulseSeconds = 3f;
         public bool SearchRescueEnabled = true;
         public bool VerticalMoveKeysEnabled = true;
-        public bool DataPackLookapediaEnabled = true;
+        public bool DataPackLooksLikeEnabled = true;
         public bool DataPackHubTagsEnabled = true;
         public string HubFetchMissingMode = "Ask";
         public int HubFetchMissingMaxMB = 1500;

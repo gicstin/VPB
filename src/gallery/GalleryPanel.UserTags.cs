@@ -1191,15 +1191,15 @@ namespace VPB
             return SideTabRowHeightPx(ChromeScale);
         }
 
-        private bool LookapediaFilterActionsAvailable()
+        private bool LooksLikeFilterActionsAvailable()
         {
             return _userTagAvailMode == UserTagAvailMode.FilterByTags
-                && VPBConfig.Instance != null && VPBConfig.Instance.DataPackLookapediaEnabled;
+                && VPBConfig.Instance != null && VPBConfig.Instance.DataPackLooksLikeEnabled;
         }
 
-        private bool HasPinnedLookapediaControls(UserTagSideTabEntry row)
+        private bool HasPinnedLooksLikeControls(UserTagSideTabEntry row)
         {
-            return row.Count == UserTagLooksBucketHeaderSentinel && LookapediaFilterActionsAvailable()
+            return row.Count == UserTagLooksBucketHeaderSentinel && LooksLikeFilterActionsAvailable()
                 && PackBucketExpanded(PackAvailBucketKind.LooksLike);
         }
 
@@ -1207,7 +1207,6 @@ namespace VPB
         {
             int n = _userTagStickyRows != null ? _userTagStickyRows.Count : 0;
             if (n <= 0) return 0f;
-            if (_userTagStickyRows.Exists(HasPinnedLookapediaControls)) n += 2;
             float s = ChromeScale;
             float rowH = UserTagPinnedRowHeightPx();
             float gap = GalleryUiDesignTokens.SideTabRowSpacingRef * s;
@@ -1290,7 +1289,7 @@ namespace VPB
             var stickyBtns = new GameObject[count];
             for (int ri = 0; ri < count; ri++)
             {
-                bool looksControls = HasPinnedLookapediaControls(_userTagStickyRows[ri]);
+                bool looksControls = HasPinnedLooksLikeControls(_userTagStickyRows[ri]);
                 GameObject parent = strip;
                 if (looksControls)
                 {
@@ -1317,10 +1316,6 @@ namespace VPB
                     LayoutElement modeSize = mode.GetComponent<LayoutElement>();
                     modeSize.minWidth = modeSize.preferredWidth = rowH;
                     modeSize.flexibleWidth = 0f;
-                    CreateTabButton(strip.transform, LookapediaActionLabel(false), ColorLooksLike, false,
-                        () => ConfirmLookapediaAction(false, backgroundBoxGO), null).name = "LookapediaUpdateAction";
-                    CreateTabButton(strip.transform, LookapediaActionLabel(true), ColorLooksLike, false,
-                        () => ConfirmLookapediaAction(true, backgroundBoxGO), null).name = "LookapediaClearAction";
                 }
             }
 

@@ -23,7 +23,7 @@ namespace VPB
                 try
                 {
                     VpbDataPackService.RequestInitialSync(
-                        VPBConfig.Instance.DataPackLookapediaEnabled,
+                        VPBConfig.Instance.DataPackLooksLikeEnabled,
                         VPBConfig.Instance.DataPackHubTagsEnabled);
                 }
                 catch { }
@@ -817,7 +817,7 @@ namespace VPB
                     if (_suppressMainSideSearchValueChanged) return;
                     if (rightActiveContent == ContentType.Category) categoryFilter = val;
                     else if (rightActiveContent == ContentType.Creator) creatorFilter = val;
-                    else if (rightActiveContent == ContentType.Lookapedia) lookapediaFilter = val;
+                    else if (rightActiveContent == ContentType.LooksLike) looksLikeFilter = val;
                     else if (rightActiveContent == ContentType.UserTags) userTagFilter = val;
                     else if (rightActiveContent == ContentType.Path) pathFilter = val;
                     else if (rightActiveContent == ContentType.History) historyTabFilter = val;
@@ -835,8 +835,8 @@ namespace VPB
                         ClearCreatorFilters();
                         OnCreatorFilterChanged(refreshFilesAndTabs: true);
                     }
-                    else if (rightActiveContent == ContentType.Lookapedia) {
-                        ClearLookapediaListSearch();
+                    else if (rightActiveContent == ContentType.LooksLike) {
+                        ClearLooksLikeListSearch();
                         try { ApplyLookFacetSideFilterIfOpen(); } catch { }
                     }
                     else if (rightActiveContent == ContentType.UserTags) {
@@ -1098,7 +1098,7 @@ namespace VPB
                     if (_suppressMainSideSearchValueChanged) return;
                     if (leftActiveContent == ContentType.Category) categoryFilter = val;
                     else if (leftActiveContent == ContentType.Creator) creatorFilter = val;
-                    else if (leftActiveContent == ContentType.Lookapedia) lookapediaFilter = val;
+                    else if (leftActiveContent == ContentType.LooksLike) looksLikeFilter = val;
                     else if (leftActiveContent == ContentType.UserTags) userTagFilter = val;
                     else if (leftActiveContent == ContentType.Path) pathFilter = val;
                     else if (leftActiveContent == ContentType.History) historyTabFilter = val;
@@ -1116,8 +1116,8 @@ namespace VPB
                         ClearCreatorFilters();
                         OnCreatorFilterChanged(refreshFilesAndTabs: true);
                     }
-                    else if (leftActiveContent == ContentType.Lookapedia) {
-                        ClearLookapediaListSearch();
+                    else if (leftActiveContent == ContentType.LooksLike) {
+                        ClearLooksLikeListSearch();
                         try { ApplyLookFacetSideFilterIfOpen(); } catch { }
                     }
                     else if (leftActiveContent == ContentType.UserTags) {

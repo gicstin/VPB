@@ -663,7 +663,7 @@ namespace VPB
             EnsurePkgLicenseSchema(conn);
             EnsureHideMarkerSchema(conn);
             EnsureDataPackSchema(conn);
-            EnsureLookapediaUpdateSchema(conn);
+            EnsureLooksLikeSchema(conn);
             try { EnsureSceneAtomCacheSchema(conn); } catch { }
 
             VpbUidWhitespaceIdentityRepair.EnsureSchema(conn);

@@ -1586,7 +1586,7 @@ Nodes (3): ClothingSubfilter, HairSubfilter, ResourceGender
 
 ### Community 299 - "SideFilterFieldKind"
 Cohesion: 0.17
-Nodes (12): SideFilterFieldKind, Category, Creator, History, Lookapedia, None, Path, RemoveAtom (+4 more)
+Nodes (12): SideFilterFieldKind, Category, Creator, History, LooksLike, None, Path, RemoveAtom (+4 more)
 
 ### Community 303 - "HookBucket"
 Cohesion: 0.17

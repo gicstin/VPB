@@ -362,7 +362,7 @@ namespace VPB
                 TeardownLookFacetPaneOneSide(isLeft);
                 return;
             }
-            if (activeContent == ContentType.Lookapedia)
+            if (activeContent == ContentType.LooksLike)
             {
                 TeardownCategoryCreatorDualBufferOneSide(isLeft);
                 TryUpdateLookFacetMainPane(tabContainer, trackedButtons, isLeft);

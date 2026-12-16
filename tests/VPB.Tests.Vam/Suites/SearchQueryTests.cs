@@ -258,7 +258,7 @@ namespace VPB.Tests
         [InlineData("looks:blonde")]
         [InlineData("hubtag:realistic")]
         [InlineData("hubcat:scenes")]
-        [InlineData("lap:anything")]
+        [InlineData("pack:anything")]
         public void DataPackAtomsAreRecognisedAndNotTreatedAsText(string raw)
         {
             GallerySearchQuery q = GallerySearchQuery.Parse(raw);

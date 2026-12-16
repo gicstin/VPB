@@ -386,7 +386,7 @@
       "Tag": "build-0.32.486-b0eab08",
       "Commit": "b0eab085165d0618d335ae307b195e88d6bda7b2",
       "DateUtc": "2026-09-04T19:02:26Z",
-      "Notes": "feat: closes #98, closes #100 - Look-a-Pedia tags integration - Hub resources tags integration",
+      "Notes": "feat: closes #98, closes #100 - Looks like tags integration - Hub resources tags integration",
       "Schema": 13
     },
     {

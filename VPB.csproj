@@ -464,8 +464,6 @@
     <Compile Include="src\gallery\index\VpbLocalDatabase.DataPackPrefs.cs" />
     <Compile Include="src\datapack\VpbDataPackFile.cs" />
     <Compile Include="src\datapack\VpbDataPackService.cs" />
-    <Compile Include="src\datapack\VpbLookapediaUpdate.cs" />
-    <Compile Include="src\datapack\VpbLookapediaCatalog.cs" />
     <Compile Include="src\datapack\VpbLookPackageNames.cs" />
     <Compile Include="src\gallery\index\VpbLocalDatabase.HideMarkers.cs" />
     <Compile Include="src\gallery\index\VpbLocalDatabase.ClothingFootprint.cs" />
@@ -581,7 +579,7 @@
     <Compile Include="src\gallery\GalleryPanel.Tabs.Builders.Core.cs" />
     <Compile Include="src\gallery\GalleryPanel.Tabs.Builders.Tags.cs" />
     <Compile Include="src\gallery\GalleryPanel.Tabs.Builders.UserTags.cs" />
-    <Compile Include="src\gallery\GalleryPanel.Tabs.Builders.Lookapedia.cs" />
+    <Compile Include="src\gallery\GalleryPanel.Tabs.Builders.LooksLike.cs" />
     <Compile Include="src\gallery\GalleryPanel.Tabs.Builders.Remove.cs" />
     <Compile Include="src\gallery\GalleryPanel.Tabs.Builders.Misc.cs" />
     <Compile Include="src\gallery\GalleryPanel.Thumbnails.cs" />

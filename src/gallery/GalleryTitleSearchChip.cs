@@ -65,7 +65,7 @@ namespace VPB
                     return (Polarity == TitleSearchChipPolarity.Exclude ? "-" : "")
                         + "Hub: " + GalleryHubCategoryNames.Display(v);
                 case TitleSearchChipKind.PackAny:
-                    return (Polarity == TitleSearchChipPolarity.Exclude ? "-lap:" : "lap:") + v;
+                    return (Polarity == TitleSearchChipPolarity.Exclude ? "-pack:" : "pack:") + v;
                 default:
                     return Polarity == TitleSearchChipPolarity.Exclude ? "-" + v : v;
             }
@@ -94,7 +94,7 @@ namespace VPB
                     return (Polarity == TitleSearchChipPolarity.Exclude ? "-hubcat:" : "hubcat:")
                         + QuotePackTokenValue(v, Exact);
                 case TitleSearchChipKind.PackAny:
-                    return (Polarity == TitleSearchChipPolarity.Exclude ? "-lap:" : "lap:")
+                    return (Polarity == TitleSearchChipPolarity.Exclude ? "-pack:" : "pack:")
                         + QuotePackTokenValue(v, Exact);
                 default:
                     return Polarity == TitleSearchChipPolarity.Exclude ? "-" + v : v;
