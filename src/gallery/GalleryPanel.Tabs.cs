@@ -516,7 +516,7 @@ namespace VPB
                 + "|hub:" + (LookFacetHubModeAvailable() ? 1 : 0)
                 + "|" + (VpbLocalDatabase.DataPackIndexReady ? 1 : 0)
                 + "|" + (LookFacetHubModeAvailable() ? ComputeLookFacetCollectSignature(true) : "")
-                + "|look:" + LookapediaFilterActionsAvailable()
+                + "|look:" + LooksLikeFilterActionsAvailable()
                 + "|" + (LookFacetSubjectModeAvailable() ? ComputeLookFacetCollectSignature(false) : "");
         }
 
@@ -971,7 +971,7 @@ namespace VPB
 
         private void AppendPackFacetToUserTagVirtView(bool hub, string filterUt, SortState sortUt)
         {
-            bool showActions = !hub && LookapediaFilterActionsAvailable();
+            bool showActions = !hub && LooksLikeFilterActionsAvailable();
             bool hasSource = hub ? LookFacetHubModeAvailable() : LookFacetSubjectModeAvailable();
             List<CreatorCacheEntry> src = null;
             if (hasSource && VpbLocalDatabase.DataPackIndexReady && EnsureLookFacetRowsForMode(hub))
@@ -1385,7 +1385,7 @@ namespace VPB
                 float padUt = 10f * s;
                 float btnW = btnRtUt != null ? btnRtUt.rect.width : 0f;
                 float preferW = GalleryUiDesignTokens.TabButtonPreferredWidthRef * s;
-                if (btnW <= preferW + 1f && !HasPinnedLookapediaControls(ut))
+                if (btnW <= preferW + 1f && !HasPinnedLooksLikeControls(ut))
                 {
                     RectTransform parentRt = btnGO.transform.parent as RectTransform;
                     if (parentRt != null && parentRt.rect.width > btnW + 1f)
@@ -1406,7 +1406,7 @@ namespace VPB
             le.minHeight = SideTabRowHeightPx(s);
             le.preferredHeight = SideTabRowHeightPx(s);
             le.flexibleWidth = 1;
-            if (HasPinnedLookapediaControls(ut)) le.minWidth = 0f;
+            if (HasPinnedLooksLikeControls(ut)) le.minWidth = 0f;
 
             string tip;
             if (isHeader)
@@ -1422,7 +1422,7 @@ namespace VPB
                 else
                     tip = VPBTranslation.T(
                         "gallery.usertags.looks_bucket_tip",
-                        "Show or hide Look-A-Pedia names. Click a name to filter the grid; they cannot be applied as tags.");
+                        "Show or hide Looks like names. Click a name to filter the grid; they cannot be applied as tags.");
             }
             else
             {
@@ -1597,7 +1597,7 @@ namespace VPB
             {
                 BuildCreatorTabs(container, isLeft);
             }
-            else if (contentType == ContentType.Lookapedia)
+            else if (contentType == ContentType.LooksLike)
             {
                 BuildLookFacetTabs(container, trackedButtons, isLeft);
             }
@@ -1696,7 +1696,7 @@ namespace VPB
             bool subLeft = leftSubTabContainerGO != null && container == leftSubTabContainerGO.transform;
             bool subRight = rightSubTabContainerGO != null && container == rightSubTabContainerGO.transform;
 
-            if (contentType != ContentType.Lookapedia)
+            if (contentType != ContentType.LooksLike)
             {
                 if (mainLeft) TeardownLookFacetPaneOneSide(true);
                 else if (mainRight) TeardownLookFacetPaneOneSide(false);

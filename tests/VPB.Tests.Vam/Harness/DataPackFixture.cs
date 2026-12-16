@@ -55,7 +55,8 @@ namespace VPB.Tests
             string vars = "",
             string tags = "",
             string identKeys = "",
-            int downloads = 0)
+            int downloads = 0,
+            string resourceId = "")
         {
             var cells = new List<string>();
             foreach (string column in _columns)
@@ -71,6 +72,7 @@ namespace VPB.Tests
                     case "tags": cells.Add(tags); break;
                     case "ident_key": cells.Add(identKeys); break;
                     case "downloads": cells.Add(downloads.ToString()); break;
+                    case "resource_id": cells.Add(resourceId); break;
                     default: cells.Add(""); break;
                 }
             }

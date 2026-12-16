@@ -1067,7 +1067,7 @@ namespace VPB
             {
                 return type == SortType.Name || type == SortType.Count || type == SortType.Rating;
             }
-            else if (context == "Category" || context == "Lookapedia" || context == "Path" || context == "UserTags" || context == "UserTagsApplied" || context == "Status" || context == "Tags" || context == "SceneSource" || context == "DetailStripTagMenu")
+            else if (context == "Category" || context == "LooksLike" || context == "Path" || context == "UserTags" || context == "UserTagsApplied" || context == "Status" || context == "Tags" || context == "SceneSource" || context == "DetailStripTagMenu")
             {
                 return type == SortType.Name || type == SortType.Count;
             }
@@ -1076,7 +1076,7 @@ namespace VPB
 
         private static bool SupportsSidePaneFourModeSort(string context)
         {
-            return context == "Category" || context == "Creator" || context == "Lookapedia" || context == "Path" || context == "UserTags" || context == "UserTagsApplied" || context == "Status" || context == "Tags";
+            return context == "Category" || context == "Creator" || context == "LooksLike" || context == "Path" || context == "UserTags" || context == "UserTagsApplied" || context == "Status" || context == "Tags";
         }
 
         private static void SidePaneFourModeToState(int mode, out SortType type, out SortDirection dir)

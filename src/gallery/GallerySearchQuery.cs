@@ -560,9 +560,9 @@ namespace VPB
                 AddCommaPackList(branch, s.Substring(7), DataPackAtomKind.HubCategory, negate);
                 return true;
             }
-            if (s.StartsWith("lap:", StringComparison.Ordinal) && s.Length > 4)
+            if (s.StartsWith("pack:", StringComparison.Ordinal) && s.Length > 5)
             {
-                AddCommaPackList(branch, s.Substring(4), DataPackAtomKind.Any, negate);
+                AddCommaPackList(branch, s.Substring(5), DataPackAtomKind.Any, negate);
                 return true;
             }
             return false;

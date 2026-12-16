@@ -12,7 +12,6 @@ namespace VPB
         internal struct DataPackStatus
         {
             public bool Installed;
-            public bool Downloaded;
             public string PackVersion;
             public string BuiltDate;
             public string ContentHash;
@@ -64,7 +63,7 @@ namespace VPB
             try
             {
                 var cfg = VPBConfig.Instance;
-                return cfg != null && (cfg.DataPackLookapediaEnabled || cfg.DataPackHubTagsEnabled);
+                return cfg != null && (cfg.DataPackLooksLikeEnabled || cfg.DataPackHubTagsEnabled);
             }
             catch { return false; }
         }
@@ -75,7 +74,7 @@ namespace VPB
             {
                 var cfg = VPBConfig.Instance;
                 if (cfg == null) return false;
-                if (!cfg.DataPackLookapediaEnabled && !cfg.DataPackHubTagsEnabled) return false;
+                if (!cfg.DataPackLooksLikeEnabled && !cfg.DataPackHubTagsEnabled) return false;
             }
             catch { return false; }
             return s_DataPackIndexReady != 0;
@@ -880,14 +879,18 @@ namespace VPB
                 return ReadDataPackRow(row) ? row.ColumnText(0) : null;
         }
 
-        internal static void EnsureLookapediaUpdateSchema(VpbSqlite3.Connection conn)
+        static readonly string[] s_DataPackPackTables = { "datapack", "datapack_entry", "datapack_tag", "datapack_var", "datapack_ident", "datapack_link" };
+
+        internal static void EnsureLooksLikeSchema(VpbSqlite3.Connection conn)
         {
-            const string migration = "schema_migration:lookapedia_update_v15";
+            const string migration = "schema_migration:looks_like_v15";
             const string markerQuery = "SELECT v FROM meta WHERE k='" + migration + "'";
             if (ReadDataPackScalar(conn, markerQuery) == "1") return;
             bool beganTransaction = false;
             int previous = 0;
+            string relabeled = null;
             string stage = "begin migration";
+            var elapsed = Stopwatch.StartNew();
             try
             {
                 conn.ExecUtf8("BEGIN IMMEDIATE;");
@@ -901,32 +904,89 @@ namespace VPB
                 string previousVersion = ReadDataPackScalar(conn, "SELECT v FROM meta WHERE k='schema_version'");
                 if (previousVersion != null && !int.TryParse(previousVersion, out previous))
                     throw new InvalidOperationException("Invalid schema version");
-                stage = "migrate fetch history";
+                stage = "relabel lookalike pack";
+                relabeled = RelabelRetiredLooksLikePack(conn);
+                stage = "write migration metadata";
                 conn.ExecUtf8(
-                    "CREATE TABLE IF NOT EXISTS datapack_fetch (pack_id TEXT PRIMARY KEY, first_attempt_utc INTEGER NOT NULL);" +
-                    "INSERT OR IGNORE INTO datapack_fetch(pack_id,first_attempt_utc) " +
-                    "SELECT pack_id,sync_utc FROM datapack WHERE pack_id='lookapedia' AND sync_utc>0;" +
                     "INSERT OR REPLACE INTO meta(k,v) VALUES('" + migration + "','1');" +
                     "INSERT OR IGNORE INTO meta(k,v) VALUES('schema_version','15');" +
                     "UPDATE meta SET v='15' WHERE k='schema_version' AND CAST(v AS INTEGER)<15;");
-                stage = "verify migrated records";
-                if (ReadDataPackScalar(conn, "SELECT (SELECT CAST(v AS INTEGER)>=15 FROM meta WHERE k='schema_version') " +
-                    "AND NOT EXISTS (SELECT 1 FROM datapack d WHERE d.pack_id='lookapedia' AND d.sync_utc>0 " +
-                    "AND NOT EXISTS (SELECT 1 FROM datapack_fetch f WHERE f.pack_id=d.pack_id AND f.first_attempt_utc=d.sync_utc));") != "1"
+                stage = "verify migration metadata";
+                if (ReadDataPackScalar(conn, "SELECT CAST(v AS INTEGER)>=15 FROM meta WHERE k='schema_version'") != "1"
                     || ReadDataPackScalar(conn, markerQuery) != "1")
-                    throw new InvalidOperationException("Fetch history or migration metadata failed verification");
+                    throw new InvalidOperationException("Migration metadata failed verification");
                 stage = "commit migration";
                 conn.ExecUtf8("COMMIT;");
             }
             catch (Exception ex)
             {
                 string rollback = beganTransaction ? RollbackDataPackTransaction(conn) : "not started";
-                LogUtil.LogWarning("[VPB.DB] schema migration to 15 failed | stage=" + stage +
+                LogUtil.LogWarning("[VPB.DB] looks like migration failed | stage=" + stage +
                     " | rollback=" + rollback + " | reason=" + ex.Message);
                 throw;
             }
+            if (relabeled != null)
+                LogUtil.Log("[VPB.DB] looks like migration committed | " + relabeled + " | ms=" + elapsed.ElapsedMilliseconds);
             if (previous > 0 && previous < 15)
-                StartSchemaQuickCheck(conn.DatabasePath, previous, 15);
+                StartSchemaQuickCheck(conn.DatabasePath, "[VPB.DB] schema " + previous + " -> 15 quick_check");
+            else if (relabeled != null)
+                StartSchemaQuickCheck(conn.DatabasePath, "[VPB.DB] looks like migration quick_check");
+        }
+
+        // The retired id is found as the one pack id VPB no longer writes, so the old name never has to be spelled out.
+        static string RelabelRetiredLooksLikePack(VpbSqlite3.Connection conn)
+        {
+            if (!DataPackTablesPresent(conn)) return null;
+            string target = VpbDataPackService.LooksLikePackId;
+            var union = new StringBuilder();
+            for (int i = 0; i < s_DataPackPackTables.Length; i++)
+                union.Append(i > 0 ? " UNION SELECT pack_id FROM " : "SELECT pack_id FROM ").Append(s_DataPackPackTables[i]);
+            var retired = new List<string>();
+            using (var st = conn.Prepare("SELECT pack_id FROM (" + union + ") WHERE pack_id NOT IN (?,?,?) ORDER BY pack_id"))
+            {
+                st.BindText(1, target);
+                st.BindText(2, VpbDataPackService.HubTagsPackId);
+                st.BindText(3, VpbDataPackService.HubLivePackId);
+                while (ReadDataPackRow(st)) retired.Add(st.ColumnText(0) ?? "");
+            }
+            if (retired.Count == 0) return null;
+            long existing = 0;
+            for (int i = 0; i < s_DataPackPackTables.Length; i++)
+                existing += CountDataPackRows(conn, s_DataPackPackTables[i], target);
+            if (retired.Count != 1 || existing > 0)
+            {
+                LogUtil.LogWarning("[VPB.DB] looks like migration left packs untouched | unknown_packs=" +
+                    string.Join(",", retired.ToArray()) + " | existing_" + target + "_rows=" + existing);
+                return null;
+            }
+
+            string from = retired[0];
+            var summary = new StringBuilder("from=").Append(from).Append(" | to=").Append(target);
+            for (int i = 0; i < s_DataPackPackTables.Length; i++)
+            {
+                string table = s_DataPackPackTables[i];
+                long before = CountDataPackRows(conn, table, from);
+                using (var up = conn.Prepare("UPDATE " + table + " SET pack_id=? WHERE pack_id=?"))
+                {
+                    up.BindText(1, target);
+                    up.BindText(2, from);
+                    RequireDataPackWrite(up);
+                }
+                long after = CountDataPackRows(conn, table, target);
+                if (after != before || CountDataPackRows(conn, table, from) != 0)
+                    throw new InvalidOperationException(table + " relabel mismatch: before=" + before + " after=" + after);
+                summary.Append(" | ").Append(table).Append('=').Append(after);
+            }
+            return summary.ToString();
+        }
+
+        static long CountDataPackRows(VpbSqlite3.Connection conn, string table, string packId)
+        {
+            using (var st = conn.Prepare("SELECT COUNT(*) FROM " + table + " WHERE pack_id=?"))
+            {
+                st.BindText(1, packId);
+                return ReadDataPackRow(st) ? st.ColumnInt64(0) : 0;
+            }
         }
 
         static string RollbackDataPackTransaction(VpbSqlite3.Connection conn)
@@ -940,9 +1000,8 @@ namespace VPB
             catch (Exception ex) { return "failed: " + ex.Message; }
         }
 
-        static void StartSchemaQuickCheck(string path, int previous, int current)
+        static void StartSchemaQuickCheck(string path, string label)
         {
-            string label = "[VPB.DB] schema " + previous + " -> " + current + " quick_check";
             try
             {
                 var worker = new Thread(delegate()
@@ -1010,19 +1069,6 @@ namespace VPB
                     }
                     finally { lock (gate) finished = true; }
                 }
-            }
-        }
-
-        internal static bool ClaimLookapediaFetch(bool manual)
-        {
-            using (var conn = new VpbSqlite3.Connection(DbPath))
-            {
-                if (MetaGet(conn, "schema_migration:lookapedia_update_v15") != "1") EnsureSchema(conn);
-                if (ScalarInt64(conn, "SELECT COUNT(*) FROM datapack_fetch WHERE pack_id='lookapedia';") == 1)
-                    return manual;
-                conn.ExecUtf8("INSERT OR IGNORE INTO datapack_fetch(pack_id,first_attempt_utc) " +
-                    "VALUES('lookapedia',strftime('%s','now'));");
-                return manual || ScalarInt64(conn, "SELECT changes();") == 1;
             }
         }
 
@@ -1381,12 +1427,12 @@ namespace VPB
                 "INSERT OR IGNORE INTO datapack_link(pack_id,pkg_uid,entry_id,match_kind) " +
                 "SELECT dv.pack_id, p.uid, dv.entry_id, dv.exact " +
                 "FROM datapack_var dv JOIN pkg p ON p.uid_alias = dv.alias_key " +
-                "WHERE dv.alias_key <> '' AND dv.pack_id<>'lookapedia'";
+                "WHERE dv.alias_key <> '' AND dv.pack_id<>'lookslike'";
             string insertIdent =
                 "INSERT OR IGNORE INTO datapack_link(pack_id,pkg_uid,entry_id,match_kind) " +
                 "SELECT di.pack_id, p.uid, di.entry_id, " + DataPackMatchKindIdent + " " +
                 "FROM datapack_ident di JOIN pkg p ON p.ident_key = di.ident_key " +
-                "WHERE di.ident_key <> '' AND di.pack_id<>'lookapedia'";
+                "WHERE di.ident_key <> '' AND di.pack_id<>'lookslike'";
 
             if (scoped)
             {
@@ -1411,7 +1457,7 @@ namespace VPB
             AppendDataPackCategoryOnlyLinks(conn, packId, requireComplete);
 
             BackfillDataPackResourceIds(conn, requireComplete);
-            RebuildLookapediaPackageLinks(conn);
+            RebuildLooksLikePackageLinks(conn);
             int inherited = InheritDataPackLinksByResourceId(conn);
             if (inherited > 0)
             {
@@ -1424,7 +1470,7 @@ namespace VPB
 
         static void AppendDataPackNamePrefixLinks(VpbSqlite3.Connection conn, string packId, bool requireComplete)
         {
-            if (conn == null || packId == VpbDataPackService.LookapediaPackId) return;
+            if (conn == null || packId == VpbDataPackService.LooksLikePackId) return;
             bool scoped = !string.IsNullOrEmpty(packId);
             long tStart = Stopwatch.GetTimestamp();
             try
@@ -1436,7 +1482,7 @@ namespace VPB
                     "FROM pkg_ident pi " +
                     "CROSS JOIN datapack_ident di " + (scoped || requireComplete ? "INDEXED BY idx_dp_ident_key " : "") +
                     "ON di.ident_key = pi.ident_key " +
-                    "WHERE di.ident_key <> '' AND di.pack_id<>'lookapedia' " +
+                    "WHERE di.ident_key <> '' AND di.pack_id<>'lookslike' " +
                     "AND NOT EXISTS (SELECT 1 FROM temp.dp_ident_amb a " +
                     "WHERE a.pack_id = di.pack_id AND a.ident_key = di.ident_key)" +
                     (scoped ? " AND di.pack_id=?" : "");
@@ -1841,21 +1887,21 @@ namespace VPB
             return packIds.Count;
         }
 
-        static void RebuildLookapediaPackageLinks(VpbSqlite3.Connection conn)
+        static void RebuildLooksLikePackageLinks(VpbSqlite3.Connection conn)
         {
             conn.ExecUtf8(
                 "CREATE TEMP TABLE look_files(entry_id INTEGER,name TEXT,PRIMARY KEY(entry_id,name));" +
-                "INSERT INTO look_files SELECT entry_id,var_key FROM datapack_var WHERE pack_id='lookapedia' AND exact=1;" +
+                "INSERT INTO look_files SELECT entry_id,var_key FROM datapack_var WHERE pack_id='lookslike' AND exact=1;" +
                 "INSERT OR IGNORE INTO look_files SELECT e.entry_id,v.var_key FROM datapack_entry e " +
                 "CROSS JOIN datapack_entry h INDEXED BY idx_dp_entry_resource ON h.resource_id=e.resource_id AND h.pack_id IN ('hubtags','hublive') " +
                 "CROSS JOIN datapack_var v ON v.pack_id=h.pack_id AND v.entry_id=h.entry_id AND v.exact=1 " +
-                "WHERE e.pack_id='lookapedia' AND e.resource_id<>'' AND e.resource_id NOT GLOB '*[^0-9]*' " +
+                "WHERE e.pack_id='lookslike' AND e.resource_id<>'' AND e.resource_id NOT GLOB '*[^0-9]*' " +
                 "AND NOT EXISTS (SELECT 1 FROM datapack_var d WHERE d.pack_id=e.pack_id AND d.entry_id=e.entry_id AND d.exact=1);" +
                 "CREATE TEMP TABLE look_hits(uid TEXT,entry_id INTEGER,kind INTEGER,subject TEXT,PRIMARY KEY(uid,entry_id));");
 
             VpbLookPackageNames names = null;
             using (var rows = conn.Prepare("SELECT e.entry_id,e.subject,e.creator,e.title,f.name FROM datapack_entry e " +
-                "LEFT JOIN look_files f ON f.entry_id=e.entry_id WHERE e.pack_id='lookapedia' AND length(trim(e.subject))>0"))
+                "LEFT JOIN look_files f ON f.entry_id=e.entry_id WHERE e.pack_id='lookslike' AND length(trim(e.subject))>0"))
             using (var packages = conn.Prepare("SELECT uid,creator FROM pkg WHERE uid_alias=?"))
             using (var hit = conn.Prepare("INSERT OR IGNORE INTO look_hits(uid,entry_id,kind,subject) VALUES(?,?,?,?)"))
             {
@@ -1890,12 +1936,12 @@ namespace VPB
             }
 
             conn.ExecUtf8(
-                "DELETE FROM datapack_link WHERE pack_id='lookapedia';" +
+                "DELETE FROM datapack_link WHERE pack_id='lookslike';" +
                 "WITH best AS (SELECT uid,min(kind) AS kind FROM look_hits GROUP BY uid), " +
                 "resolved AS (SELECT h.uid,h.kind FROM look_hits h JOIN best b ON b.uid=h.uid AND b.kind=h.kind " +
                 "GROUP BY h.uid,h.kind HAVING count(DISTINCT h.subject)=1) " +
                 "INSERT INTO datapack_link(pack_id,pkg_uid,entry_id,match_kind) " +
-                "SELECT 'lookapedia',h.uid,h.entry_id,min(h.kind,3) FROM look_hits h JOIN resolved r ON r.uid=h.uid AND r.kind=h.kind;" +
+                "SELECT 'lookslike',h.uid,h.entry_id,min(h.kind,3) FROM look_hits h JOIN resolved r ON r.uid=h.uid AND r.kind=h.kind;" +
                 "DROP TABLE look_hits; DROP TABLE look_files;");
         }
 
@@ -1937,7 +1983,7 @@ namespace VPB
                 "AND b.resource_id=a.resource_id " +
                 "AND length(a.resource_id)>0 AND a.resource_id NOT GLOB '*[^0-9]*' " +
                 "AND length(b.resource_id)>0 AND b.resource_id NOT GLOB '*[^0-9]*' " +
-                "JOIN datapack_link l ON l.pack_id=b.pack_id AND l.entry_id=b.entry_id WHERE a.pack_id<>'lookapedia';");
+                "JOIN datapack_link l ON l.pack_id=b.pack_id AND l.entry_id=b.entry_id WHERE a.pack_id<>'lookslike';");
             int after = (int)ScalarInt64(conn, "SELECT COUNT(*) FROM datapack_link;");
             int delta = after - before;
             return delta > 0 ? delta : 0;
@@ -1967,7 +2013,7 @@ namespace VPB
         }
 
         internal static bool TryApplyDataPackFile(
-            string packId, string path, out int entries, out int links, out string error, bool downloaded = false)
+            string packId, string path, out int entries, out int links, out string error)
         {
             entries = 0;
             links = 0;
@@ -2013,12 +2059,6 @@ namespace VPB
                     {
                         stage = "begin transaction";
                         conn.ExecUtf8("BEGIN IMMEDIATE;");
-                        if (!downloaded && packId == VpbDataPackService.LookapediaPackId &&
-                            ReadDataPackScalar(conn, "SELECT COUNT(*) FROM datapack WHERE pack_id='lookapedia' AND sync_utc>0;") == "1")
-                        {
-                            conn.ExecUtf8("COMMIT;");
-                            return true;
-                        }
                         stage = "replace catalog rows";
                         DeleteDataPackRows(conn, packId);
 
@@ -2107,21 +2147,15 @@ namespace VPB
 
                         stage = "verify catalog";
                         WriteDataPackRow(conn, packId, reader.Header, entries);
-                        if (downloaded)
-                        {
-                            if (packId != VpbDataPackService.LookapediaPackId || entries != reader.Header.EntryCount || reader.MalformedLines != 0)
-                                throw new InvalidOperationException("Incomplete Look-A-Pedia snapshot");
-                            conn.ExecUtf8("UPDATE datapack SET sync_utc=strftime('%s','now') WHERE pack_id='lookapedia';");
-                        }
                         if (VPBLogger.Verbose)
                             LogUtil.Log("[VPB.DB] catalog rows verified | id=" + importId + " | entries=" + entries +
                                 " | tags=" + tagRows + " | var_keys=" + varRows + " | ident_keys=" + identRows + " | ms=" + sw.ElapsedMilliseconds);
                         stage = "refresh package aliases";
-                        RefreshPkgUidAliases(conn, false, downloaded);
+                        RefreshPkgUidAliases(conn, false);
                         if (VPBLogger.Verbose)
                             LogUtil.Log("[VPB.DB] catalog aliases ready | id=" + importId + " | ms=" + sw.ElapsedMilliseconds);
                         stage = "rebuild package links";
-                        links = RebuildDataPackLinks(conn, downloaded ? null : packId, downloaded);
+                        links = RebuildDataPackLinks(conn, packId);
                         stage = "commit catalog";
                         conn.ExecUtf8("COMMIT;");
                         rollback = "already committed";
@@ -2226,7 +2260,7 @@ namespace VPB
                     {
                         conn.ExecUtf8("BEGIN IMMEDIATE;");
                         DeleteDataPackRows(conn, packId);
-                        if (IsDataPackHubListingPack(packId)) RebuildLookapediaPackageLinks(conn);
+                        if (IsDataPackHubListingPack(packId)) RebuildLooksLikePackageLinks(conn);
                         conn.ExecUtf8("COMMIT;");
                     }
                     catch
@@ -2291,7 +2325,7 @@ namespace VPB
                     if (!DataPackTablesPresent(conn)) return true;
 
                     using (var st = conn.Prepare(
-                        "SELECT pack_version, built_date, content_hash, attribution, entry_count, sync_utc " +
+                        "SELECT pack_version, built_date, content_hash, attribution, entry_count " +
                         "FROM datapack WHERE pack_id=?"))
                     {
                         st.BindText(1, packId);
@@ -2302,7 +2336,6 @@ namespace VPB
                         status.ContentHash = st.ColumnText(2) ?? "";
                         status.Attribution = st.ColumnText(3) ?? "";
                         status.EntryCount = (int)st.ColumnInt64(4);
-                        status.Downloaded = st.ColumnInt64(5) > 0;
                     }
 
                     using (var st = conn.Prepare(

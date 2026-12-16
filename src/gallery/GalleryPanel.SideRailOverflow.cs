@@ -560,7 +560,7 @@ namespace VPB
                 || SideRailGoIs(go, leftLookFacetSideBtnGO, rightLookFacetSideBtnGO))
             {
                 tipKey = "gallery.tooltip.looks_like_list";
-                tipDefault = "Browse who looks resemble (Look-A-Pedia). Hub tags: switcher above the list search. Click a row to filter the grid.";
+                tipDefault = "Browse who looks resemble (Looks like). Hub tags: switcher above the list search. Click a row to filter the grid.";
                 return true;
             }
             if (SideRailGoMatches(go, leftPathBtnImage, rightPathBtnImage, leftPathBtnText, rightPathBtnText))

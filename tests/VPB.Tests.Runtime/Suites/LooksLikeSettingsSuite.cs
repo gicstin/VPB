@@ -6,11 +6,11 @@ using UnityEngine.UI;
 
 namespace VPB.Tests.Runtime
 {
-    [VpbRuntimeSuite(Name = "LookapediaSettings", Order = 140)]
-    public static class LookapediaSettingsSuite
+    [VpbRuntimeSuite(Name = "LooksLikeSettings", Order = 140)]
+    public static class LooksLikeSettingsSuite
     {
         [VpbRuntimeTest]
-        public static IEnumerator FloatsOnlySettingsObserveCatalogUpdates()
+        public static IEnumerator FloatsOnlySettingsObservePackStatus()
         {
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
             GalleryPanel panel = null;
@@ -22,18 +22,18 @@ namespace VPB.Tests.Runtime
                         panel = candidate;
                         break;
                     }
-            if (panel == null) RuntimeAssert.Inconclusive("Open Settings in floats-only mode to check update status.");
+            if (panel == null) RuntimeAssert.Inconclusive("Open Settings in floats-only mode to check pack status.");
             var revision = typeof(GalleryPanel).GetField("_floatDataPackStatusRevisionSeen", flags);
             var service = typeof(GalleryPanel).Assembly.GetType("VPB.VpbDataPackService");
             const BindingFlags shared = BindingFlags.Static | BindingFlags.NonPublic;
             service.GetMethod("BumpStatusRevision", shared).Invoke(null, null);
             int expected = (int)service.GetProperty("StatusRevision", shared).GetValue(null, null);
             for (int frame = 0; frame < 10 && (int)revision.GetValue(panel) < expected; frame++) yield return null;
-            RuntimeAssert.True((int)revision.GetValue(panel) >= expected, "Floating Settings must refresh when the catalog update finishes.");
+            RuntimeAssert.True((int)revision.GetValue(panel) >= expected, "Floating Settings must refresh when the pack status changes.");
         }
 
         [VpbRuntimeTest]
-        public static IEnumerator ExpandedLooksLikePinsItsControlsOutsideTheScrollingList()
+        public static IEnumerator ExpandedLooksLikePinsItsHeaderOutsideTheScrollingList()
         {
             if (Gallery.singleton != null)
                 foreach (var panel in Gallery.singleton.Panels)
@@ -49,21 +49,18 @@ namespace VPB.Tests.Runtime
                         var header = strip.Find("LooksLikeHeader");
                         if (header == null) continue;
                         int index = header.GetSiblingIndex();
-                        RuntimeAssert.True(scroll.content != null && !strip.IsChildOf(scroll.content), "The actions must stay fixed while names scroll.");
+                        RuntimeAssert.True(scroll.content != null && !strip.IsChildOf(scroll.content), "The header must stay fixed while names scroll.");
                         RuntimeAssert.True(header.Find("LooksLikeSelectionMode") != null, "The header must offer the S/M button.");
-                        RuntimeAssert.True(strip.GetChild(index + 1).name == "LookapediaUpdateAction" &&
-                            strip.GetChild(index + 2).name == "LookapediaClearAction", "Both actions must sit directly below Looks like.");
                         Vector3 bottom = strip.TransformPoint(new Vector3(0f, strip.rect.yMin, 0f));
                         float listTop = scroll.viewport.rect.yMax;
                         RuntimeAssert.True(scroll.viewport.InverseTransformPoint(bottom).y >= listTop - 1f,
-                            "Pinned controls must end above the first visible name, including in a short pane.");
+                            "Pinned rows must end above the first visible name, including in a short pane.");
                         Button bucket = header.GetChild(0).GetComponent<Button>();
                         bucket.onClick.Invoke();
                         yield return null;
                         try
                         {
-                            RuntimeAssert.True(strip.Find("LookapediaUpdateAction") == null && strip.Find("LookapediaClearAction") == null,
-                                "Collapsing the bucket must release both action rows.");
+                            RuntimeAssert.True(strip.Find("LooksLikeHeader") == null, "Collapsing the bucket must release the header controls.");
                         }
                         finally
                         {
@@ -76,7 +73,7 @@ namespace VPB.Tests.Runtime
         }
 
         [VpbRuntimeTest]
-        public static void FilterSettingsOfferTheUpdateWithTheLookalikePack()
+        public static void FilterSettingsOfferOnlyTheShippedPack()
         {
             GalleryPanel panel = null;
             if (Gallery.singleton != null)
@@ -84,40 +81,24 @@ namespace VPB.Tests.Runtime
                     if (candidate != null && candidate.IsVisible) { panel = candidate; break; }
             if (panel == null) RuntimeAssert.Inconclusive("Open a VPB gallery to check its filter settings.");
             var lookup = typeof(GalleryPanel).GetMethod("GetInternalSettingDefinition", BindingFlags.Instance | BindingFlags.NonPublic);
-            object pack = lookup.Invoke(panel, new object[] { "datapacks.lookapedia" });
-            object update = lookup.Invoke(panel, new object[] { "datapacks.lookapediaUpdate" });
-            RuntimeAssert.True(pack != null && update != null, "The gallery needs both Look-A-Pedia controls.");
-            var type = update.GetType();
+            object pack = lookup.Invoke(panel, new object[] { "datapacks.looksLike" });
+            object status = lookup.Invoke(panel, new object[] { "datapacks.looksLikeStatus" });
+            RuntimeAssert.True(pack != null && status != null, "The gallery needs the Looks like toggle and its status row.");
+            var type = status.GetType();
             var section = type.GetField("SubGroupKey");
-            RuntimeAssert.True(Equals(section.GetValue(pack), section.GetValue(update)), "The update belongs beside the filter it updates.");
-            var visible = (Func<bool>)type.GetField("RowVisible").GetValue(update);
+            RuntimeAssert.True(Equals(section.GetValue(pack), section.GetValue(status)), "The status belongs beside the toggle it reports on.");
+            var visible = (Func<bool>)type.GetField("RowVisible").GetValue(status);
             var enabled = (Func<bool>)type.GetField("GetBool").GetValue(pack);
-            RuntimeAssert.True(visible() == enabled(), "Update visibility must follow the lookalike pack setting.");
-            RuntimeAssert.True(type.GetField("OnAction").GetValue(update) != null, "The update control needs a manual fetch action.");
-            object clear = lookup.Invoke(panel, new object[] { "datapacks.lookapediaClear" });
-            RuntimeAssert.True(clear != null && Equals(section.GetValue(pack), section.GetValue(clear)),
-                "Cache rebuild belongs in the data pack filter settings.");
+            RuntimeAssert.True(visible() == enabled(), "Status visibility must follow the Looks like setting.");
 
-            if (!enabled() || !((Func<bool>)type.GetField("ActionEnabled").GetValue(update))())
-                RuntimeAssert.Inconclusive("Enable Look-A-Pedia and wait for any update to finish.");
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
             var galleryType = typeof(GalleryPanel);
             var menu = (GameObject)galleryType.GetField("globalSourceFilterMenuPanelGO", flags).GetValue(panel);
             if (menu == null) RuntimeAssert.Inconclusive("Open a gallery with the title-bar Filter menu.");
-            foreach (bool rebuild in new[] { false, true })
-            {
-                galleryType.GetMethod("ShowGlobalSourceFilterDropdown", flags).Invoke(panel, null);
-                var row = menu.transform.Find(rebuild ? "LookapediaClearAction" : "LookapediaUpdateAction");
-                RuntimeAssert.True(row != null && row.gameObject.activeInHierarchy, "Filter menu action must be visible.");
-                row.GetComponent<Button>().onClick.Invoke();
-                var modal = (GameObject)galleryType.GetField("_confirmOverlayGO", flags).GetValue(panel);
-                RuntimeAssert.True(modal != null && modal.activeInHierarchy, "The warning must appear before fetching.");
-                string expected = (string)galleryType.GetMethod("LookapediaActionWarning", BindingFlags.Static | BindingFlags.NonPublic)
-                    .Invoke(null, new object[] { rebuild });
-                RuntimeAssert.True(Equals(expected, galleryType.GetField("_confirmMessage", flags).GetValue(panel)),
-                    "Each action needs its own time warning.");
-                galleryType.GetMethod("ConfirmOverlayCancel", flags).Invoke(panel, null);
-            }
+            galleryType.GetMethod("ShowGlobalSourceFilterDropdown", flags).Invoke(panel, null);
+            foreach (Transform row in menu.transform)
+                RuntimeAssert.True(!row.name.EndsWith("UpdateAction", StringComparison.Ordinal) && !row.name.EndsWith("ClearAction", StringComparison.Ordinal),
+                    "The Filter menu must not offer a catalog download: " + row.name);
         }
     }
 }

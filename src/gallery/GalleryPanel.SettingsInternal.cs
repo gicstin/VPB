@@ -331,7 +331,7 @@ namespace VPB
                 return VPBTranslation.T("gallery.side.category", "Categories");
             if (string.Equals(value, "Creator", StringComparison.OrdinalIgnoreCase))
                 return VPBTranslation.T("gallery.side.creator", "Creators");
-            if (string.Equals(value, "Lookapedia", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(value, "LooksLike", StringComparison.OrdinalIgnoreCase))
                 return VPBTranslation.T("gallery.side.tags", "User Tags");
             if (string.Equals(value, "Path", StringComparison.OrdinalIgnoreCase))
                 return VPBTranslation.T("gallery.side.path", "Path");
@@ -663,7 +663,7 @@ namespace VPB
             public bool OutlinerZUpAxes;
             public bool OutlinerAutoTargets;
             public bool OutlinerTargetsRootOnly;
-            public bool DataPackLookapediaEnabled;
+            public bool DataPackLooksLikeEnabled;
             public bool DataPackHubTagsEnabled;
             public string HubFetchMissingMode;
             public int HubFetchMissingMaxMB;
@@ -1153,50 +1153,30 @@ namespace VPB
                 SetBool = v => { VPBConfig.Instance.VerticalMoveKeysEnabled = v; VPBConfig.Instance.TriggerChange(); }
             });
             defs.Add(new InternalSettingDefinition {
-                Key = "datapacks.lookapedia", GroupKey = "plugin_datapacks",
-                Label = VPBTranslation.T("settings.datapack_lookapedia", "Look-A-Pedia lookalike data"),
-                Tooltip = VPBTranslation.T("settings.tip.datapack_lookapedia",
-                    "Matches Look-A-Pedia names to packages in your library. On first launch VPB fetches the catalog and keeps it locally for offline browsing. Later updates are manual. Adds a Looks like section at the top of the Tags list — click a name, no syntax. Type a character name in gallery search to find misnamed looks. Select an item to see Looks like in the detail strip. Shares Hub resource ids with the Hub data pack, so a Look-A-Pedia row with no filename still attaches when Hub knows the var. looks: / hubtag: / lap: still work for experts. Turning this off deletes the imported rows."),
-                ControlType = InternalSettingControlType.Toggle, GetBool = () => VPBConfig.Instance.DataPackLookapediaEnabled,
+                Key = "datapacks.looksLike", GroupKey = "plugin_datapacks",
+                Label = VPBTranslation.T("settings.datapack_looks_like", "Looks like data"),
+                Tooltip = VPBTranslation.T("settings.tip.datapack_looks_like",
+                    "Matches lookalike names from the list shipped with VPB to packages in your library. Every entry is a VaM Hub resource. Adds a Looks like section at the top of the Tags list. Click a name, no syntax. Type a character name in gallery search to find misnamed looks. Select an item to see Looks like in the detail strip. Shares Hub resource ids with the Hub data pack, so an entry with no filename still attaches when Hub knows the var. looks: / hubtag: / pack: still work for experts. Turning this off deletes the imported rows."),
+                ControlType = InternalSettingControlType.Toggle, GetBool = () => VPBConfig.Instance.DataPackLooksLikeEnabled,
                 SetBool = v => {
-                    VPBConfig.Instance.DataPackLookapediaEnabled = v;
+                    VPBConfig.Instance.DataPackLooksLikeEnabled = v;
                     RequestDataPackSync();
-                    if (v) VpbLookapediaUpdate.Start(Gallery.singleton, false);
                     VPBConfig.Instance.TriggerChange();
                 }
             });
             defs.Add(new InternalSettingDefinition {
-                Key = "datapacks.lookapediaUpdate", GroupKey = "plugin_datapacks",
-                Label = LookapediaActionLabel(false),
-                Tooltip = VPBTranslation.T("settings.tip.datapack_lookapedia_update",
-                    "Fetch the latest lookalikes and update your filters. This may take a minute. VPB checks automatically on first launch only."),
-                ControlType = InternalSettingControlType.Button,
-                RowVisible = () => VPBConfig.Instance.DataPackLookapediaEnabled,
-                ActionEnabled = () => !VpbLookapediaUpdate.Running,
-                OnAction = () => ConfirmLookapediaAction(false, LookapediaSettingsConfirmHost())
-            });
-            defs.Add(new InternalSettingDefinition {
-                Key = "datapacks.lookapediaClear", GroupKey = "plugin_datapacks",
-                Label = LookapediaActionLabel(true),
-                Tooltip = LookapediaActionWarning(true),
-                ControlType = InternalSettingControlType.Button,
-                RowVisible = () => VPBConfig.Instance.DataPackLookapediaEnabled,
-                ActionEnabled = () => !VpbLookapediaUpdate.Running,
-                OnAction = () => ConfirmLookapediaAction(true, LookapediaSettingsConfirmHost())
-            });
-            defs.Add(new InternalSettingDefinition {
-                Key = "datapacks.lookapediaStatus", GroupKey = "plugin_datapacks",
-                Label = VPBTranslation.T("settings.datapack_lookapedia_status", "Look-A-Pedia pack status"),
-                Tooltip = VPBTranslation.T("settings.tip.datapack_lookapedia_status", "Version of the saved Look-A-Pedia catalog, entry count and matches in your library."),
+                Key = "datapacks.looksLikeStatus", GroupKey = "plugin_datapacks",
+                Label = VPBTranslation.T("settings.datapack_looks_like_status", "Looks like pack status"),
+                Tooltip = VPBTranslation.T("settings.tip.datapack_looks_like_status", "Version of the shipped Looks like list, entry count and matches in your library."),
                 ControlType = InternalSettingControlType.ReadOnlyText,
-                GetString = () => VpbLookapediaUpdate.Status ?? VpbDataPackService.StatusLineFor(VpbDataPackService.PackIndexLookapedia),
-                RowVisible = () => VPBConfig.Instance.DataPackLookapediaEnabled
+                GetString = () => VpbDataPackService.StatusLineFor(VpbDataPackService.PackIndexLooksLike),
+                RowVisible = () => VPBConfig.Instance.DataPackLooksLikeEnabled
             });
             defs.Add(new InternalSettingDefinition {
                 Key = "datapacks.hubtags", GroupKey = "plugin_datapacks",
                 Label = VPBTranslation.T("settings.datapack_hubtags", "VaM Hub tags & resource data"),
                 Tooltip = VPBTranslation.T("settings.tip.datapack_hubtags",
-                    "Imports the shipped index of every VaM Hub resource — tags, resource type, pay category, licence, release dates, download counts and ratings — and matches it against packages in your library. Gives packages their Hub tags even for content that was never browsed on the Hub, and feeds Hub type at the top of Categories plus Hub tags in the Tags list and hubcat: / hubtag: / lap: search. Click Hub type in Categories to browse Looks vs Scenes the way creators listed them (package grid). Same Hub resource id is shared with Look-A-Pedia, so tags and looks-like attach to one listing. Turning this off deletes the imported rows."),
+                    "Imports the shipped index of every VaM Hub resource — tags, resource type, pay category, licence, release dates, download counts and ratings — and matches it against packages in your library. Gives packages their Hub tags even for content that was never browsed on the Hub, and feeds Hub type at the top of Categories plus Hub tags in the Tags list and hubcat: / hubtag: / pack: search. Click Hub type in Categories to browse Looks vs Scenes the way creators listed them (package grid). Same Hub resource id is shared with the Looks like list, so tags and looks-like attach to one listing. Turning this off deletes the imported rows."),
                 ControlType = InternalSettingControlType.Toggle, GetBool = () => VPBConfig.Instance.DataPackHubTagsEnabled,
                 SetBool = v => {
                     VPBConfig.Instance.DataPackHubTagsEnabled = v;
@@ -2720,7 +2700,7 @@ namespace VPB
                 OutlinerZUpAxes = VPBConfig.Instance.OutlinerZUpAxes,
                 OutlinerAutoTargets = VPBConfig.Instance.OutlinerAutoTargets,
                 OutlinerTargetsRootOnly = VPBConfig.Instance.OutlinerTargetsRootOnly,
-                DataPackLookapediaEnabled = VPBConfig.Instance.DataPackLookapediaEnabled,
+                DataPackLooksLikeEnabled = VPBConfig.Instance.DataPackLooksLikeEnabled,
                 DataPackHubTagsEnabled = VPBConfig.Instance.DataPackHubTagsEnabled,
                 HubFetchMissingMode = VPBConfig.Instance.HubFetchMissingMode,
                 HubFetchMissingMaxMB = VPBConfig.Instance.HubFetchMissingMaxMB,
@@ -2875,50 +2855,17 @@ namespace VPB
                 global, perPackage);
         }
 
-        private static string LookapediaActionLabel(bool rebuild)
-        {
-            return rebuild
-                ? VPBTranslation.T("settings.datapack_lookapedia_clear", "Clear Look-A-Pedia cache")
-                : VPBTranslation.T("settings.datapack_lookapedia_update", "Update from Look-A-Pedia");
-        }
-
-        private static string LookapediaActionWarning(bool rebuild)
-        {
-            return rebuild
-                ? VPBTranslation.T("settings.datapack_lookapedia_clear_warning",
-                    "Download a fresh catalog, replace every cached Look-A-Pedia entry and rebuild the package matches? This may take a minute.")
-                : VPBTranslation.T("settings.datapack_lookapedia_update_warning",
-                    "Download the latest Look-A-Pedia catalog and update the filters? This may take a minute.");
-        }
-
-        private GameObject LookapediaSettingsConfirmHost()
-        {
-            return _settingsFloatRoot != null && _settingsFloatRoot.activeInHierarchy ? _settingsFloatRoot : backgroundBoxGO;
-        }
-
-        private void ConfirmLookapediaAction(bool rebuild, GameObject host)
-        {
-            if (!VPBConfig.Instance.DataPackLookapediaEnabled) return;
-            if (VpbLookapediaUpdate.Running)
-            {
-                ShowTemporaryStatus(VpbLookapediaUpdate.Status ?? LookapediaActionLabel(rebuild), 4f);
-                return;
-            }
-            DisplayConfirmAt(host, LookapediaActionLabel(rebuild), LookapediaActionWarning(rebuild),
-                () => VpbLookapediaUpdate.Start(Gallery.singleton, true, rebuild, this));
-        }
-
         private static void RequestDataPackSync()
         {
             var cfg = VPBConfig.Instance;
             if (cfg == null) return;
-            VpbDataPackService.RequestSync(cfg.DataPackLookapediaEnabled, cfg.DataPackHubTagsEnabled);
+            VpbDataPackService.RequestSync(cfg.DataPackLooksLikeEnabled, cfg.DataPackHubTagsEnabled);
         }
 
         private int _dataPackStatusRevisionSeen = -1;
         private int _floatDataPackStatusRevisionSeen = -1;
         private bool _dataPackIndexReadySeen;
-        private int _lookapediaRevisionSeen;
+        private int _looksLikeRevisionSeen;
 
         private void DataPackStatusRowTick()
         {
@@ -2938,11 +2885,11 @@ namespace VPB
             VpbLocalDatabase.InvalidateDataPackLookOverlayCache();
 
             bool ready = VpbLocalDatabase.DataPackIndexReady;
-            int catalogRevision = VpbDataPackService.LookapediaRevision;
-            bool catalogChanged = catalogRevision != _lookapediaRevisionSeen;
+            int catalogRevision = VpbDataPackService.LooksLikeRevision;
+            bool catalogChanged = catalogRevision != _looksLikeRevisionSeen;
             if (ready != _dataPackIndexReadySeen || catalogChanged)
             {
-                _lookapediaRevisionSeen = catalogRevision;
+                _looksLikeRevisionSeen = catalogRevision;
                 _dataPackIndexReadySeen = ready;
                 try
                 {
@@ -2965,7 +2912,7 @@ namespace VPB
                 try { RefreshUserTagsAvailPaneInPlace(true); } catch { }
             if (rightActiveContent == ContentType.UserTags)
                 try { RefreshUserTagsAvailPaneInPlace(false); } catch { }
-            if (leftActiveContent == ContentType.Lookapedia || rightActiveContent == ContentType.Lookapedia)
+            if (leftActiveContent == ContentType.LooksLike || rightActiveContent == ContentType.LooksLike)
             {
                 _lookFacetVirtViewSig = null;
                 _lookFacetSubjectCollectSig = null;
@@ -3889,10 +3836,10 @@ namespace VPB
             VPBConfig.Instance.OutlinerZUpAxes = b.OutlinerZUpAxes;
             VPBConfig.Instance.OutlinerAutoTargets = b.OutlinerAutoTargets;
             VPBConfig.Instance.OutlinerTargetsRootOnly = b.OutlinerTargetsRootOnly;
-            if (VPBConfig.Instance.DataPackLookapediaEnabled != b.DataPackLookapediaEnabled
+            if (VPBConfig.Instance.DataPackLooksLikeEnabled != b.DataPackLooksLikeEnabled
                 || VPBConfig.Instance.DataPackHubTagsEnabled != b.DataPackHubTagsEnabled)
             {
-                VPBConfig.Instance.DataPackLookapediaEnabled = b.DataPackLookapediaEnabled;
+                VPBConfig.Instance.DataPackLooksLikeEnabled = b.DataPackLooksLikeEnabled;
                 VPBConfig.Instance.DataPackHubTagsEnabled = b.DataPackHubTagsEnabled;
                 VPBConfig.Instance.HubFetchMissingMode = b.HubFetchMissingMode;
                 VPBConfig.Instance.HubFetchMissingMaxMB = b.HubFetchMissingMaxMB;

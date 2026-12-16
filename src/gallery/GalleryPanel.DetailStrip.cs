@@ -4481,7 +4481,7 @@ namespace VPB
                 float looksCap = Mathf.Clamp(avail * 0.42f, 96f * s, 220f * s);
                 string looksTip;
                 if (looksMixed)
-                    looksTip = VPBTranslation.T("gallery.detail.tip.looks_like_mixed", "Selection has mixed Look-A-Pedia names");
+                    looksTip = VPBTranslation.T("gallery.detail.tip.looks_like_mixed", "Selection has mixed Looks like names");
                 else
                 {
                     looksTip = string.Format(
@@ -4494,7 +4494,7 @@ namespace VPB
                         && !string.IsNullOrEmpty(looksOverlay.Category))
                     {
                         looksTip += "\n" + string.Format(
-                            VPBTranslation.T("gallery.detail.tip.looks_category_fmt", "Look-A-Pedia category: {0}"),
+                            VPBTranslation.T("gallery.detail.tip.looks_category_fmt", "Looks like category: {0}"),
                             looksOverlay.Category);
                     }
                 }

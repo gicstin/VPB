@@ -1,7 +1,7 @@
 {
     "ManifestVersion":  2,
-    "Version":  "0.32.921",
-    "BuiltUtc":  "2026-12-13T22:51:37Z",
+    "Version":  "0.32.922",
+    "BuiltUtc":  "2026-12-16T11:15:19Z",
     "Schema":  15,
     "Files":  [
                   {
@@ -169,14 +169,14 @@
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/patch_manifest.json",
                       "IsDirectory":  false,
-                      "Sha1":  "aed5ae9ab8b0c27e1b6864d02102df4b96f464cf",
-                      "Size":  5336
+                      "Sha1":  "69415008c6081d6e3e5b6be7fdf66ec64f40cf37",
+                      "Size":  5335
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/VPB.dll",
                       "IsDirectory":  false,
-                      "Sha1":  "49e529d77ad04679e2438db8c99a69f9172e7d14",
-                      "Size":  6338048
+                      "Sha1":  "33322913397776e3a6b487b1831db591940724cb",
+                      "Size":  6314496
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets",
@@ -197,10 +197,10 @@
                       "Size":  14011501
                   },
                   {
-                      "RelativePath":  "BepInEx/plugins/VPB/assets/datapacks/lookapedia.tsv",
+                      "RelativePath":  "BepInEx/plugins/VPB/assets/datapacks/lookslike.tsv",
                       "IsDirectory":  false,
-                      "Sha1":  "56f82136a9fadf069205ad4ef1020b948e8c200f",
-                      "Size":  1366992
+                      "Sha1":  "a7d21676b884a21ce37aac1fbd7a4fd8d91dae74",
+                      "Size":  1088342
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets/fonts",
@@ -235,8 +235,8 @@
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets/help/en.md",
                       "IsDirectory":  false,
-                      "Sha1":  "d2f9e2ba36a89e2e7da8d62f3b22ef7f0a1b2e2d",
-                      "Size":  33978
+                      "Sha1":  "e5b34fa25e3a28fa0fb1835c33fa648d01d57655",
+                      "Size":  33922
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets/translations",
@@ -247,26 +247,26 @@
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets/translations/ja.json",
                       "IsDirectory":  false,
-                      "Sha1":  "7424b4c0b17fbe6377ccb741db8549b78093ab53",
-                      "Size":  253707
+                      "Sha1":  "6c262d726a54ad2510540c1df2bcb6fe9c14ca76",
+                      "Size":  252574
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets/translations/ko.json",
                       "IsDirectory":  false,
-                      "Sha1":  "96e785b6b3a033238d8fd4ecd83f4895e8914c7b",
-                      "Size":  232468
+                      "Sha1":  "963e203cc2e28f9a89636463c923d67ea1a418ec",
+                      "Size":  231373
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets/translations/zh_cn.json",
                       "IsDirectory":  false,
-                      "Sha1":  "2f51f37cc2b325bf5767d5bec660b17c954eabb5",
-                      "Size":  207131
+                      "Sha1":  "ede148578f280af1d7d3dd45ddae2846f3f35283",
+                      "Size":  206263
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets/translations/zh_tw.json",
                       "IsDirectory":  false,
-                      "Sha1":  "217cf75474fa173fe7f9b67bd176ae02b3a97f7a",
-                      "Size":  208470
+                      "Sha1":  "e04420c70b6d094f098643fd08d333f0996cb523",
+                      "Size":  207605
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets/icons.pack",

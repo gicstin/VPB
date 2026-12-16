@@ -2119,7 +2119,7 @@ namespace VPB
 
             SetSideRailFacetSelected(cat, active == ContentType.Category, ColorCategory);
             SetSideRailFacetSelected(cre, active == ContentType.Creator, ColorCreator);
-            SetSideRailFacetSelected(looks, active == ContentType.Lookapedia, ColorLooksLike);
+            SetSideRailFacetSelected(looks, active == ContentType.LooksLike, ColorLooksLike);
             SetSideRailFacetSelected(path, active == ContentType.Path, ColorPath);
             SetSideRailFacetSelected(hist, active == ContentType.History, ColorHistoryAccent);
             SetSideRailFacetSelected(tags,

@@ -58,7 +58,7 @@ The language button on the title bar (e.g. EN) switches UI text. Help content lo
 
 ## Advanced search
 
-Title-bar search is a **universal filter**. Bare words match name/path/creator/uid, user-tag text, **or** Look-A-Pedia “looks like” names (so typing `jinx` finds a look packaged as Kinx).
+Title-bar search is a **universal filter**. Bare words match name/path/creator/uid, user-tag text, **or** “looks like” names (so typing `jinx` finds a look packaged as Kinx).
 
 ### Filter chips (Enter to commit)
 - Type `@creatorA` then **Enter**, then `#tagB` then **Enter** — each becomes its own chip under **Include**.
@@ -79,18 +79,18 @@ Title-bar search is a **universal filter**. Bare words match name/path/creator/u
 - **IF** — optional preface before a status/badge word. Same as writing the status alone: `IF loaded` ≡ `loaded`. Use it when you think “only IF this is true…”.
 
 ### Text and tags
-- Bare words — `dress man` (each word must match somewhere; AND). Also matches Look-A-Pedia **looks like** names when that pack is on.
-- **Broad exclude** — `-wet` (must **not** match name/path/creator/uid, user-tag text, or Look-A-Pedia subject). Chip Exclude / Shift+Enter on a bare word uses this.
+- Bare words — `dress man` (each word must match somewhere; AND). Also matches **looks like** names when that pack is on.
+- **Broad exclude** — `-wet` (must **not** match name/path/creator/uid, user-tag text, or looks like subject). Chip Exclude / Shift+Enter on a bare word uses this.
 - User tag — `tag:wet` or `#wet`
 - **Multiple tags** (comma list) — `tag:wet,shiny,-nsfw` or `#wet,#shiny,-nsfw` or shorthand `wet,shiny,-nsfw`
   - plain name = must have that tag
   - `-name` = must **not** have that tag
 - Exclude tag — `-tag:nsfw` or `-#nsfw` (user-tag only; different from bare `-wet`)
 - Creator — `creator:Acid` or `@Acid` (comma list OK: `@Acid,@Other`)
-- **Looks like** — **Looks like** section in {{icon:tags|Tags}} (amber, read-only), or `looks:jinx` (Look-A-Pedia subject only; comma list = **any of**). Click **Looks like** on the detail strip to commit this chip.
+- **Looks like** — **Looks like** section in {{icon:tags|Tags}} (amber, read-only), or `looks:jinx` (looks like subject only; comma list = **any of**). Click **Looks like** on the detail strip to commit this chip.
 - **Hub type** — **HUB TYPE** at the **top of {{icon:category|Categories}}** (chevron; click to expand), or `hubcat:Looks`. Click **Looks** there and you get a grid of **looks as items** — appearance presets *and* the scene files that deliver a look — not a package list. Same category icons as the file-type rows. Still not Looks like (that is who a look resembles; this is what the creator uploaded it as). Click **Hub type** on the detail strip to commit a `hubcat:` chip on the current grid. Leading `-` excludes (`-hubcat:Looks`).
-- **Hub tag** — **Hub tags** section in {{icon:tags|Tags}} (green, read-only), or `hubtag:nier` (comma list = **any of**). With the Hub data pack on, every package the Hub knows carries its Hub tags, not just Look-A-Pedia entries. Look-A-Pedia and Hub rows that share a Hub resource id also share package matches (Hub filenames fill empty Look-A-Pedia `vars`, and the other way around). Select an item: Hub tags on the **detail strip** are clickable filters (right-click excludes), same as the Tags list. Open the tag list to see them in green under your own tags: read-only there, but **click** hides one on that package and **right-click** hides it everywhere (Settings shows the count and can undo the lot). Same string can still be **Create Tag** as a user tag — different namespace, no conflict.
-- **Any pack field** — `lap:gaming` (subject, title, creator, category, tag line, or tags — across both packs). Leading `-` excludes (`-looks:`, `-hubtag:`, `-hubcat:`, `-lap:`).
+- **Hub tag** — **Hub tags** section in {{icon:tags|Tags}} (green, read-only), or `hubtag:nier` (comma list = **any of**). With the Hub data pack on, every package the Hub knows carries its Hub tags, not just Looks like entries. Looks like and Hub rows that share a Hub resource id also share package matches (Hub filenames fill empty Looks like `vars`, and the other way around). Select an item: Hub tags on the **detail strip** are clickable filters (right-click excludes), same as the Tags list. Open the tag list to see them in green under your own tags: read-only there, but **click** hides one on that package and **right-click** hides it everywhere (Settings shows the count and can undo the lot). Same string can still be **Create Tag** as a user tag — different namespace, no conflict.
+- **Any pack field** — `pack:gaming` (subject, title, creator, category, tag line, or tags — across both packs). Leading `-` excludes (`-looks:`, `-hubtag:`, `-hubcat:`, `-pack:`).
 
 ### Status and badges
 Grid letter badges: **A** auto-install, **H** hidden, **W** scan-whitelist excluded, **T** user tags.
@@ -107,10 +107,10 @@ Grid letter badges: **A** auto-install, **H** hidden, **W** scan-whitelist exclu
 
 ### Examples
 - Open {{icon:category|Categories}} → **HUB TYPE** → **Looks** — every look you own, presets and scenes, no syntax
-- `jinx` — name/path **or** Look-A-Pedia “looks like” (finds Kinx)
-- `looks:jinx` — only Look-A-Pedia subject (expert)
+- `jinx` — name/path **or** “looks like” (finds Kinx)
+- `looks:jinx` — only looks like subject (expert)
 - `hubcat:Looks` — Hub listing type Looks (look-delivery items, even when they are scene files)
-- `hubtag:nier` — Hub tag from the Hub / Look-A-Pedia packs (Tags list Hub tags section)
+- `hubtag:nier` — Hub tag from the Hub / Looks like packs (Tags list Hub tags section)
 - `tag:fav,outfit,-nsfw` — has fav and outfit tags, not nsfw
 - `#wet OR #shiny` — either tag
 - `dress AND IF loaded` — name/path contains dress, and package is loaded
@@ -151,7 +151,7 @@ Click the row you are already on to leave and go back to the category you came f
 
 **Hub type** also appears as a **filter facet** in {{icon:tags|Tags}}, above Looks like — same closed list, but counted as **items in the category you are browsing**. Click filters the grid with `hubcat:`, right-click excludes. Use Categories to *navigate* to a Hub type, Tags to *narrow* the category you are already in.
 
-**Looks like** (Look-A-Pedia pack) sits in an **amber Looks like (N)** header at the top of Tags Available. **Hub tags** sit in a **green Hub tags (N)** header under that. Both stay on screen while you scroll. Click filters the grid (`looks:` / `hubtag:`); they cannot be applied. Type the same Hub-tag name and use **Create Tag** if you want that string as a user tag.
+**Looks like** (shipped list) sits in an **amber Looks like (N)** header at the top of Tags Available. **Hub tags** sit in a **green Hub tags (N)** header under that. Both stay on screen while you scroll. Click filters the grid (`looks:` / `hubtag:`); they cannot be applied. Type the same Hub-tag name and use **Create Tag** if you want that string as a user tag.
 
 When **Scenes** is the current category, the Scenes row accordion still has Hub-type chips: **Hub: Scenes**, **Hub: Looks**, **Unclassified**, **Other Hub types**. Default is Hub: Scenes + Unclassified so look-delivery scene JSON stays out of the playable-scene grid. Click **Hub: Looks** there to show those scene files without leaving Scenes. Dismiss the **Hub type** chip in the filter bar to show every Hub listing type in Scenes. Adding a `hubcat:` filter while those chips are still at their default lifts the default for you, so asking for Hub type Looks inside Scenes returns Looks instead of nothing; once you click a chip yourself, your choice is kept.
 

@@ -182,7 +182,7 @@ namespace VPB
                 () => { try { ToggleDepStatusSearchChip("missing"); } catch { } });
             AddCommandPaletteEntry("filter_complete", "gallery.cmd.filter_complete", "Show only complete items", "", GBrowse, "ready installed no missing deps dependencies works",
                 () => { try { ToggleDepStatusSearchChip("complete"); } catch { } });
-            AddCommandPaletteEntry("looks_like", "gallery.cmd.looks_like", "Looks like & Hub tags", "", GBrowse, "character identity hub tags lookapedia jinx kinx tags",
+            AddCommandPaletteEntry("looks_like", "gallery.cmd.looks_like", "Looks like & Hub tags", "", GBrowse, "character identity hub tags lookalike jinx kinx tags",
                 () => { try { OpenUserTagsForPackFacet(); } catch { } },
                 LookFacetPackEnabled);
             AddCommandPaletteEntry("hub_type", "gallery.cmd.hub_type", "Hub type", "", GBrowse, "hubcat looks scenes clothing listing category hub type",
