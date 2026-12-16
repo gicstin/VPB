@@ -1,10 +1,18 @@
 {
   "IndexVersion": 1,
-  "UpdatedUtc": "2026-12-13T22:56:39Z",
+  "UpdatedUtc": "2026-12-16T13:43:56Z",
   "MinRollbackVersion": "0.32.406",
   "ExcludedBelowMin": 0,
   "Keep": 60,
   "Releases": [
+    {
+      "Version": "0.32.922",
+      "Tag": "build-0.32.922-f3134d5",
+      "Commit": "f3134d5102b9e05c0e2645de4eed402f97f445d0",
+      "DateUtc": "2026-12-16T13:43:41Z",
+      "Notes": "chore(build): update binaries to 0.32.922",
+      "Schema": 15
+    },
     {
       "Version": "0.32.921",
       "Tag": "build-0.32.921-f5fef1b",
