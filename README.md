@@ -430,6 +430,10 @@ Post-build, the project copies the resulting DLL to:
 
 Plugin version is sourced from `plugin_version.txt`.
 
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. It covers the build constraints, logging, tests, and the rule that every user-facing feature is documented in the in-game help.
+
 ## License
 
 This repository includes a `LICENSE` file (GPLv3).
@@ -438,3 +442,7 @@ This repository includes a `LICENSE` file (GPLv3).
 
 - **sFisherE** — original `var_browser` project and foundation this fork builds on.
 - **Contributors to this fork** — improvements, fixes, VPM-oriented workflow changes.
+
+## Disclaimer
+
+VPB is not endorsed by, sponsored by, or in any way associated with the Virt-A-Mate staff or its owners.

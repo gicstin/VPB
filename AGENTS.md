@@ -6,6 +6,10 @@ Add logs when they help users understand results or diagnose failures, especiall
 
 Read this before changing code. Full test documentation: [tests/README.md](tests/README.md).
 
+## Help menu
+
+A new or changed user-facing feature is documented in the in-game help (F1) in the same change: `vam_patch/BepInEx/plugins/VPB/assets/help/en.md`. Say where the control is, what it does and what its default is. The rules for human contributors are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Build and verify
 
 - `VPB.csproj` targets **.NET 3.5 / Unity 2018.1.9f2 / Mono**, loaded by BepInEx 5 into VaM.
