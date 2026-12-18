@@ -547,6 +547,10 @@ namespace VPB
                         else
                             Panel?.ShowTemporaryStatus("This atom cannot host plugins.", 2f);
                     }
+                    else if (atom != null && FileEntry is SceneExtractFileEntry && Panel != null)
+                    {
+                        Panel.TryApplySceneExtract(FileEntry, atom);
+                    }
                     else if (atom != null && FileEntry != null)
                     {
                         if (IsAmbiguousDrop(atom, FileEntry))

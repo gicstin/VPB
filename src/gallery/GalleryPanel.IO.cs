@@ -2185,6 +2185,8 @@ namespace VPB
                 sb.Append(nameFilterLower ?? "").Append('\u001E');
                 sb.Append(VPBConfig.Instance != null ? VPBConfig.NormalizeGallerySearchScope(VPBConfig.Instance.GallerySearchScope) : "PathAndName").Append('\u001E');
                 sb.Append(title).Append('\u001E');
+                if (SceneExtractKindsForCategory(title) != null)
+                    sb.Append(VPB.src.util.SceneExtractScanner.Generation).Append(':').Append((int)_sceneExtractMode).Append('\u001E');
                 sb.Append((int)posePeopleFilter).Append('\u001E');
                 sb.Append((int)clothingSubfilter).Append('\u001E');
                 sb.Append((int)hairSubfilter).Append('\u001E');
@@ -2692,6 +2694,7 @@ namespace VPB
                     {
                         categoryCounts.Clear();
                         foreach (var kv in earlyNewCatCounts) categoryCounts[kv.Key] = kv.Value;
+                        AddSceneExtractCountsToCategories(categoryCounts);
                     }
                     categoriesCached = true;
                     unchecked { categorySideTabDataRevision++; }
@@ -4217,9 +4220,11 @@ namespace VPB
                 bool sortSnapStillMatches = fileListSortSnapForWorker != null
                     && sortState.Type == fileListSortSnapForWorker.Type
                     && sortState.Direction == fileListSortSnapForWorker.Direction;
+                int sceneExtractCardsAdded = AppendSceneExtractCards(files);
                 bool skipMainThreadSort = sortSnapStillMatches
                     && sqliteBulkSortedOnWorkerFlag != null && sqliteBulkSortedOnWorkerFlag[0] != 0
-                    && sysLooseFilesAddedCount != null && sysLooseFilesAddedCount[0] == 0;
+                    && sysLooseFilesAddedCount != null && sysLooseFilesAddedCount[0] == 0
+                    && sceneExtractCardsAdded == 0;
                 var swSortMain = System.Diagnostics.Stopwatch.StartNew();
                 bool historyBrowseOrder = activeContentType == ContentType.History;
                 if (!historyBrowseOrder && !skipMainThreadSort)

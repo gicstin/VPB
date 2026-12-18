@@ -361,7 +361,7 @@ namespace VPB
                 "report findings package selected",
                 () => { try { ShowInsightsFloat(InsightsResolveFocusUid(), InsightsFloatTab.Package); } catch { } },
                 CmdPaletteHasSelection);
-            AddCommandPaletteEntry("insights_content", "gallery.cmd.insights_content", "Find a file inside packages", "", GTools,
+            AddCommandPaletteEntry("insights_content", "gallery.cmd.insights_content", "Find a file inside packages (currently not working)", "", GTools,
                 "which package contains morph texture duplicate assets search content",
                 () => { try { ShowInsightsFloat(null, InsightsFloatTab.Content); } catch { } });
             AddCommandPaletteEntry("insights_scan", "gallery.cmd.insights_scan", "Scan packages for findings", "", GTools,

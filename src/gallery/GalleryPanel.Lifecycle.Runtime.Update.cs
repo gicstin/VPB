@@ -124,6 +124,8 @@ namespace VPB
                 return;
             }
 
+            TickContentsFloat();
+
             if (_floatsOnly)
             {
                 FloatsOnlyUpdateTick();

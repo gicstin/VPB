@@ -16,6 +16,16 @@ Some categories use two columns:
 - **Main list** — packages or presets in that category.
 - **Sub-list** — extra filters (tags in Clothing/Hair, scene sources in Scenes, etc.).
 
+### Presets found inside scenes
+A scene often holds a look that its package never ships as a preset. VPB reads the Person atoms of packaged scenes in the background and lists each one as its own card in the matching category: Appearance, Clothing, Hair, Skin, Morphs, Pose and Body Physics.
+
+- A card is only made when the package has no preset with the same content, so nothing is listed twice.
+- Cards sort and filter with everything else. Click or drag one to apply it like any other preset.
+- The icon in the top-left corner of the thumbnail shows the body it comes from: female, male or futa.
+- **Extracted from scenes** in the **Source filter** menu: **Hide**, **Show** or **Only**, with the count for the current category.
+- Right-click a card and choose **Set Thumbnail (Screenshot)** to take a picture for it.
+- The first scan of a large library takes a while and runs quietly; cards appear as it goes.
+
 ### Side lists
 Open a side column, then search or sort inside it:
 
@@ -37,6 +47,7 @@ Tap the **colored header bar** at the top of a side column to collapse that list
 - **Creator filter** (title bar) — multi-select authors to limit the **grid** (or **…** overflow when narrow). Rail {{icon:creator|Creator}} opens the **creator list**.
 - **Category** — title name/menu = **quick switch**; rail {{icon:category|Category}} opens the **full category list**.
 - **Source filter** — All, Local, or VAR packages.
+- **Extracted from scenes** (in the Source filter menu): Hide, Show or Only for presets found inside scenes. See **Presets found inside scenes**.
 - **License** — under **Filter** menu; pick a VaM license type (CC BY, PC, FC, …). Click license in the info strip to filter by that type (click again clears).
 - {{icon:star|Rated / Not rated (★)}} — cycle: rated only → not rated → off (VR laser OK). Right-click clears.
 - **Sort** — **Az** opens sort type; arrow toggles ascending/descending.
@@ -180,6 +191,33 @@ Use **Edit** in the Tags column header to open the tag editor **Database** mode 
 
 Tap a step header to collapse or expand that block. The sidebar header summarizes your current choices.
 
+## View contents
+
+Opens the package behind a card in its own window, so you can take one part of it instead of the whole thing. It works on packages, presets, scenes and presets found inside scenes.
+
+- Right-click a card and choose **View contents** (**V** while the menu is open), or use **View contents** on the detail strip.
+- The window floats. Drag the title bar to move it and the corner handle to resize it; position and size are remembered.
+- **Back** (arrow, top-left) returns to the page you came from, with its scroll position, filter and ticks. On the first page it closes the window.
+- **Filter this page** narrows the rows on the current page. Click a section header to collapse it.
+- Everything is applied to the **Target** Person.
+- **Undo** in the footer reverts the last apply.
+
+### Pages
+- **Package**: the scenes, presets, clothing items and hair items in the package, each with **Open** or **Apply**. Presets stored beside a clothing or hair item are listed as **Clothing item presets** and **Hair item presets**: these are the creator's ready-made looks for that item.
+- **Scene**: the Person atoms in the scene. **Open** one to see what it wears.
+- **Preset or atom**: **Apply whole** rows (appearance, all clothing, all hair, skin, all morphs, pose, breast and glute physics), then every **clothing item**, **hair item** and **texture in use**. Tick several rows and press **Apply selected**. An item whose package is not installed is marked **missing**.
+- **Textures**: every image in the package, grouped by folder, with a preview and the full file name. A package that holds only textures opens here directly.
+
+### Applying a texture
+1. Open **Textures** and click a texture.
+2. The bar at the bottom shows where it will go: **Face**, **Torso**, **Limbs** or **Genitals**, or a material (**Irises**, **Sclera**, **Lacrimals**, **Lashes**, **Teeth**, **Tongue**, **Mouth**), and what kind it is (**Diffuse**, **Specular**, **Gloss**, **Normal**, **Detail**, **Decal**).
+3. Change the slot if the suggestion is wrong, then press **Apply to slot**. **Clear slot** empties the chosen slot.
+
+The slot is suggested from a preset or scene that already uses the file, otherwise from the file name; the note in brackets says which. A slot you pick yourself is remembered for that texture until VaM closes. Only that one slot changes on the Person.
+
+### Merge
+**Merge: on** (footer, on by default) adds clothing and hair to what the Person already wears. **Merge: off** takes off what the new item overlaps. The window remembers the setting. **Whole appearance** follows your appearance clothing setting (keep, replace or merge), so with **keep** it leaves clothing alone.
+
 ## Cleanup
 
 Open **Cleanup** from the title-bar category menu.
@@ -293,6 +331,7 @@ The **Target** menu in the toolbox chooses which **Person** atom gets appearance
 - **Apply** — single-click or double-click (Settings → Browse → Interaction; side-rail toggle). Commits to the target Person.
 - **Try-On** (Settings → Interaction) — eligible clothing/hair/skin/morph/appearance/pose/plugin applies preview first. Toolbox bar: **Keep** / **Revert** / Compare; **Esc** reverts. Next try auto-keeps the previous preview (status toast).
 - **Import to atom** — Scene Import sidebar button (not grid Apply): copy resources from a scene onto a Person.
+- **View contents** (right-click a card): apply one clothing item, hair item or texture from a package instead of the whole preset. See **View contents**.
 - **Load scene** — scenes/vars use load/drag paths, not Apply.
 - **Enter** / **Space** — same as click Apply / Try-On intercept.
 - {{icon:hold|Hold-to-launch}} (footer) — hold mouse or controller on a thumbnail to apply (overrides 1-Click toggle).

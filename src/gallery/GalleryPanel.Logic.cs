@@ -1276,6 +1276,7 @@ namespace VPB
             // Tab counts are VAR-only above; Custom/Scripts plugins live on local disk (same tree RefreshFiles scans).
             AddLocalCustomScriptsCountToCategory(categoryCounts, currentPackagePathFilter);
             AddLocalCustomAppearanceCountToCategory(categoryCounts, currentPackagePathFilter);
+            AddSceneExtractCountsToCategories(categoryCounts);
 
             if (CategoryCountsLookStaleAfterBuild())
             {

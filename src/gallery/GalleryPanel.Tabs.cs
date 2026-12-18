@@ -4218,6 +4218,7 @@ namespace VPB
                 bool showStartupBadge = ApplyStartupSceneBadgeVisual(btnGO, file);
                 ApplyDynamicTopLeftBadgeLayout(btnGO, showStartupBadge, false, false, showScanWlBadge, false);
             }
+            ApplySceneExtractGenderBadge(btnGO, file);
 
             ApplyDepStatusBadgeVisual(btnGO, file, b, null);
 

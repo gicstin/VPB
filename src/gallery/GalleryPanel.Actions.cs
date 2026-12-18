@@ -97,6 +97,7 @@ namespace VPB
         private bool ExecuteAutoActionForFile(FileEntry file)
         {
             if (file == null) return false;
+            if (TryApplySceneExtract(file)) return true;
 
             try
             {

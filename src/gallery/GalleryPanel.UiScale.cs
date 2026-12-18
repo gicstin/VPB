@@ -110,6 +110,7 @@ namespace VPB
             try { RescaleRemapAtomUidsIfOpen(chromeS); } catch { }
             try { RescaleSettingsFloatIfOpen(chromeS); } catch { }
             try { RescalePluginsFloatIfOpen(chromeS); } catch { }
+            try { RescaleContentsFloatIfOpen(); } catch (Exception ex) { LogUtil.LogWarning("[VPB.Contents] rescale failed: " + ex.Message); }
             try { RescaleInsightsFloatIfOpen(chromeS); } catch { }
             try { RescaleOutlinerIfOpen(chromeS); } catch { }
             try { RescaleLayoutPresetsFloatIfOpen(chromeS); } catch { }

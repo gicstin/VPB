@@ -655,6 +655,10 @@ namespace VPB
                 string p = sfe.Path ?? "";
                 return p.Length == 0 ? null : "sys:" + p;
             }
+            else if (file is SceneExtractFileEntry sse)
+            {
+                uid = sse.PkgUid;
+            }
             return ComputeFamilyKeyFromUid(uid);
         }
 
@@ -1009,6 +1013,7 @@ namespace VPB
                     catch { }
                     return ple.Package.CreationTime;
                 }
+                if (file is SceneExtractFileEntry sse) return sse.PackageCreationTime;
                 string p = file.Path;
                 if (string.IsNullOrEmpty(p) || p.StartsWith("[MISSING]", StringComparison.OrdinalIgnoreCase))
                     return DateTime.MinValue;

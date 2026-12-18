@@ -34,6 +34,8 @@
 !/tests/VPB.Tests.Runtime/Suites/SceneLoadPreparationSuite.cs
 !/tests/VPB.Tests.Runtime/Suites/ThumbnailPersistenceSuite.cs
 !/tests/VPB.Tests.Vam/Suites/AppearanceScaleSuppressTests.cs
+!/tests/VPB.Tests.Vam/Suites/ContentsWindowTests.cs
+!/tests/VPB.Tests.Vam/Suites/SceneAtomExtractorTests.cs
 /bin/
 tests/**/bin/
 tests/**/obj/

@@ -351,6 +351,23 @@ namespace VPB
                 AddDependencySkipAction(file.Uid, true);
             }
 
+            GridCtxAddSceneExtractActions(file);
+            if (selCount <= 1 && file != null
+                && (file is SceneExtractFileEntry || !string.IsNullOrEmpty(PackageHidePrefs.TryGetPackageUidForEntry(file))))
+            {
+                GridCtxAddAction(
+                    VPBTranslation.T("gallery.gridctx.view_contents", "View contents"),
+                    KeyCode.V, "V",
+                    GridCtxIcon("list-details"),
+                    () =>
+                    {
+                        FileEntry f = _gridCtxMenuFile;
+                        CloseGridContextMenu();
+                        try { OpenContentsFor(f); }
+                        catch (Exception ex) { LogUtil.LogError("[VPB.Contents] open from menu failed: " + ex.Message); }
+                    });
+            }
+
             GridCtxAddAction(
                 VPBTranslation.T("gallery.gridctx.apply", "Apply"),
                 KeyCode.A, "A",

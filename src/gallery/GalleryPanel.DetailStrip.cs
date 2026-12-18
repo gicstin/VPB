@@ -138,6 +138,7 @@ namespace VPB
         private GameObject _detailStripHideUnhideSepGO;
         private GameObject _detailStripAfterHideSepGO;
         private Text _detailStripTempWlLink;
+        private Text _detailStripContentsLink;
         private Text _detailStripOldVersLink;
         private GameObject _detailStripBeforeOldVersSepGO;
         private Text _detailStripDesc;
@@ -925,6 +926,10 @@ namespace VPB
             _detailStripTempWlLink = DetailStripCreateActionLink(act1, "TempWL", "Temp whitelist", s,
                 DetailStripOnTempWlClick, "gallery.detail.tip.temp_wl", "Click: temporary scan whitelist for selection",
                 DetailStripActionSecondary);
+            DetailStripAddLinkSepGO(act1, s);
+            _detailStripContentsLink = DetailStripCreateActionLink(act1, "Contents", "View contents", s,
+                DetailStripOnViewContentsClick, "gallery.detail.tip.view_contents", "Click: browse this card's package and apply single parts",
+                DetailStripActionSecondary);
             _detailStripBeforeOldVersSepGO = DetailStripAddLinkSepGO(act1, s);
             _detailStripOldVersLink = DetailStripCreateActionLink(act1, "OldVers", "Older versions", s,
                 DetailStripOnCleanupOldVersionsClick, "gallery.detail.tip.old_vers", "Click: move older package versions to DeletedPackages/OldVersions",
@@ -1179,6 +1184,7 @@ namespace VPB
             _detailStripHideUnhideSepGO = null;
             _detailStripAfterHideSepGO = null;
             _detailStripTempWlLink = null;
+            _detailStripContentsLink = null;
             _detailStripOldVersLink = null;
             _detailStripBeforeOldVersSepGO = null;
             _detailStripDesc = null;
@@ -2695,6 +2701,7 @@ namespace VPB
             DetailStripSyncLinkChrome(_detailStripHideLink, s, hitH);
             DetailStripSyncLinkChrome(_detailStripUnhideLink, s, hitH);
             DetailStripSyncLinkChrome(_detailStripTempWlLink, s, hitH);
+            DetailStripSyncLinkChrome(_detailStripContentsLink, s, hitH);
             DetailStripSyncLinkChrome(_detailStripOldVersLink, s, hitH);
             DetailStripApplyFont(_detailStripDesc, s);
             DetailStripApplyFont(_detailStripPackageTags, s);
@@ -3698,7 +3705,8 @@ namespace VPB
             {
                 _detailStripLoadLink, _detailStripHubLink, _detailStripCopyLink, _detailStripDeleteLink,
                 _detailStripCacheLink, _detailStripAutoLoadLink, _detailStripNoAutoLoadLink,
-                _detailStripHideLink, _detailStripUnhideLink, _detailStripTempWlLink, _detailStripOldVersLink
+                _detailStripHideLink, _detailStripUnhideLink, _detailStripTempWlLink, _detailStripContentsLink,
+                _detailStripOldVersLink
             };
 
             var visible = new List<Text>(links.Length);
@@ -4273,6 +4281,11 @@ namespace VPB
                 _detailStripTempWlLink,
                 VPBTranslation.T("gallery.detail.chip_temp_wl", "Temp whitelist"),
                 enabled,
+                DetailStripActionSecondary);
+            DetailStripSetLink(
+                _detailStripContentsLink,
+                VPBTranslation.T("gallery.detail.chip_view_contents", "View contents"),
+                enabled && selectedFiles != null && selectedFiles.Count == 1,
                 DetailStripActionSecondary);
             DetailStripRefreshOldVersLink(enabled);
         }
@@ -6590,6 +6603,15 @@ namespace VPB
                 DetailStripRefreshBadgesForSelection();
             }
             catch { }
+        }
+
+        private void DetailStripOnViewContentsClick()
+        {
+            try
+            {
+                if (selectedFiles != null && selectedFiles.Count == 1) OpenContentsFor(selectedFiles[0]);
+            }
+            catch (Exception ex) { LogUtil.LogError("[VPB.Contents] open from detail strip failed: " + ex.Message); }
         }
 
         private void DetailStripOnTempWlClick()

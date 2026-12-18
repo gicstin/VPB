@@ -462,6 +462,7 @@ namespace VPB
             _hoverPathRevealOwner = null;
 
             try { DestroyPluginsFloatChrome(); } catch { }
+            try { DestroyContentsFloatChrome(); } catch (Exception ex) { LogUtil.LogWarning("[VPB.Contents] teardown failed: " + ex.Message); }
             try { DestroyInsightsFloatChrome(); } catch { }
             try { DestroyOutlinerChrome(); } catch { }
             try { TeardownLayoutPresetsFloat(); } catch { }

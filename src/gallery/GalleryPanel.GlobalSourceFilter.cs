@@ -280,6 +280,8 @@ namespace VPB
                 "gallery.filter.tip.duplicates",
                 "Show every identical copy in all gallery windows. Hide prefers the standalone package within your filters.");
 
+            AddSceneExtractFilterRow();
+
             int tagSeg = _userTagAvailMode == UserTagAvailMode.FilterUntagged
                 ? 1
                 : (_userTagAvailMode == UserTagAvailMode.FilterTaggedOnly ? 2 : 0);

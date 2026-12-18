@@ -441,6 +441,8 @@ namespace VPB
             return int.MinValue;
         }
 
+        internal int ZipNameCodePage { get { return GetZipNameCodePageForVar(Path); } }
+
         private int GetZipNameCodePageForVar(string varPath)
         {
             int known = GetKnownZipNameCodePage();

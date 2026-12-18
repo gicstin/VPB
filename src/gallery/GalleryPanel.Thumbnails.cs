@@ -753,7 +753,11 @@ namespace VPB
             }
 
             string imgPath = "";
-            if (!(file is PackageListEntry) && IsImagePath(file.Path))
+            if (file is SceneExtractFileEntry sceneExtract)
+            {
+                imgPath = ResolveSceneExtractThumbnailPath(sceneExtract);
+            }
+            else if (!(file is PackageListEntry) && IsImagePath(file.Path))
             {
                 imgPath = file.Path;
             }

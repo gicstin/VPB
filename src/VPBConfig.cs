@@ -209,6 +209,7 @@ namespace VPB
         public float GalleryOpacity = 1.0f;
         public bool DragDropReplaceMode = false;
         public bool ClothingReplaceUseGeometry = true;
+        public bool ContentsMergeClothing = true;
         public int ClothingReplaceStrictness = 2;
         public bool ClothingReplaceStrictnessUpgraded = true;
         /// <summary>How gallery applies an appearance .vap: replace (full), keep (keep body garments), clothingOnly (garment outfit from preset only), mergeoutfit (keep body; pick clothing items to merge on top).</summary>
@@ -586,6 +587,8 @@ namespace VPB
         public string GallerySettingsLastGroup = "appearance";
         public readonly FloatGeometryPair GalleryPluginsFloatGeometry =
             new FloatGeometryPair("GalleryPluginsFloat", 460f, 560f);
+        public readonly FloatGeometryPair GalleryContentsFloatGeometry =
+            new FloatGeometryPair("GalleryContentsFloat", 640f, 600f);
         public readonly FloatGeometryPair GalleryInsightsFloatGeometry =
             new FloatGeometryPair("GalleryInsightsFloat", 620f, 640f);
         public readonly FloatGeometryPair GalleryOutlinerFloatGeometry =

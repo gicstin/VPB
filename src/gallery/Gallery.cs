@@ -223,6 +223,7 @@ namespace VPB
         void Update()
         {
             DrainPendingSqlIndexUpdate();
+            VPB.src.util.SceneExtractScanner.Tick();
         }
 
         void OnEnable()
@@ -268,6 +269,7 @@ namespace VPB
         private void OnFileManagerRefresh()
         {
             VamStartupProfiler.Milestone("Gallery.OnFileManagerRefresh_enter");
+            VPB.src.util.SceneExtractScanner.RequestScan();
             try
             {
             bool pendingPackageDelta = false;
@@ -1085,6 +1087,7 @@ namespace VPB
                 if (p == null) continue;
                 try { p.OnGallerySqlIndexUpdated(); } catch { }
             }
+            VPB.src.util.SceneExtractScanner.RequestScan();
         }
     }
 }
