@@ -4,7 +4,7 @@ VPB is a BepInEx plugin that runs inside Virt-A-Mate, so most of what can go wro
 
 ## Who reviews
 
-VPB is developed by a team of two, and we do not check GitHub every day. If you open a pull request and it sits without a reply, join our Discord and let us know you posted something.
+VPB is developed by a team of two, and we do not check GitHub every day. If you open a pull request and it sits without a reply, join [our Discord](https://discord.gg/rrdcAEkxhQ) and let us know you posted something.
 
 ## Using AI
 
@@ -24,7 +24,7 @@ We reserve the right to decline any pull request that is obviously slop, or that
 
 VPB is licensed under GPLv3 (see [LICENSE](LICENSE)). Anything added to the project has to carry a license of its own: code, libraries, fonts, icons and other assets. It has to be open source, free to use, and usable under our license.
 
-Before you add a dependency, open an issue to discuss it with us, or reach out on Discord.
+Before you add a dependency, open an issue to discuss it with us, or reach out on [Discord](https://discord.gg/rrdcAEkxhQ).
 
 ## Build
 

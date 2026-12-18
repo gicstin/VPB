@@ -1,5 +1,7 @@
 # VPB — VaM Package Browser
 
+[![Discord](https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/rrdcAEkxhQ)
+
 VPB is a **fork** of the venerable **`var_browser`** project by **sFisherE**.
 
 - **Upstream project**: `var_browser` by sFisherE
