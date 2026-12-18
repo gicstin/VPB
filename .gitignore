@@ -36,6 +36,7 @@
 !/tests/VPB.Tests.Vam/Suites/AppearanceScaleSuppressTests.cs
 !/tests/VPB.Tests.Vam/Suites/ContentsWindowTests.cs
 !/tests/VPB.Tests.Vam/Suites/SceneAtomExtractorTests.cs
+!/tests/VPB.Tests.Vam/Suites/DuplicateKeepTests.cs
 /bin/
 tests/**/bin/
 tests/**/obj/
