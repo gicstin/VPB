@@ -1,10 +1,18 @@
 {
   "IndexVersion": 1,
-  "UpdatedUtc": "2026-12-16T13:43:56Z",
+  "UpdatedUtc": "2026-12-18T15:47:51Z",
   "MinRollbackVersion": "0.32.406",
   "ExcludedBelowMin": 0,
   "Keep": 60,
   "Releases": [
+    {
+      "Version": "0.32.931",
+      "Tag": "build-0.32.931-ce2a9ef",
+      "Commit": "ce2a9effc4fd50ebb3c4e84434c45aabb1a723e5",
+      "DateUtc": "2026-12-18T15:47:38Z",
+      "Notes": "chore(build): update binaries to 0.32.931",
+      "Schema": 15
+    },
     {
       "Version": "0.32.922",
       "Tag": "build-0.32.922-f3134d5",
@@ -475,14 +483,6 @@
       "Commit": "387cd6fa64537564599eaedda11370da1b71ad2f",
       "DateUtc": "2026-08-31T16:47:41Z",
       "Notes": "fix: closes #96",
-      "Schema": 13
-    },
-    {
-      "Version": "0.32.406",
-      "Tag": "build-0.32.406-8613293",
-      "Commit": "8613293558df8818e0a2c7507ebf0a27715a87ae",
-      "DateUtc": "2026-08-31T15:59:13Z",
-      "Notes": "chore: single-folder plugin layout",
       "Schema": 13
     }
   ]
