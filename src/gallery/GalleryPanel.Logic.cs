@@ -3998,6 +3998,7 @@ namespace VPB
         public void SyncTargetListWithScene()
         {
             RefreshTargetDropdown();
+            try { SyncImportSidebarTargetsWithScene(); } catch { }
             try
             {
                 if (leftActiveContent == ContentType.Target || rightActiveContent == ContentType.Target)

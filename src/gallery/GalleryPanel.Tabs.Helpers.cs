@@ -839,6 +839,12 @@ namespace VPB
                 try { Atom a = SelectedTargetAtom; if (a != null) uid = a.uid; } catch { }
                 string genderLabel = GetSelectedTargetGenderLabel();
                 LogUtil.Log("[VPB.Gallery] target changed via " + (source ?? "unknown") + " -> uid='" + uid + "' gender=" + genderLabel);
+                // Quick menu flows also restore the gallery target after navigating, which must not replace a target picked in the sidebar.
+                if (source != "quickmenu")
+                {
+                    try { SyncImportSidebarTargetWithGalleryTarget(); }
+                    catch (Exception ex) { LogUtil.LogWarning("[VPB import] target sync from gallery target failed: " + ex.Message); }
+                }
 
                 string title = !string.IsNullOrEmpty(currentCategoryTitle) ? currentCategoryTitle : (titleText != null ? titleText.text : "");
                 bool isClothing = !string.IsNullOrEmpty(title) && title.IndexOf("Clothing", StringComparison.OrdinalIgnoreCase) >= 0;

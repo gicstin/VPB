@@ -55,6 +55,7 @@ namespace VPB
 
         private bool importSidebarTargetRefreshQueued;
         private Coroutine importSidebarTargetRefreshCo;
+        private bool importSidebarAtomEventsSubscribed;
         private int importSidebarLastLoggedPersonCount = -1;
 
         private void BuildImportSidebarAtomRows(Transform content)
@@ -265,6 +266,7 @@ namespace VPB
             SuperController.singleton.onAtomRemovedHandlers += OnImportSidebarAtomRemoved;
             SuperController.singleton.onSceneLoadedHandlers -= OnImportSidebarSceneLoaded;
             SuperController.singleton.onSceneLoadedHandlers += OnImportSidebarSceneLoaded;
+            importSidebarAtomEventsSubscribed = true;
             if (VPBLogger.Verbose || Settings.Instance?.LogVerboseUi?.Value == true) LogUtil.Log("[VPB import][diag] subscribed atom/scene handlers");
         }
 
@@ -276,6 +278,43 @@ namespace VPB
             RefreshTargetCandidatesImmediate();
             RefreshApplyButtonEnabled();
             StartCoroutine(DeferredTargetRefreshAfterSceneLoad());
+        }
+
+        // The sidebar can be built before SuperController exists, which leaves its atom and scene handlers unattached.
+        private void SyncImportSidebarTargetsWithScene()
+        {
+            if (!importSidebarBuilt) return;
+            if (!importSidebarAtomEventsSubscribed) SubscribeToAtomEvents();
+            if (!importSidebarActive) return;
+            // A coroutine cannot start on an inactive panel object, and a failed start would leave the queued flag set.
+            if (isActiveAndEnabled)
+            {
+                ScheduleRefreshTargetCandidates();
+                return;
+            }
+            RefreshTargetCandidatesImmediate();
+            RefreshApplyButtonEnabled();
+        }
+
+        private void SyncImportSidebarTargetWithGalleryTarget()
+        {
+            if (!importSidebarBuilt || importSidebarApplying) return;
+            Atom target = SelectedTargetAtom;
+            if (target == null || target.type != "Person") return;
+            importSidebarTargetAtom = target;
+            importSidebarTargetExplicit = true;
+            if (!importSidebarActive) return;
+            RefreshTargetCandidatesImmediate();
+            RefreshImportSidebarAfterSelectionChange();
+        }
+
+        private void RefreshImportSidebarAfterSelectionChange()
+        {
+            RefreshApplyButtonEnabled();
+            RefreshPluginChecklist();
+            RefreshCUAChecklist();
+            RefreshSceneAtomChecklist();
+            RefreshSourceTypeAvailability();
         }
 
         private System.Collections.IEnumerator DeferredTargetRefreshAfterSceneLoad()
@@ -480,11 +519,7 @@ namespace VPB
                     SpawnNewPersonAndSelect();
                 }
             }
-            RefreshApplyButtonEnabled();
-            RefreshPluginChecklist();
-            RefreshCUAChecklist();
-            RefreshSceneAtomChecklist();
-            RefreshSourceTypeAvailability();
+            RefreshImportSidebarAfterSelectionChange();
         }
 
         private void RenderSourceList()
@@ -879,6 +914,7 @@ namespace VPB
             SuperController.singleton.onAtomAddedHandlers -= OnImportSidebarAtomAdded;
             SuperController.singleton.onAtomRemovedHandlers -= OnImportSidebarAtomRemoved;
             SuperController.singleton.onSceneLoadedHandlers -= OnImportSidebarSceneLoaded;
+            importSidebarAtomEventsSubscribed = false;
             importSidebarTargetRefreshQueued = false;
             if (importSidebarTargetRefreshCo != null)
             {
