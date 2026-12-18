@@ -337,6 +337,9 @@ namespace VPB
         private static int GetDuplicateKeepRank(string normalizedPath)
         {
             if (string.IsNullOrEmpty(normalizedPath)) return int.MaxValue;
+            // The scan lists VaM-relative paths ("AddonPackages/x.var"): lead with '/' so the folder
+            // tests below also match a path that starts with the folder.
+            normalizedPath = "/" + normalizedPath.TrimStart('/');
             if (normalizedPath.IndexOf("/AddonPackages/", StringComparison.OrdinalIgnoreCase) >= 0) return 0;
             if (normalizedPath.IndexOf("/AllPackages/", StringComparison.OrdinalIgnoreCase) >= 0) return 2;
             return 1;
