@@ -278,16 +278,23 @@ namespace VPB
             ScanWhitelistManager w = ScanWhitelistManager.Instance;
             JSONClass before = WhitelistState();
             bool changed = change(w);
+            bool saved = true;
             if (changed)
             {
                 w.Save();
+                // VPB's save logs a failure and carries on: read the file back.
+                saved = w.FileMatchesMemory();
                 try { Gallery.RefreshVisiblePanelRowVisuals(); } catch { }
             }
             var c = new JSONClass();
             c["before"] = before;
             c["after"] = WhitelistState();
             c["changed"].AsBool = changed;
+            c["saved"].AsBool = saved;
             c["takesEffect"] = takesEffect;
+            if (!saved)
+                note = "VPB could not save its scan whitelist (see VaM's log): the change holds only until VaM closes."
+                    + (note == null ? "" : " " + note);
             if (note != null) c["note"] = note;
             return VamMcpTools.Ok(c);
         }

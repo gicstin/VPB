@@ -472,6 +472,40 @@ namespace VPB.Tests
             }
         }
 
+        // Review A I3: with VPB's force-latest on for the group, its resolver turns A.B.1 into A.B.5;
+        // auto_install must still mark (and clear) the exact package named, never the newest one.
+        [Fact]
+        public void Auto_install_marks_the_exact_version_under_force_latest()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "B", 1, "AllPackages");
+                box.Stage("A", "B", 5, "AllPackages");
+                var force = Settings.Instance.ForceLatestDependencies;
+                var groups = Settings.Instance.ForceLatestDependencyPackageGroups;
+                try
+                {
+                    HeadlessVam.OverrideSetting("ForceLatestDependencies", true);
+                    HeadlessVam.OverrideSetting("ForceLatestDependencyPackageGroups", "A.B");
+                    Assert.True(FileManager.ShouldForceLatestForPackageGroup("A.B"));
+
+                    Load("{\"mode\":\"auto_install_on\",\"packages\":[\"A.B.5\"]}");
+                    JSONNode r = Load("{\"mode\":\"auto_install_on\",\"packages\":[\"A.B.1\"]}");
+                    Assert.True(Has(r["updated"], "A.B.1"));
+                    Assert.Contains("A.B.1", FileEntry.AutoInstallLookup);
+
+                    Load("{\"mode\":\"auto_install_off\",\"packages\":[\"A.B.1\"]}");
+                    Assert.DoesNotContain("A.B.1", FileEntry.AutoInstallLookup);
+                    Assert.Contains("A.B.5", FileEntry.AutoInstallLookup);
+                }
+                finally
+                {
+                    Settings.Instance.ForceLatestDependencies = force;
+                    Settings.Instance.ForceLatestDependencyPackageGroups = groups;
+                }
+            }
+        }
+
         [Fact]
         public void Auto_install_off_clears_both()
         {
@@ -699,6 +733,23 @@ namespace VPB.Tests
                 box.Stage("A", "P", 1);
                 Assert.True(Load("{\"mode\":\"lock\",\"packages\":[\"A.P.1\"]}")["saved"].AsBool);
                 Assert.True(Load("{\"mode\":\"auto_install_on\",\"packages\":[\"A.P.1\"]}")["saved"].AsBool);
+                Assert.Contains("A.P.1", File.ReadAllText(box.Install.PathTo("Saves", "PluginData", "VPB", "AutoInstall.txt")));
+            }
+        }
+
+        // Review A M6: saved used to read only autoload_packages.json; VPB logs and swallows a failed
+        // write of AutoInstall.txt.
+        [Fact]
+        public void Auto_install_says_when_vpb_could_not_save_its_auto_install_list()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "P", 1, "AllPackages");
+                box.Install.EnsureDir("Saves", "PluginData", "VPB", "AutoInstall.txt");
+                JSONNode r = Load("{\"mode\":\"auto_install_on\",\"packages\":[\"A.P.1\"]}");
+                Assert.True(Has(r["updated"], "A.P.1"));
+                Assert.False(r["saved"].AsBool);
+                Assert.Contains("AutoInstall", r["note"].Value);
             }
         }
 

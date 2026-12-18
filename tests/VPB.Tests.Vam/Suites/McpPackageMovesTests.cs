@@ -394,5 +394,21 @@ namespace VPB.Tests
                 Assert.Contains("AddonPackages/Kept", ScanWhitelistManager.Instance.GetWhitelistedFolders());
             }
         }
+
+        // Review A M5: VPB's whitelist save logs and swallows a failure; the reply must not say saved.
+        [Fact]
+        public void Whitelist_says_when_vpb_could_not_save_it()
+        {
+            using (var box = new Sandbox())
+            {
+                Assert.True(Ok("{\"mode\":\"whitelist_add_folder\",\"folder\":\"AddonPackages/A\"}")["saved"].AsBool);
+                // A folder where VPB writes its temp file makes the save fail inside VPB.
+                box.Install.EnsureDir("Saves", "PluginData", "VPB", "scan_whitelist.json.tmp");
+                JSONNode r = Ok("{\"mode\":\"whitelist_add_folder\",\"folder\":\"AddonPackages/B\"}");
+                Assert.True(r["changed"].AsBool);
+                Assert.False(r["saved"].AsBool);
+                Assert.Contains("could not save", r["note"].Value);
+            }
+        }
     }
 }

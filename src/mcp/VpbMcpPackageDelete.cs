@@ -64,8 +64,8 @@ namespace VPB
             }
             var inUse = new HashSet<string>(VpbMcpPackageMoves.InUseByScene() ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
             List<GalleryPanel.DeleteVerdict> verdicts = GalleryPanel.ClassifyForDelete(uids, CurrentScenePackage(), inUse, true);
-            // VPB's path resolver can still redirect an exact id (its force-latest setting): refuse a
-            // move whose file is not the package named.
+            // Refuse a move whose file is not named for the package asked for, so a delete never moves
+            // some other file VPB's path lookup lands on.
             foreach (GalleryPanel.DeleteVerdict v in verdicts)
                 if (v.Blocked == null && !string.IsNullOrEmpty(v.Path)
                     && !string.Equals(Path.GetFileNameWithoutExtension(v.Path), v.Package, StringComparison.OrdinalIgnoreCase))
@@ -443,14 +443,43 @@ namespace VPB
                 bool cleared = !on && ClearAutoInstallEntries(uid);
                 (step.Any || cleared ? changed : unchanged).Add(uid);
             }
-            bool saved = true;
+            // VPB logs a failed write of each list and carries on: read every list it wrote back.
+            var unsaved = new List<string>();
             if (changed.Count > 0)
             {
                 AutoLoadPackagesManager.Instance.Save();
-                saved = OnDisk(AutoLoadFile, changed, on);
+                if (!OnDisk(AutoLoadFile, changed, on)) unsaved.Add("auto-load list");
+                if (!AutoInstallFileMatches(changed)) unsaved.Add("AutoInstall list");
             }
-            if (whitelistDirty) ScanWhitelistManager.Instance.Save();
-            return Changes(changed, unchanged, notFound, "next_start", saved, "auto-load list");
+            if (whitelistDirty)
+            {
+                ScanWhitelistManager.Instance.Save();
+                if (!ScanWhitelistManager.Instance.FileMatchesMemory()) unsaved.Add("scan whitelist");
+            }
+            return Changes(changed, unchanged, notFound, "next_start", unsaved.Count == 0,
+                string.Join(" and ", unsaved.ToArray()));
+        }
+
+        /// <summary>AutoInstall.txt agrees with VPB's AutoInstall list in memory for each key.</summary>
+        private static bool AutoInstallFileMatches(List<string> keys)
+        {
+            try
+            {
+                var onDisk = new HashSet<string>();
+                string path = GlobalInfo.AutoInstallPath;
+                if (File.Exists(path))
+                {
+                    // VPB writes it with JsonUtility: {"names":[...]}.
+                    JSONArray names = JSON.Parse(File.ReadAllText(path))["names"] as JSONArray;
+                    if (names == null) return false;
+                    foreach (JSONNode n in names) onDisk.Add(n.Value);
+                }
+                else if (Directory.Exists(path)) return false;
+                HashSet<string> live = FileEntry.AutoInstallLookup;
+                foreach (string k in keys) if (onDisk.Contains(k) != live.Contains(k)) return false;
+                return true;
+            }
+            catch { return false; }
         }
 
         private static VamMcpTools.Result Changes(List<string> changed, List<string> unchanged, List<string> notFound,

@@ -224,6 +224,41 @@ namespace VPB
             }
         }
 
+        /// <summary>
+        /// scan_whitelist.json holds what is in memory (Save logs a failure and carries on, so a caller
+        /// that reports "saved" reads the file back with this).
+        /// </summary>
+        internal bool FileMatchesMemory()
+        {
+            if (string.IsNullOrEmpty(jsonPath)) return false;
+            try
+            {
+                if (!File.Exists(jsonPath)) return false;
+                ScanWhitelistData data;
+                lock (LogUtil.JsonLock)
+                    data = JsonConvert.DeserializeObject<ScanWhitelistData>(File.ReadAllText(jsonPath));
+                if (data == null) return false;
+                var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (data.WhitelistedFolders != null)
+                    foreach (string f in data.WhitelistedFolders)
+                    {
+                        string n = NormalizeFolder(f);
+                        if (!string.IsNullOrEmpty(n)) folders.Add(n);
+                    }
+                var uids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (data.IncludedPackageUids != null)
+                    foreach (string u in data.IncludedPackageUids)
+                        if (!string.IsNullOrEmpty(u)) uids.Add(u.Trim());
+                lock (lockObj)
+                {
+                    return data.Enabled == _enabled
+                        && folders.SetEquals(_whitelistedFolders)
+                        && uids.SetEquals(_includedPackageUids);
+                }
+            }
+            catch { return false; }
+        }
+
         public bool IsPathWhitelisted(string varFilePath)
         {
             if (string.IsNullOrEmpty(varFilePath)) return true;

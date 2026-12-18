@@ -39,6 +39,9 @@ namespace VPB.Tests
                 // Unity's ColorUtility.TryParseHtmlString is a native (ECall) Harmony cannot patch; VPB's saved
                 // filters parse their colours through this wrapper of it.
                 PatchPrefix(typeof(QuickFilterEntry), "HexToColor", new[] { typeof(string) }, nameof(HexToColorPrefix));
+                // Unity's JsonUtility is native (ECall) and Harmony cannot patch it; VPB writes AutoInstall.txt
+                // through this wrapper of it, so headless the write always failed (logged) and no file existed.
+                PatchPrefix(typeof(FileEntry), "SetAutoInstallKey", new[] { typeof(string), typeof(bool) }, nameof(SetAutoInstallKeyPrefix));
 
                 VpbSqlite3.SetGameInstallRootForNativeDll(TestEnvironment.VaMPath);
             }
@@ -189,6 +192,23 @@ namespace VPB.Tests
                 v[i] = b / 255f;
             }
             __result = new UnityEngine.Color(v[0], v[1], v[2], v[3]);
+            return false;
+        }
+
+        /// <summary>
+        /// FileEntry.SetAutoInstallKey with Unity's JsonUtility.ToJson swapped for the same {"names":[...]}
+        /// text: the lookup changes, then the whole list is written (a write that fails still throws).
+        /// </summary>
+        public static bool SetAutoInstallKeyPrefix(string key, bool b)
+        {
+            if (b) FileEntry.AutoInstallLookup.Add(key);
+            else FileEntry.AutoInstallLookup.Remove(key);
+            GlobalInfo.EnsurePluginDataInitialized();
+            var arr = new SimpleJSON.JSONArray();
+            foreach (string n in FileEntry.AutoInstallLookup) arr.Add(n);
+            var o = new SimpleJSON.JSONClass();
+            o["names"] = arr;
+            File.WriteAllText(GlobalInfo.AutoInstallPath, o.ToString());
             return false;
         }
 
