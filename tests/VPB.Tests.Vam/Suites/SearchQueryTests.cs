@@ -259,12 +259,26 @@ namespace VPB.Tests
         [InlineData("hubtag:realistic")]
         [InlineData("hubcat:scenes")]
         [InlineData("pack:anything")]
+        [InlineData("lookslike:")]
+        [InlineData("lookslike:blonde")]
+        [InlineData("looks:")]
         public void DataPackAtomsAreRecognisedAndNotTreatedAsText(string raw)
         {
             GallerySearchQuery q = GallerySearchQuery.Parse(raw);
             Assert.Single(q.Branches);
             Assert.True(q.Branches[0].HasDataPackAtoms, raw + " did not register as a data-pack atom.");
             Assert.Empty(q.Branches[0].BroadTerms);
+        }
+
+        [Theory]
+        [InlineData("lookslike:", false)]
+        [InlineData("looks:", false)]
+        [InlineData("-lookslike:", true)]
+        public void BareLooksLikePrefixMatchesAnyLook(string raw, bool exclude)
+        {
+            GallerySearchBranch b = GallerySearchQuery.Parse(raw).Branches[0];
+            Assert.Equal(new[] { GallerySearchQuery.DataPackAnyValue }, exclude ? b.PackSubjectExclude : b.PackSubjectInclude);
+            Assert.Null(exclude ? b.PackSubjectInclude : b.PackSubjectExclude);
         }
 
         [Theory]

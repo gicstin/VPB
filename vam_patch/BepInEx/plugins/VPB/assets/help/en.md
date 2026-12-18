@@ -109,6 +109,7 @@ Grid letter badges: **A** auto-install, **H** hidden, **W** scan-whitelist exclu
 - Open {{icon:category|Categories}} → **HUB TYPE** → **Looks** — every look you own, presets and scenes, no syntax
 - `jinx` — name/path **or** “looks like” (finds Kinx)
 - `looks:jinx` — only looks like subject (expert)
+- `lookslike:` lists every item that has a Looks like match; select one and the detail section shows who it looks like
 - `hubcat:Looks` — Hub listing type Looks (look-delivery items, even when they are scene files)
 - `hubtag:nier` — Hub tag from the Hub / Looks like packs (Tags list Hub tags section)
 - `tag:fav,outfit,-nsfw` — has fav and outfit tags, not nsfw

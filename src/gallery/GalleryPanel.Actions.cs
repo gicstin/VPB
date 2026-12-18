@@ -804,7 +804,11 @@ namespace VPB
             ApplyHubItemScopePathsToCurrentPaths();
 
             if (paramsChanged)
+            {
+                bool carryLooksLike = LooksLikeHeaderFilterOn();
                 RestoreCategoryFilterState(title, path);
+                if (carryLooksLike) CarryLooksLikeHeaderFilter();
+            }
             if (!string.IsNullOrEmpty(_hubTypeBrowseToken))
                 EnsureHubTypeBrowseSearchChip(_hubTypeBrowseToken);
             ApplyGalleryTitleText();

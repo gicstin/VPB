@@ -1327,6 +1327,7 @@ namespace VPB
                         if (headerSnap)
                         {
                             TogglePackBucketExpanded(kindSnap);
+                            if (kindSnap == PackAvailBucketKind.LooksLike) SyncLooksLikeHeaderFilter();
                             _userTagVirtViewSig = null;
                             RefreshUserTagHubHighlightsIfOpen();
                             return;

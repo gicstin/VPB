@@ -201,7 +201,7 @@ namespace VPB
                             var list = new List<string>(32);
                             using (var st = conn.Prepare(sb.ToString()))
                             {
-                                st.BindText(1, exact ? body : ("%" + EscapeLike(body) + "%"));
+                                st.BindText(1, exact ? body : DataPackLikePattern(body));
                                 string[] ids = DataPackSubjectPackIds();
                                 if (ids != null)
                                 {

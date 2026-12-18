@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using Xunit;
 
@@ -203,6 +205,34 @@ namespace VPB.Tests
             Assert.Equal(header.EntryCount, entries);
             foreach (string line in File.ReadAllLines(path))
                 Assert.True(line.IndexOf("://", StringComparison.Ordinal) < 0 || line.IndexOf("https://hub.virtamate.com/", StringComparison.Ordinal) >= 0, line);
+        }
+
+        [Fact]
+        public void AnyLookTermListsOnlyPackagesWithALooksLikeMatch()
+        {
+            using (var install = new TempInstall("looks_any"))
+            {
+                PrepareDatabase();
+                using (var conn = new VpbSqlite3.Connection(install.DatabasePath))
+                    conn.ExecUtf8("INSERT INTO pkg(uid) VALUES('Author.Preset.2'),('Author.Other.1'),('Author.HubOnly.1'),('Author.Unlisted.1');");
+                Assert.True(VpbLocalDatabase.TryApplyDataPackFile(Pack, Shipped(install, "looks.tsv"), out _, out _, out string error), error);
+                string hub = new DataPackFixture("hubtags")
+                    .WithEntry(5, "Hub Only", "Author", vars: "author.hubonly:1:1")
+                    .WriteTo(install.PathTo("hub.tsv"));
+                Assert.True(VpbLocalDatabase.TryApplyDataPackFile("hubtags", hub, out _, out _, out error), error);
+                VpbDataPackService.BumpStatusRevision();
+
+                var any = new Dictionary<string, HashSet<string>>();
+                Assert.True(VpbLocalDatabase.TryCollectPackageUidsForDataPackTerms(
+                    new[] { GallerySearchQuery.DataPackAnyValue }, GallerySearchQuery.DataPackAtomKind.Subject, any));
+                Assert.Equal(new[] { "Author.Other.1", "Author.Preset.2" },
+                    any[GallerySearchQuery.DataPackAnyValue].OrderBy(u => u, StringComparer.Ordinal).ToArray());
+
+                var none = new Dictionary<string, HashSet<string>>();
+                Assert.True(VpbLocalDatabase.TryCollectPackageUidsForDataPackTerms(
+                    new[] { "no such look" }, GallerySearchQuery.DataPackAtomKind.Subject, none));
+                Assert.Empty(none["no such look"]);
+            }
         }
 
         [Fact]

@@ -1165,6 +1165,15 @@ namespace VPB
                 }
             });
             defs.Add(new InternalSettingDefinition {
+                Key = "datapacks.looksLikeHeaderFilters", GroupKey = "plugin_datapacks",
+                Label = VPBTranslation.T("settings.looks_like_header_filters", "Looks like button filters the grid"),
+                Tooltip = VPBTranslation.T("settings.tip.looks_like_header_filters",
+                    "When ON, opening Looks like in the Tags list (Filter mode) also filters the grid to every item with a Looks like match, and closing it removes that filter. The filter stays on when you switch categories, for example Appearance to Scenes."),
+                ControlType = InternalSettingControlType.Toggle, GetBool = () => VPBConfig.Instance.GalleryLooksLikeHeaderFilters,
+                SetBool = v => { VPBConfig.Instance.GalleryLooksLikeHeaderFilters = v; VPBConfig.Instance.TriggerChange(); },
+                RowVisible = () => VPBConfig.Instance.DataPackLooksLikeEnabled
+            });
+            defs.Add(new InternalSettingDefinition {
                 Key = "datapacks.looksLikeStatus", GroupKey = "plugin_datapacks",
                 Label = VPBTranslation.T("settings.datapack_looks_like_status", "Looks like pack status"),
                 Tooltip = VPBTranslation.T("settings.tip.datapack_looks_like_status", "Version of the shipped Looks like list, entry count and matches in your library."),

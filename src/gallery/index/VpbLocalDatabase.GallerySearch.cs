@@ -352,7 +352,7 @@ namespace VPB
                 && TryAppendDataPackSubjectUidSet(sb, uidSql, body, exact, negate, lead, false))
                 return true;
 
-            string pat = exact ? body : ("%" + EscapeLike(body) + "%");
+            string pat = exact ? body : DataPackLikePattern(body);
 
             sb.Append(lead).Append(negate ? "NOT EXISTS (" : "EXISTS (");
             sb.Append("SELECT 1 FROM datapack_link dl WHERE dl.pkg_uid=").Append(uidSql);
@@ -416,6 +416,11 @@ namespace VPB
 
             sb.Append(')');
             return true;
+        }
+
+        internal static string DataPackLikePattern(string body)
+        {
+            return body == GallerySearchQuery.DataPackAnyValue ? "%" : ("%" + EscapeLike(body) + "%");
         }
 
         internal static void DataPackTermSplitExact(string termLower, out bool exact, out string body)

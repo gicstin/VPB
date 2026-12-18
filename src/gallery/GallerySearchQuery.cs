@@ -127,6 +127,8 @@ namespace VPB
             HubCategory = 3,
         }
 
+        internal const string DataPackAnyValue = "*";
+
         internal readonly List<string> PackSubjectTerms = new List<string>();
         internal readonly List<string> PackHubTagTerms = new List<string>();
         internal readonly List<string> PackHubCatTerms = new List<string>();
@@ -545,9 +547,12 @@ namespace VPB
                 s = s.Substring(1);
             }
 
-            if (s.StartsWith("looks:", StringComparison.Ordinal) && s.Length > 6)
+            string looksBody = s.StartsWith("lookslike:", StringComparison.Ordinal) ? s.Substring(10)
+                : (s.StartsWith("looks:", StringComparison.Ordinal) ? s.Substring(6) : null);
+            if (looksBody != null)
             {
-                AddCommaPackList(branch, s.Substring(6), DataPackAtomKind.Subject, negate);
+                // A bare prefix lists every item that has a Looks like match.
+                AddCommaPackList(branch, looksBody.Length == 0 ? DataPackAnyValue : looksBody, DataPackAtomKind.Subject, negate);
                 return true;
             }
             if (s.StartsWith("hubtag:", StringComparison.Ordinal) && s.Length > 7)

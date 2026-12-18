@@ -926,6 +926,7 @@ namespace VPB
         public bool GalleryHideUnusedUserTagsInFilterMode = true;
         public bool GalleryGroupUserTagsByCategory;
         public bool GalleryLooksLikeSingleSelection;
+        public bool GalleryLooksLikeHeaderFilters;
         public string GalleryUserTagFilterCombineMode = "Compound";
         public float GalleryScrollButtonStepViewportFraction = 0.65f;
         public bool GalleryScrollButtonsEnabled = true;

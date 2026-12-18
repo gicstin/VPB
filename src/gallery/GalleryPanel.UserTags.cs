@@ -1197,6 +1197,35 @@ namespace VPB
                 && VPBConfig.Instance != null && VPBConfig.Instance.DataPackLooksLikeEnabled;
         }
 
+        private bool LooksLikeHeaderFilterOn()
+        {
+            if (!LooksLikeFilterActionsAvailable() || !VPBConfig.Instance.GalleryLooksLikeHeaderFilters) return false;
+            if (!HasTitleSearchChips()) HydrateTitleSearchChipsFromCurrentFilter();
+            return HasTitleSearchPackChip(TitleSearchChipKind.PackSubject, GallerySearchQuery.DataPackAnyValue);
+        }
+
+        // The any-match chip follows the bucket: open adds it, close removes it.
+        private void SyncLooksLikeHeaderFilter()
+        {
+            if (!LooksLikeFilterActionsAvailable() || !VPBConfig.Instance.GalleryLooksLikeHeaderFilters) return;
+            if (PackBucketExpanded(PackAvailBucketKind.LooksLike) != LooksLikeHeaderFilterOn())
+                ToggleTitleSearchPackSubjectChip(GallerySearchQuery.DataPackAnyValue, false);
+        }
+
+        private void CarryLooksLikeHeaderFilter()
+        {
+            if (!LooksLikeFilterActionsAvailable() || !VPBConfig.Instance.GalleryLooksLikeHeaderFilters) return;
+            _userTagShowLooksBucket = true;
+            if (LooksLikeHeaderFilterOn()) return;
+            GalleryTitleSearchChipUtil.TogglePackChip(_titleSearchChips, TitleSearchChipKind.PackSubject,
+                TitleSearchChipPolarity.Include, GallerySearchQuery.DataPackAnyValue, false,
+                VPBConfig.Instance.GalleryLooksLikeSingleSelection);
+            // Category switch refreshes the grid itself, so set the filter without triggering another refresh.
+            try { AssignNameFilterState(GalleryTitleSearchChipUtil.Serialize(_titleSearchChips)); } catch { }
+            try { SetTitleSearchDraftText("", null); } catch { }
+            try { RebuildTitleSearchChipUi(); } catch { }
+        }
+
         private bool HasPinnedLooksLikeControls(UserTagSideTabEntry row)
         {
             return row.Count == UserTagLooksBucketHeaderSentinel && LooksLikeFilterActionsAvailable()
