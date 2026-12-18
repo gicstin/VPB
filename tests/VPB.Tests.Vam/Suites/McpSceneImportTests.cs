@@ -230,13 +230,32 @@ namespace VPB.Tests
             Assert.Null(o.PluginKeys);              // every plugin of the donor
             Assert.Null(o.DeleteTargetCUAs);        // the target's CUAs are kept
             Assert.False(o.ClearExistingPlugins);
-            Assert.False(o.SuppressClothingLoad);
             Assert.True(o.OnlySuppressRealClothing);
 
             GalleryPanel.ImportSliceOptions replace = VpbMcpSceneImport.SliceOptions("Girl", false, false);
             Assert.Equal("Girl", replace.SourceAtomId);
             Assert.False(replace.MergeClothingOrHair);
             Assert.False(replace.SuppressScale);
+        }
+
+        [Fact]
+        public void An_appearance_part_follows_vpbs_appearance_clothing_setting_as_the_sidebar_does()
+        {
+            string was = VPBConfig.Instance.AppearanceClothingApplyMode;
+            try
+            {
+                VPBConfig.Instance.AppearanceClothingApplyMode = "replace";
+                Assert.Equal(ClothingApplyMode.Replace, VpbMcpSceneImport.SliceOptions("Base", false, false).AppearanceMode);
+                VPBConfig.Instance.AppearanceClothingApplyMode = "mergeoutfit";
+                Assert.Equal(ClothingApplyMode.MergeOutfit, VpbMcpSceneImport.SliceOptions("Base", false, false).AppearanceMode);
+                // The sidebar keeps clothing only through its own "suppress clothing load" toggle; a "keep" setting imports as Replace there too.
+                VPBConfig.Instance.AppearanceClothingApplyMode = "keep";
+                Assert.Equal(ClothingApplyMode.Replace, VpbMcpSceneImport.SliceOptions("Base", false, false).AppearanceMode);
+            }
+            finally
+            {
+                VPBConfig.Instance.AppearanceClothingApplyMode = was;
+            }
         }
 
         [Fact]
