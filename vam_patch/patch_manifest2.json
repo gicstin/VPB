@@ -1,7 +1,7 @@
 {
     "ManifestVersion":  2,
-    "Version":  "0.32.922",
-    "BuiltUtc":  "2026-12-16T11:15:19Z",
+    "Version":  "0.32.931",
+    "BuiltUtc":  "2026-12-18T15:32:59Z",
     "Schema":  15,
     "Files":  [
                   {
@@ -175,8 +175,8 @@
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/VPB.dll",
                       "IsDirectory":  false,
-                      "Sha1":  "33322913397776e3a6b487b1831db591940724cb",
-                      "Size":  6314496
+                      "Sha1":  "c502fa05f6f000e6eace378a23285b95abb105c4",
+                      "Size":  6440448
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets",
@@ -235,8 +235,8 @@
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets/help/en.md",
                       "IsDirectory":  false,
-                      "Sha1":  "e5b34fa25e3a28fa0fb1835c33fa648d01d57655",
-                      "Size":  33922
+                      "Sha1":  "36264ea3add6dc3568d961d74bb4d57a34376350",
+                      "Size":  37946
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets/translations",
