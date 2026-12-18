@@ -205,13 +205,13 @@ namespace VPB
         internal static string UsageKind(string internalPath)
         {
             string p = (internalPath ?? "").Replace('\\', '/').ToLowerInvariant();
-            if (p.StartsWith("saves/scene/")) return "scene";
+            if (p.StartsWith("saves/scene/", StringComparison.Ordinal)) return "scene";
             if (p.Contains("/clothing/")) return "clothing";
             if (p.Contains("/hair/")) return "hair";
             if (p.Contains("/pose/")) return "pose";
             if (p.Contains("/skin/")) return "skin";
             if (p.Contains("/morphs/")) return "morphs";
-            if (p.EndsWith(".cs") || p.EndsWith(".cslist")) return "plugins";
+            if (p.EndsWith(".cs", StringComparison.Ordinal) || p.EndsWith(".cslist", StringComparison.Ordinal)) return "plugins";
             if (p.Contains("/appearance/")) return "appearance";
             return "item"; // VPB's own default kind (KindFromPresetStorableId): the Misc history view
         }
