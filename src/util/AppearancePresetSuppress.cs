@@ -96,16 +96,26 @@ namespace VPB.src.util
             var scaleParam = rescaleStorable.GetFloatJSONParam("scale");
             if (scaleParam == null) return false;
 
+            SetPresetScale(storables, scaleParam.val);
+            return true;
+        }
+
+        // VaM leaves rescaleObject out of a save when the scale is 1, and a non-merge preset load resets every storable the preset omits.
+        internal static void SetPresetScale(JSONArray storables, float scale)
+        {
             foreach (JSONNode n in storables)
             {
                 var jc = n as JSONClass;
                 if (jc != null && jc["id"] != null && jc["id"].Value == "rescaleObject")
                 {
-                    jc["scale"].AsFloat = scaleParam.val;
-                    return true;
+                    jc["scale"].AsFloat = scale;
+                    return;
                 }
             }
-            return false;
+            var added = new JSONClass();
+            added["id"] = "rescaleObject";
+            added["scale"].AsFloat = scale;
+            storables.Add(added);
         }
 
         public static List<JSONClass> CaptureLivePoseStorables(Atom person)

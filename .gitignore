@@ -33,6 +33,7 @@
 !/tests/VPB.Tests.Vam/Suites/DetailStripCacheTests.cs
 !/tests/VPB.Tests.Runtime/Suites/SceneLoadPreparationSuite.cs
 !/tests/VPB.Tests.Runtime/Suites/ThumbnailPersistenceSuite.cs
+!/tests/VPB.Tests.Vam/Suites/AppearanceScaleSuppressTests.cs
 /bin/
 tests/**/bin/
 tests/**/obj/
