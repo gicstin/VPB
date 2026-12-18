@@ -1088,7 +1088,7 @@ namespace VPB.Tests
         }
         static DAZMorph PoseMorph(string name, string region, float value, bool pose = true)
         {
-            var m = new DAZMorph();
+            var m = MorphTestData.Create();
             m.displayName = name;
             m.region = region;
             m.isPoseControl = pose;
