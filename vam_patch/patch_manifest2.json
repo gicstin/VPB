@@ -1,7 +1,7 @@
 {
     "ManifestVersion":  2,
-    "Version":  "0.32.932",
-    "BuiltUtc":  "2026-12-18T18:30:45Z",
+    "Version":  "0.32.933",
+    "BuiltUtc":  "2026-12-19T01:51:22Z",
     "Schema":  15,
     "Files":  [
                   {
@@ -175,7 +175,7 @@
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/VPB.dll",
                       "IsDirectory":  false,
-                      "Sha1":  "a087239caf345dd013b02395fca787be833944a3",
+                      "Sha1":  "471ef54bc8fd555900245f0151ec9800ea490a8f",
                       "Size":  6441472
                   },
                   {
