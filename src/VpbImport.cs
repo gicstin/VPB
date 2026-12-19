@@ -466,7 +466,7 @@ namespace VPB
 
                         if (clothingMode == ClothingApplyMode.Replace)
                         {
-                            try { ClearAllClothingHairBools(targetAtom); }
+                            try { ClearUnlockedClothingAndHair(targetAtom); }
                             catch (Exception ex) { LogUtil.LogWarning($"VpbImport: Replace pre-cleanup failed: {ex.Message}"); }
                             if (probe) AppearanceApplyProbe.Phase("replace_clear_clothing_done");
                         }
@@ -1654,22 +1654,14 @@ namespace VPB
             catch (Exception ex) { LogUtil.LogWarning($"VpbImport: Plugins sub-preset failed: {ex.Message}"); }
         }
 
-        private static void ClearAllClothingHairBools(Atom targetAtom)
+        private static void ClearUnlockedClothingAndHair(Atom targetAtom)
         {
             if (targetAtom == null) return;
-            JSONStorable geometry = targetAtom.GetStorableByID("geometry");
-            if (geometry == null) return;
-            List<string> boolNames = geometry.GetBoolParamNames();
-            if (boolNames == null) return;
-            foreach (string boolName in boolNames)
-            {
-                if (boolName.StartsWith("clothing:", StringComparison.OrdinalIgnoreCase)
-                    || boolName.StartsWith("hair", StringComparison.OrdinalIgnoreCase))
-                {
-                    JSONStorableBool b = geometry.GetBoolJSONParam(boolName);
-                    if (b != null) b.val = false;
-                }
-            }
+            DAZCharacterSelector dcs = targetAtom.GetStorableByID("geometry") as DAZCharacterSelector;
+            if (dcs == null) return;
+            // Turning an item off through its geometry bool unlocks and removes it, these skip locked items.
+            dcs.RemoveAllClothing();
+            dcs.RemoveAllHair();
         }
 
         private static JSONClass CloneJsonClassStatic(JSONClass jc)
