@@ -1,10 +1,18 @@
 {
   "IndexVersion": 1,
-  "UpdatedUtc": "2026-12-19T01:45:42Z",
+  "UpdatedUtc": "2026-12-19T01:51:52Z",
   "MinRollbackVersion": "0.32.406",
   "ExcludedBelowMin": 0,
   "Keep": 60,
   "Releases": [
+    {
+      "Version": "0.32.933",
+      "Tag": "build-0.32.933-907f7a2",
+      "Commit": "907f7a2f54a46d39a4d83dd9cae83cd768e97cde",
+      "DateUtc": "2026-12-19T01:51:40Z",
+      "Notes": "chore(build): update binaries to 0.32.933",
+      "Schema": 15
+    },
     {
       "Version": "0.32.932",
       "Tag": "build-0.32.932-9fc0b63",
@@ -475,14 +483,6 @@
       "Commit": "050bec4bbd5007a7bea5fb41c2114a7c5f5f1dd0",
       "DateUtc": "2026-09-01T18:11:20Z",
       "Notes": "fix: closes #95",
-      "Schema": 13
-    },
-    {
-      "Version": "0.32.408",
-      "Tag": "build-0.32.408-176e1a4",
-      "Commit": "176e1a4a7001d7bfae7717fd9252129b58ffa450",
-      "DateUtc": "2026-08-31T18:29:58Z",
-      "Notes": "chore: ship VPB 0.32.408 binaries",
       "Schema": 13
     }
   ]
