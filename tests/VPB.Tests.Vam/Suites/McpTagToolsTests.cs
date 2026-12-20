@@ -359,10 +359,8 @@ namespace VPB.Tests
         // Review B M-3: VPB's merge gives a target with no category the sources' shared one
         // (CarryGalleryUserTagCategory); the result must say so and the rebuild must undo it.
         [Fact]
-        public void MergingIntoANewTagReportsTheCategoryVpbLeftItWith()
+        public void MergingIntoATagWithNoCategoryReportsTheCategoryVpbGaveIt()
         {
-            // The report is read back from VPB after the merge, never assumed: VPB 0.32's merge leaves a new
-            // target uncategorised, so the report names no category and asks for no clear_tag_category.
             using (new TempInstall("mcptags"))
             using (new CategorySource("Scenes"))
             {
@@ -370,8 +368,25 @@ namespace VPB.Tests
                 Ok("organise_content", "{\"mode\":\"create_tag_category\",\"tagCategory\":\"McpCat\"}");
                 Ok("organise_content", "{\"mode\":\"set_tag_category\",\"tags\":[\"mcpsrc\"],\"tagCategory\":\"McpCat\"}");
                 JSONNode r = Ok("delete_tags", "{\"mode\":\"merge_tags\",\"tags\":[\"mcpsrc\"],\"into\":\"mcpdst\"}");
+                Assert.Equal("McpCat", r["intoTagCategoryAfter"]["name"].Value);
+                Assert.Contains("clear_tag_category", r["rebuild"].Value);
                 JSONNode cats = Ok("find_content", "{\"mode\":\"list_tag_categories\"}");
-                Assert.DoesNotContain("mcpdst", Names(CategoryNamed(cats, "McpCat")["tags"]));
+                Assert.Equal(new List<string> { "mcpdst" }, Names(CategoryNamed(cats, "McpCat")["tags"]));
+            }
+        }
+
+        [Fact]
+        public void MergingTagsWhoseCategoriesDifferReportsNoCategoryForTheTarget()
+        {
+            using (new TempInstall("mcptags"))
+            using (new CategorySource("Scenes"))
+            {
+                Ok("organise_content", "{\"mode\":\"add_tags\",\"item\":\"" + Item + "\",\"category\":\"Scenes\",\"tags\":[\"mcpone\",\"mcptwo\"]}");
+                Ok("organise_content", "{\"mode\":\"create_tag_category\",\"tagCategory\":\"McpCat\"}");
+                Ok("organise_content", "{\"mode\":\"create_tag_category\",\"tagCategory\":\"McpOther\"}");
+                Ok("organise_content", "{\"mode\":\"set_tag_category\",\"tags\":[\"mcpone\"],\"tagCategory\":\"McpCat\"}");
+                Ok("organise_content", "{\"mode\":\"set_tag_category\",\"tags\":[\"mcptwo\"],\"tagCategory\":\"McpOther\"}");
+                JSONNode r = Ok("delete_tags", "{\"mode\":\"merge_tags\",\"tags\":[\"mcpone\",\"mcptwo\"],\"into\":\"mcpdst\"}");
                 Assert.Equal("", r["intoTagCategoryAfter"]["name"].Value);
                 Assert.DoesNotContain("clear_tag_category", r["rebuild"].Value);
             }

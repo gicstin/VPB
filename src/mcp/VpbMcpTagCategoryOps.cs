@@ -737,7 +737,7 @@ namespace VPB
             c["notRemoved"] = Strings(notRemoved);
             c["intoItemsAfter"].AsInt = intoAfter.Count;
             c["itemsNotMoved"].AsInt = notMoved;
-            // Read back, not assumed: whether VPB gives an uncategorised target the sources' category is its call.
+            // VPB gives a target with no category the one its sources share (CarryGalleryUserTagCategory).
             if (intoCategoryAfter != null) c["intoTagCategoryAfter"] = intoCategoryAfter;
             if (intoCategory == null && intoCategoryAfter != null)
                 c["rebuild"] = c["rebuild"].Value + "; VPB also gave the target the sources' shared category, so "
