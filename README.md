@@ -172,6 +172,7 @@ Hub pagination and hide-downloaded
 
 **Automation**
 - VDS mode: command-line driven scene loading with cache control and runtime config overrides (see below)
+- Optional tools for AI assistants, which need [VaM MCP](https://github.com/holomancer/vam-mcp) installed and running (see [AI assistant tools](#ai-assistant-tools-optional-needs-vam-mcp))
 
 ## Installation
 
@@ -236,6 +237,37 @@ It exposes actions such as:
 - Uninstall All
 - Hub Browse
 - Open various “Custom / Category / Preset” browsers
+
+### AI assistant tools (optional, needs VaM MCP)
+
+VPB has tools that an AI assistant such as Claude or Cursor can use, through [VaM MCP](https://github.com/holomancer/vam-mcp). For example, you can ask it to tag your scenes, find the packages a scene is missing, or put an outfit from another look on your Person.
+
+**These tools do nothing on their own.** VaM MCP is a separate, free, open source program that does not come with VPB. The tools only work when:
+
+1. VaM MCP is installed and connected to your AI app (see [How to install](https://github.com/holomancer/vam-mcp#how-to-install)).
+2. VaM is running with both VPB and VaM MCP loaded.
+3. You have approved VPB's tools in VaM MCP. It asks again if VPB's list of tools changes.
+
+If you don't use VaM MCP, you can ignore this section.
+
+| Tool | What it does |
+|---|---|
+| `find_content` | Search the gallery by name, tag, rating and more. Also lists tags, saved filters and history |
+| `organise_content` | Tag, rate, hide or unhide items, and manage tag categories and saved filters |
+| `delete_tags` | Delete or merge tags, and delete tag categories or saved filters |
+| `check_packages` | Show package status, what a scene uses, what depends on a package, what is missing or outdated, and what a cleanup would remove |
+| `load_packages` | Load, unload, lock or unlock packages, and change auto-install and the scan whitelist |
+| `delete_packages` | Delete or clean up packages by moving them to `DeletedPackages`, or restore them from there |
+| `check_outfit` | List what a look wears, what a Person has on, and what a merge would replace |
+| `merge_outfit` | Put clothing or hair from a look on a Person, or undo it |
+| `import_from_scene` | Import a Person's look, pose and other parts from another scene, or its atoms, and undo it |
+| `check_cache` | Show the state of the texture cache and its stale files |
+| `cache_textures` | Build the texture cache for packages or scenes, or cancel a build |
+| `purge_cache` | Delete stale or chosen texture cache files, or compress the cache |
+| `measure_performance` | Read memory use, FPS, the performance quality mode and the last scene load's timings |
+| `tune_performance` | Change the performance quality mode, or profile the next scene load |
+| `check_settings` | Read the VPB settings the assistant is allowed to change |
+| `change_settings` | Change or reset those settings |
 
 ## Advanced: VDS mode
 

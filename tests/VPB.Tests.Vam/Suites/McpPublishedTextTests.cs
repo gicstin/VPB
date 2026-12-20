@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text.RegularExpressions;
 using VamMcpToolkit;
 using Xunit;
 
@@ -41,6 +43,23 @@ namespace VPB.Tests
         {
             foreach (VamMcpTools.ToolBuilder b in AllTools()) if (b.Name == name) return b;
             throw new InvalidOperationException("no tool " + name);
+        }
+
+        [Fact]
+        public void The_readme_lists_exactly_the_published_tools()
+        {
+            string readme = File.ReadAllText(Path.Combine(TestEnvironment.RepoRoot, "README.md"));
+            int start = readme.IndexOf("### AI assistant tools", StringComparison.Ordinal);
+            Assert.True(start >= 0, "README.md lost its AI assistant tools section.");
+            string section = readme.Substring(start, readme.IndexOf("\n## ", start, StringComparison.Ordinal) - start);
+
+            var listed = new List<string>();
+            foreach (Match m in Regex.Matches(section, @"(?m)^\| `([a-z_]+)` \|")) listed.Add(m.Groups[1].Value);
+            var published = new List<string>();
+            foreach (VamMcpTools.ToolBuilder b in AllTools()) published.Add(b.Name);
+            listed.Sort(StringComparer.Ordinal);
+            published.Sort(StringComparer.Ordinal);
+            Assert.Equal(published, listed);
         }
 
         // VPB registers a package outside the scan whitelist when a scene or plugin needs it
