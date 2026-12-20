@@ -356,7 +356,12 @@ namespace VPB
                 {
                     // The person settles frames later: by then this import may be undone, or 'to' another person.
                     if (entry.Undone || !ReferenceEquals(entry.Atom, AtomIdentity(to))) return;
-                    Apply(VpbResourceType.Pose, DonorPreset(d.Scene, from), d, from, to, merge);
+                    try { Apply(VpbResourceType.Pose, DonorPreset(d.Scene, from), d, from, to, merge); }
+                    catch (Exception ex)
+                    {
+                        throw new InvalidOperationException("the pose of '" + from + "' in " + scene + " onto '" + to
+                            + "': " + ex.Message, ex);
+                    }
                 });
 
             var r = new JSONClass();

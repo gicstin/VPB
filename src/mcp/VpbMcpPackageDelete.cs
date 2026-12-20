@@ -246,7 +246,12 @@ namespace VPB
             }
             if (movedUids.Count > 0)
             {
-                try { AfterMove(movedUids); } catch (Exception ex) { LogUtil.LogError("[VPB] delete_packages gallery purge: " + ex.Message); }
+                try { AfterMove(movedUids); }
+                catch (Exception ex)
+                {
+                    LogUtil.LogError("[VPB] delete_packages gallery purge failed for "
+                        + string.Join(", ", movedUids.ToArray()) + ": " + ex.Message);
+                }
                 VpbMcpPackageMoves.FullRefresh("delete_packages delete");
             }
             var c = new JSONClass();

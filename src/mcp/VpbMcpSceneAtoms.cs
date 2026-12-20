@@ -64,6 +64,8 @@ namespace VPB
         private static List<Added> s_Last;
         private static long s_LastStepMs;
         private static Stack<IEnumerator> s_Stack;
+        /// <summary>The donor scene of the last import started, for its log lines.</summary>
+        private static string s_Scene;
         private static int s_RunId;
 
         internal static void ResetSeams()
@@ -470,7 +472,7 @@ namespace VPB
                 // still says it is running: end VPB's import as Track would have.
                 SceneAtomImporter.AtomSpawned = null;
                 Dispose(stale);
-                LogError("[VPB] MCP import stopped: its coroutine was not stepped for " + (StaleAfterMs / 1000)
+                LogError("[VPB] MCP import from " + s_Scene + " stopped: its coroutine was not stepped for " + (StaleAfterMs / 1000)
                     + " s (its host was destroyed); VPB's import was ended and nothing it added is recorded.");
             }
             return false;
@@ -491,6 +493,7 @@ namespace VPB
         {
             HashSet<string> before = LiveUids();
             int generation = VpbMcpAtomLife.SceneGeneration;
+            string scene = answer["scene"].Value;
             var job = new WaitJob(answer, also);
             var stack = new Stack<IEnumerator>();
             if (import != null) stack.Push(import);
@@ -501,6 +504,7 @@ namespace VPB
                 s_Last = null;
                 s_LastStepMs = VpbMcpWorker.Clock();
                 s_Stack = stack;
+                s_Scene = scene;
                 run = ++s_RunId;
             }
             // VPB reports each atom it creates as it creates it; its life is taken in that same frame, so an atom
@@ -510,13 +514,13 @@ namespace VPB
             {
                 if (!string.IsNullOrEmpty(uid)) spawned.Add(new Added { Uid = uid, Life = VpbMcpSceneImport.AtomIdentity(uid) });
             };
-            try { RunCoroutine(Track(stack, spawned, before, generation, run, job)); }
+            try { RunCoroutine(Track(stack, spawned, before, generation, run, job, scene)); }
             catch (Exception ex)
             {
                 SceneAtomImporter.AtomSpawned = null;
                 lock (s_Lock) { s_Running = false; s_Stack = null; }
                 Dispose(stack);
-                LogError("[VPB] MCP import could not start: " + ex);
+                LogError("[VPB] MCP import from " + scene + " could not start: " + ex);
                 return Done(VamMcpTools.Error("VPB could not start the import (" + ex.Message + "); nothing was imported"));
             }
             return job;
@@ -528,7 +532,7 @@ namespace VPB
         /// next import refused for good. Disposing the stack runs VPB's own finally blocks (its running flag).
         /// </summary>
         private static IEnumerator Track(Stack<IEnumerator> stack, List<Added> spawned, HashSet<string> before,
-            int generation, int run, WaitJob job)
+            int generation, int run, WaitJob job, string scene)
         {
             string failed = null;
             while (stack.Count > 0)
@@ -540,7 +544,7 @@ namespace VPB
                 catch (Exception ex)
                 {
                     failed = ex.Message;
-                    LogError("[VPB] MCP import failed: " + ex);
+                    LogError("[VPB] MCP import from " + scene + " failed: " + ex);
                     break;
                 }
                 if (!more)

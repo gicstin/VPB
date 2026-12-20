@@ -111,6 +111,18 @@ namespace VPB.Tests
             Assert.Contains("breast and glute physics", Ok("{\"mode\":\"undo\",\"to\":\"Person\"}")["note"].Value);
         }
 
+        [Fact]
+        public void A_pose_that_fails_names_the_scene_and_both_people()
+        {
+            Ok(AnnaHairAndPose);
+            VpbMcpSceneImport.Apply = (type, preset, donor, from, to, merge) => { throw new InvalidOperationException("boom"); };
+            Exception ex = Assert.ThrowsAny<Exception>(() => _poseLater());
+            Assert.Contains(Scene, ex.Message);
+            Assert.Contains("'Anna'", ex.Message);
+            Assert.Contains("'Person'", ex.Message);
+            Assert.Contains("boom", ex.Message);
+        }
+
         private object _identity = new object();
 
         [Fact]

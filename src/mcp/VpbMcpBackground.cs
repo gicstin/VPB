@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using VamMcpToolkit;
+using VPB.src.util;
 
 namespace VPB
 {
@@ -123,7 +124,7 @@ namespace VPB
             m_ResultKey = now;
             m_ResultAtMs = VpbMcpWorker.Clock();
             m_HasResultAt = true;
-            LogUtil.LogWarning("[VPB] MCP " + m_Name + " done in " + (m_Watch != null ? m_Watch.ElapsedMilliseconds : 0)
+            VPBLogger.Perf.LogInfo("[VPB] MCP " + m_Name + " done in " + (m_Watch != null ? m_Watch.ElapsedMilliseconds : 0)
                 + " ms (off the main thread)");
             return m_Result;
         }

@@ -394,7 +394,7 @@ namespace VPB.Tests
             Assert.Contains("boom", r.Content["failed"].Value);
             Assert.Equal(new[] { "Lamp#2" }, Sorted(r.Content["added"]));
             Assert.True(vpbFinallyRan);           // VPB's own running flag is reset in its finally
-            Assert.Contains(_logged, m => m.Contains("boom") && m.Contains("Inner"));  // the stack reaches VaM's log
+            Assert.Contains(_logged, m => m.Contains("boom") && m.Contains("Inner") && m.Contains(Scene));  // the stack reaches VaM's log
             JSONNode u = Ok("{\"mode\":\"undo_atoms\"}");
             Assert.Equal(new[] { "Lamp#2" }, Sorted(u["removed"]));
             VpbMcpSceneAtoms.ImportAtoms = req => { _atomImports.Add(req); return Spawn(); };
@@ -586,7 +586,7 @@ namespace VPB.Tests
             VamMcpTools.Result u = Call("{\"mode\":\"undo_atoms\"}");
             Assert.DoesNotContain("still importing", u.Message);   // the stopped import holds nothing up
             Assert.False(_vpbImporting);                             // and VPB's own import was ended too
-            Assert.Contains(_logged, m => m.Contains("was not stepped"));
+            Assert.Contains(_logged, m => m.Contains("was not stepped") && m.Contains(Scene));
             VpbMcpSceneAtoms.ImportAtoms = req => { _atomImports.Add(req); return Spawn(); };
             Assert.Equal("ok", Import("\"mode\":\"import_atoms\"").Status);
         }
