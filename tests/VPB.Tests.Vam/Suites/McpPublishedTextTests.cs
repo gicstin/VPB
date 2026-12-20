@@ -95,6 +95,15 @@ namespace VPB.Tests
                 if (arg.Name == "kind") Assert.Contains("used 'never'", arg.Description);
         }
 
+        // VPB's grid adds a card for each preset it finds inside a scene. A card has no file or index row, so
+        // search cannot return it and its count differs from the tab's.
+        [Fact]
+        public void Category_says_the_cards_extracted_from_scenes_are_not_listed()
+        {
+            foreach (VamMcpTools.ArgSpec arg in Tool("find_content").ArgList)
+                if (arg.Name == "category") Assert.Contains("extracts from scenes", arg.Description);
+        }
+
         // vam-mcp's manifest.MAX_TEXT_LEN: a longer title or description is cut, not refused. Seen live
         // 2026-12-13: check_packages' description lost its last sentence, mid-word.
         private const int MaxTextLength = 1024;

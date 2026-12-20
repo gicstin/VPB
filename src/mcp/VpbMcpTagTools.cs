@@ -160,7 +160,8 @@ namespace VPB
                         + "ones under 'categories'. A tag shows only in the tab it is filed under, so use the "
                         + "item's own type tab ('Scenes' for a scene, 'Appearance' for a look). EVERYTHING is a "
                         + "separate view with its own tags. 'All' lists packages, not items, so organise_content's "
-                        + "add_tags mode refuses it.";
+                        + "add_tags mode refuses it. The cards VPB extracts from scenes have no file of their own, so "
+                        + "a tab can show more cards than search lists.";
                 case "tags":
                     return "1 to 8 tag names, each a non-empty string. Case-insensitive, as VPB's own tag sets are.";
                 case "tag":
