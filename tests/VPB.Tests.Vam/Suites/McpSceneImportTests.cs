@@ -123,6 +123,15 @@ namespace VPB.Tests
             Assert.Contains("boom", ex.Message);
         }
 
+        [Fact]
+        public void A_part_that_is_an_atom_points_at_the_modes_that_import_atoms()
+        {
+            VamMcpTools.Result r = Call("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Anna\",\"to\":\"Person\",\"parts\":[\"cuas\"]}");
+            Assert.Equal("error", r.Status);
+            Assert.Contains("import_atoms", r.Message);
+            Assert.Contains("import_cuas", r.Message);
+        }
+
         private object _identity = new object();
 
         [Fact]

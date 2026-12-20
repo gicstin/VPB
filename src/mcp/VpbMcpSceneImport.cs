@@ -304,7 +304,7 @@ namespace VPB
             {
                 if (Array.IndexOf(Parts, n.Value) < 0)
                     return VamMcpTools.Error("'" + n.Value + "' is not a part import_from_scene applies (" + string.Join(", ", Parts)
-                        + "); other atoms and linked CUAs stay in VPB's import sidebar");
+                        + "); import_atoms and import_cuas add other atoms and CUAs");
                 wanted.Add(n.Value);
             }
             return null;
