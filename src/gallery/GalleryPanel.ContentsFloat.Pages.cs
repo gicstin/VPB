@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -74,6 +75,7 @@ namespace VPB
             if (string.IsNullOrEmpty(uid))
             {
                 LogUtil.LogWarning("[VPB.Contents] No package behind " + (file.Path ?? file.Uid) + "; nothing to show.");
+                ShowTemporaryStatus(VPBTranslation.T("gallery.contents.no_package", "View contents works on items inside a package."), 3f);
                 return;
             }
 
@@ -428,7 +430,8 @@ namespace VPB
             ContentsAddPartSection(parts, ContentPartKind.ClothingItem, "Clothing items", uid);
             ContentsAddPartSection(parts, ContentPartKind.HairItem, "Hair items", uid);
             ContentsAddPartSection(parts, ContentPartKind.SkinSlot, "Textures in use", uid);
-            ContentsAddPartSection(parts, ContentPartKind.LaterGroup, "Also in this source", uid);
+            ContentsAddPartSection(parts, ContentPartKind.Material, "Materials", uid);
+            ContentsAddPartSection(parts, ContentPartKind.Morph, "Morphs", uid);
             SetContentsStatus((parts.Count == 0 ? "Nothing to apply here. " : "") + "Target: " + ContentsTargetLabel());
             RebuildContentsView();
             _contentsPageReady = true;
@@ -438,39 +441,40 @@ namespace VPB
         {
             int headerIndex = _contentsAllRows.Count;
             int count = 0;
+            bool whole = kind == ContentPartKind.WholeType;
+            bool isSlot = kind == ContentPartKind.SkinSlot;
             for (int i = 0; i < parts.Count; i++)
             {
                 ContentPart part = parts[i];
                 if (part.Kind != kind) continue;
                 count++;
-                bool isItem = kind == ContentPartKind.ClothingItem || kind == ContentPartKind.HairItem;
-                bool isSlot = kind == ContentPartKind.SkinSlot;
-                bool packaged = (isItem || isSlot) && !string.IsNullOrEmpty(part.PackageUid);
+                bool packaged = !whole && !string.IsNullOrEmpty(part.PackageUid);
                 VarPackage owner = packaged ? ResolveContentsPackage(part.PackageUid) : null;
                 bool missing = packaged && owner == null;
                 string other = !packaged || part.PackageUid == selfUid ? "" : "  " + part.PackageUid;
                 string detail;
-                if (kind == ContentPartKind.LaterGroup) detail = "coming in phase " + part.Phase;
-                else if (missing) detail = "missing: " + part.PackageUid;
+                if (missing) detail = "missing: " + part.PackageUid;
                 else if (isSlot) detail = VpbContentCatalog.LeafOf(part.Detail) + other;
-                else if (isItem) detail = (part.Detail ?? "") + other;
-                else detail = part.Count > 1 ? part.Count + " items" : "";
+                else if (kind == ContentPartKind.Material)
+                    detail = part.Count + (part.Count == 1 ? " setting" : " settings") + (string.IsNullOrEmpty(part.Detail) ? "" : ", " + part.Detail);
+                else if (whole) detail = part.Count > 1 ? part.Count + " items" : "";
+                else detail = (part.Detail ?? "") + other;
                 var row = new ContentsRow
                 {
                     Section = title,
-                    Label = kind == ContentPartKind.LaterGroup ? part.DisplayName + " (" + part.Count + ")" : part.DisplayName,
+                    Label = part.DisplayName,
                     Detail = detail,
                     Key = kind + ":" + (part.StorableId != null ? part.StorableId + "." : "") + (part.ItemUid ?? part.DisplayName),
                     Part = part,
-                    CanApply = kind != ContentPartKind.LaterGroup && !missing,
-                    CanSelect = (isItem || isSlot) && !missing
+                    CanApply = !missing,
+                    CanSelect = !whole && !missing
                 };
                 int sep = isSlot && owner != null ? part.Detail.IndexOf(":/", StringComparison.Ordinal) : -1;
                 if (sep > 0) ContentsSetRowThumb(row, part.PackageUid, owner.Path, owner.ZipNameCodePage, part.Detail.Substring(sep + 2));
                 _contentsAllRows.Add(row);
             }
             if (count > 0)
-                _contentsAllRows.Insert(headerIndex, new ContentsRow { IsHeader = true, Section = title, Label = title + (kind == ContentPartKind.WholeType ? "" : " (" + count + ")") });
+                _contentsAllRows.Insert(headerIndex, new ContentsRow { IsHeader = true, Section = title, Label = title + (whole ? "" : " (" + count + ")") });
         }
 
         private void ContentsOpenRow(ContentsRow row)
@@ -505,34 +509,51 @@ namespace VPB
             if (page == null) return;
             if (row.Entry != null) ContentsApplyEntry(page, row.Entry);
             else if (row.Part != null && row.Part.Kind == ContentPartKind.WholeType) ContentsApplyWhole(page, row.Part.Type);
-            else if (row.Part != null && row.Part.Kind == ContentPartKind.SkinSlot) ContentsApplySkinSlots(page, new List<ContentPart> { row.Part });
-            else if (row.Part != null) ContentsApplyItems(page, new List<ContentPart> { row.Part });
+            else if (row.Part != null) ContentsApplyParts(page, row.Part.Kind, new List<ContentPart> { row.Part });
+        }
+
+        private bool ContentsApplyParts(ContentsPage page, ContentPartKind kind, List<ContentPart> parts)
+        {
+            switch (kind)
+            {
+                case ContentPartKind.SkinSlot: return ContentsApplySkinSlots(page, parts);
+                case ContentPartKind.Material: return ContentsApplyMaterials(page, parts);
+                case ContentPartKind.Morph: return ContentsApplyMorphs(page, parts);
+                default: return ContentsApplyItems(page, parts);
+            }
         }
 
         private void ContentsApplySelected()
         {
             ContentsPage page = _contentsNav.Current;
             if (page == null || ContentsRequireTarget() == null) return;
-            var items = new List<ContentPart>();
-            var slots = new List<ContentPart>();
-            var itemKeys = new List<string>();
-            var slotKeys = new List<string>();
+            var groups = new Dictionary<ContentPartKind, List<ContentPart>>();
+            var keys = new Dictionary<ContentPartKind, List<string>>();
             for (int i = 0; i < _contentsAllRows.Count; i++)
             {
                 ContentsRow row = _contentsAllRows[i];
                 if (!row.CanSelect || row.Part == null || !page.Selected.Contains(row.Key)) continue;
-                bool slot = row.Part.Kind == ContentPartKind.SkinSlot;
-                (slot ? slots : items).Add(row.Part);
-                (slot ? slotKeys : itemKeys).Add(row.Key);
+                // Clothing and hair items go through one merge together.
+                ContentPartKind group = row.Part.Kind == ContentPartKind.HairItem ? ContentPartKind.ClothingItem : row.Part.Kind;
+                if (!groups.ContainsKey(group))
+                {
+                    groups[group] = new List<ContentPart>();
+                    keys[group] = new List<string>();
+                }
+                groups[group].Add(row.Part);
+                keys[group].Add(row.Key);
             }
-            // Only what was applied leaves the selection, so a failed half can be tried again.
-            bool itemsDone = items.Count > 0 && ContentsApplyItems(page, items);
-            bool slotsDone = slots.Count > 0 && ContentsApplySkinSlots(page, slots);
-            if (itemsDone) page.Selected.ExceptWith(itemKeys);
-            if (slotsDone) page.Selected.ExceptWith(slotKeys);
-            if (itemsDone && slotsDone)
-                SetContentsStatus("Applied " + items.Count + (items.Count == 1 ? " item and " : " items and ") + slots.Count + (slots.Count == 1 ? " texture." : " textures."));
-            if (itemsDone || slotsDone) RebuildContentsView();
+            int steps = 0, applied = 0;
+            foreach (KeyValuePair<ContentPartKind, List<ContentPart>> g in groups)
+            {
+                // Only what was applied leaves the selection, so a failed group can be tried again.
+                if (!ContentsApplyParts(page, g.Key, g.Value)) continue;
+                page.Selected.ExceptWith(keys[g.Key]);
+                steps++;
+                applied += g.Value.Count;
+            }
+            if (steps > 1) SetContentsStatus("Applied " + applied + " parts in " + steps + " steps. Undo takes them back one step at a time.");
+            if (steps > 0) RebuildContentsView();
         }
 
         private FileEntry ContentsSourceEntry(ContentsPage page, string internalPath)
@@ -633,7 +654,7 @@ namespace VPB
             JSONExtensions.ReplaceSelfPrefixWithPackageUidMutable(slice, pkgUid);
             ClothingApplyMode mode = ClothingApplyMode.Replace;
             if (type == VpbResourceType.Appearance) mode = ResolveAppearanceClothingApplyModeFromConfig();
-            else if (type == VpbResourceType.Clothing || type == VpbResourceType.Hair) mode = ContentsMergeClothing ? ClothingApplyMode.Merge : ClothingApplyMode.Replace;
+            else if (type == VpbResourceType.Clothing || type == VpbResourceType.Hair || type == VpbResourceType.Morphs) mode = ContentsMergeClothing ? ClothingApplyMode.Merge : ClothingApplyMode.Replace;
 
             FileEntry source = null;
             try { source = FileManager.GetFileEntry(pkgUid + ":/" + internalPath); }
@@ -985,8 +1006,6 @@ namespace VPB
             var before = new List<string>(writes.Count);
             var wanted = new List<string>(writes.Count);
             var byStorable = new Dictionary<string, JSONClass>(StringComparer.Ordinal);
-            var skinStorables = new JSONArray();
-            var appearanceStorables = new JSONArray();
             for (int i = 0; i < writes.Count; i++)
             {
                 ContentsUrlWrite w = writes[i];
@@ -1003,9 +1022,6 @@ namespace VPB
                     st = new JSONClass();
                     st["id"] = w.StorableId;
                     byStorable[w.StorableId] = st;
-                    // Teeth, tongue and mouth belong to the skin preset manager; the eye materials only to the appearance one.
-                    bool skinScope = w.StorableId == "textures" || w.StorableId == "teeth" || w.StorableId == "tongue" || w.StorableId == "mouth";
-                    (skinScope ? skinStorables : appearanceStorables).Add(st);
                 }
                 st[w.Param] = w.Url;
                 slots.Add(slot);
@@ -1029,14 +1045,7 @@ namespace VPB
             }, DescribeUndoTargetAtom("Contents texture", target));
 
             var sw = Stopwatch.StartNew();
-            for (int pass = 0; pass < 2; pass++)
-            {
-                JSONArray storables = pass == 0 ? skinStorables : appearanceStorables;
-                if (storables.Count == 0) continue;
-                var preset = new JSONClass();
-                preset["storables"] = storables;
-                ApplySliceFromPackage(null, pkgUid, target, VpbResourceType.General, ClothingApplyMode.Merge, preset, pass == 0 ? "SkinPresets" : "AppearancePresets");
-            }
+            ContentsLoadStorablesMerged(target, pkgUid, new List<JSONClass>(byStorable.Values));
 
             // A slot the preset load left unchanged is set directly, and the count is logged so the route that worked is on record.
             int direct = 0;
@@ -1049,6 +1058,263 @@ namespace VPB
             LogUtil.Log("[VPB.Contents] apply " + what + " slots=" + slots.Count + " storables=" + byStorable.Count + " directWrites=" + direct
                 + " target=" + target.uid + " ms=" + sw.ElapsedMilliseconds);
             return true;
+        }
+
+        // Teeth, tongue and mouth belong to the skin preset manager; the eye materials only to the appearance one.
+        private static string ContentsManagerFor(string storableId)
+        {
+            return storableId == "textures" || storableId == "skin" || storableId == "teeth" || storableId == "tongue" || storableId == "mouth"
+                ? "SkinPresets" : "AppearancePresets";
+        }
+
+        private void ContentsLoadStorablesMerged(Atom target, string pkgUid, List<JSONClass> storables)
+        {
+            for (int pass = 0; pass < 2; pass++)
+            {
+                string manager = pass == 0 ? "SkinPresets" : "AppearancePresets";
+                var group = new JSONArray();
+                for (int i = 0; i < storables.Count; i++)
+                    if (ContentsManagerFor(storables[i]["id"].Value) == manager) group.Add(storables[i]);
+                if (group.Count == 0) continue;
+                var preset = new JSONClass();
+                preset["storables"] = group;
+                ApplySliceFromPackage(null, pkgUid, target, VpbResourceType.General, ClothingApplyMode.Merge, preset, manager);
+            }
+        }
+
+        // Every parameter of a material storable, default or current, in the form a preset stores it.
+        private static JSONClass ContentsMaterialValues(JSONStorable storable, bool defaults)
+        {
+            var jc = new JSONClass();
+            CultureInfo inv = CultureInfo.InvariantCulture;
+            List<string> names = storable.GetFloatParamNames() ?? new List<string>();
+            for (int i = 0; i < names.Count; i++)
+            {
+                JSONStorableFloat p = storable.GetFloatJSONParam(names[i]);
+                if (p != null) jc[names[i]] = (defaults ? p.defaultVal : p.val).ToString("R", inv);
+            }
+            names = storable.GetBoolParamNames() ?? new List<string>();
+            for (int i = 0; i < names.Count; i++)
+            {
+                JSONStorableBool p = storable.GetBoolJSONParam(names[i]);
+                if (p != null) jc[names[i]] = (defaults ? p.defaultVal : p.val) ? "true" : "false";
+            }
+            names = storable.GetStringParamNames() ?? new List<string>();
+            for (int i = 0; i < names.Count; i++)
+            {
+                JSONStorableString p = storable.GetStringJSONParam(names[i]);
+                if (p != null) jc[names[i]] = (defaults ? p.defaultVal : p.val) ?? "";
+            }
+            names = storable.GetStringChooserParamNames() ?? new List<string>();
+            for (int i = 0; i < names.Count; i++)
+            {
+                JSONStorableStringChooser p = storable.GetStringChooserJSONParam(names[i]);
+                if (p != null) jc[names[i]] = (defaults ? p.defaultVal : p.val) ?? "";
+            }
+            names = storable.GetUrlParamNames() ?? new List<string>();
+            for (int i = 0; i < names.Count; i++)
+            {
+                JSONStorableUrl p = storable.GetUrlJSONParam(names[i]);
+                if (p != null) jc[names[i]] = (defaults ? p.defaultVal : p.val) ?? "";
+            }
+            names = storable.GetColorParamNames() ?? new List<string>();
+            for (int i = 0; i < names.Count; i++)
+            {
+                JSONStorableColor p = storable.GetColorJSONParam(names[i]);
+                if (p == null) continue;
+                HSVColor c = defaults ? p.defaultVal : p.val;
+                var hsv = new JSONClass();
+                hsv["h"] = c.H.ToString("R", inv);
+                hsv["s"] = c.S.ToString("R", inv);
+                hsv["v"] = c.V.ToString("R", inv);
+                jc[names[i]] = hsv;
+            }
+            return jc;
+        }
+
+        // A material's defaults come from the Person's base character, so settings the source left at default follow the target's character when the two differ.
+        private string ContentsCharacterNote(Atom target)
+        {
+            string source = "";
+            JSONArray storables = _contentsSourceView != null ? _contentsSourceView["storables"] as JSONArray : null;
+            for (int i = 0; storables != null && i < storables.Count; i++)
+                if (storables[i]["id"].Value == "geometry") source = storables[i]["character"].Value;
+            DAZCharacterSelector selector = VpbSkinRegionMap.FindSelector(target);
+            string mine = selector != null && selector.selectedCharacter != null ? selector.selectedCharacter.displayName ?? "" : "";
+            if (source.Length == 0 || mine.Length == 0 || string.Equals(source, mine, StringComparison.OrdinalIgnoreCase)) return "";
+            return " Base characters differ (" + source + " and " + mine + "), so settings the source left at default use " + mine + "'s defaults.";
+        }
+
+        private bool ContentsApplyMaterials(ContentsPage page, List<ContentPart> parts)
+        {
+            Atom target = ContentsRequireTarget();
+            JSONArray source = _contentsSourceView != null ? _contentsSourceView["storables"] as JSONArray : null;
+            if (target == null || source == null) return false;
+            var wanted = new List<JSONClass>();
+            var before = new List<JSONClass>();
+            var live = new List<JSONStorable>();
+            for (int i = 0; i < parts.Count; i++)
+            {
+                string sourceId = parts[i].StorableId;
+                // The source's eyelash storable is named for its own body; the target's body decides which one is written.
+                string targetId = sourceId == "FemaleEyelashes" || sourceId == "MaleEyelashes" ? ContentsStorableFor(target, "lashes") : sourceId;
+                JSONStorable storable = target.GetStorableByID(targetId);
+                JSONClass from = null;
+                for (int s = 0; s < source.Count && from == null; s++)
+                    if (source[s]["id"].Value == sourceId) from = source[s] as JSONClass;
+                if (storable == null || from == null)
+                {
+                    LogUtil.LogWarning("[VPB.Contents] material " + sourceId + " skipped: "
+                        + (storable == null ? target.uid + " has no " + targetId : "it is not in the source") + ".");
+                    continue;
+                }
+                wanted.Add(VpbMaterialCopy.Overlay(targetId, ContentsMaterialValues(storable, true), from));
+                before.Add(VpbMaterialCopy.Overlay(targetId, ContentsMaterialValues(storable, false), null));
+                live.Add(storable);
+            }
+            if (wanted.Count == 0)
+            {
+                SetContentsStatus(target.uid + " has none of these materials.");
+                return false;
+            }
+
+            string pkgUid = page.PkgUid;
+            PushUndo(() =>
+            {
+                try { ContentsLoadStorablesMerged(target, pkgUid, before); }
+                catch (Exception ex) { LogUtil.LogWarning("[VPB.Contents] material undo failed: " + ex.Message); }
+            }, DescribeUndoTargetAtom("Contents material", target));
+
+            var sw = Stopwatch.StartNew();
+            ContentsLoadStorablesMerged(target, pkgUid, wanted);
+
+            int differing = 0;
+            var names = new List<string>();
+            for (int i = 0; i < wanted.Count; i++)
+                differing += VpbMaterialCopy.CountDifferences(wanted[i], ContentsMaterialValues(live[i], false), names);
+            LogUtil.Log("[VPB.Contents] apply materials=" + wanted.Count + " differing=" + differing
+                + (names.Count > 0 ? " first=" + string.Join(",", names.ToArray()) : "")
+                + " source=" + pkgUid + ":/" + page.InternalPath + (page.AtomId != null ? "#" + page.AtomId : "")
+                + " target=" + target.uid + " ms=" + sw.ElapsedMilliseconds);
+            bool hidden = false;
+            for (int i = 0; i < wanted.Count; i++) hidden |= wanted[i]["hideMaterial"].Value == "true";
+            SetContentsStatus("Applied " + wanted.Count + (wanted.Count == 1 ? " material to " : " materials to ") + target.uid + "."
+                + (differing > 0 ? " " + differing + " settings did not take, see the log." : "")
+                + (hidden ? " It is hidden in the source, so it is hidden here too." : "") + ContentsCharacterNote(target));
+            return true;
+        }
+
+        private static DAZMorph ContentsFindMorph(Atom target, JSONClass entry)
+        {
+            DAZCharacterSelector selector = VpbSkinRegionMap.FindSelector(target);
+            GenerateDAZMorphsControlUI ui = selector != null ? selector.morphsControlUI : null;
+            if (ui == null) return null;
+            string uid = entry["uid"].Value, name = entry["name"].Value;
+            // Same order as VaM's own restore: the normalised uid first, then the display name.
+            DAZMorph morph = uid.Length > 0 ? ui.GetMorphByUid(MVR.FileManagement.FileManager.NormalizeID(uid)) : null;
+            return morph ?? (name.Length > 0 ? ui.GetMorphByDisplayName(name) : null);
+        }
+
+        private void ContentsLoadMorphsMerged(Atom target, string pkgUid, JSONArray morphs)
+        {
+            var geometry = new JSONClass();
+            geometry["id"] = "geometry";
+            geometry["morphs"] = morphs;
+            var storables = new JSONArray();
+            storables.Add(geometry);
+            var preset = new JSONClass();
+            preset["storables"] = storables;
+            ApplySliceFromPackage(null, pkgUid, target, VpbResourceType.Morphs, ClothingApplyMode.Merge, preset);
+        }
+
+        private bool ContentsApplyMorphs(ContentsPage page, List<ContentPart> parts)
+        {
+            Atom target = ContentsRequireTarget();
+            JSONArray storables = _contentsSourceView != null ? _contentsSourceView["storables"] as JSONArray : null;
+            if (target == null || storables == null) return false;
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < parts.Count; i++) keys.Add(parts[i].ItemUid);
+            var picked = new JSONArray();
+            for (int i = 0; i < storables.Count; i++)
+            {
+                JSONClass st = storables[i] as JSONClass;
+                JSONArray morphs = st != null && st["id"].Value == "geometry" ? st["morphs"] as JSONArray : null;
+                for (int m = 0; morphs != null && m < morphs.Count; m++)
+                {
+                    JSONClass entry = morphs[m] as JSONClass;
+                    if (entry != null && keys.Contains(VpbContentParts.MorphKey(entry))) picked.Add(entry);
+                }
+            }
+            if (picked.Count == 0)
+            {
+                SetContentsStatus("These morphs are not in the source.");
+                return false;
+            }
+
+            // Values are read by uid before and after, and no morph object is kept: the load can rebuild the morph bank.
+            var before = new Dictionary<string, float>(StringComparer.Ordinal);
+            for (int i = 0; i < picked.Count; i++)
+            {
+                DAZMorph m = ContentsFindMorph(target, picked[i] as JSONClass);
+                if (m != null) before[VpbContentParts.MorphKey(picked[i] as JSONClass)] = m.morphValue;
+            }
+
+            string pkgUid = page.PkgUid;
+            PushUndo(() =>
+            {
+                try { ContentsUndoMorphs(target, pkgUid, picked, before); }
+                catch (Exception ex) { LogUtil.LogWarning("[VPB.Contents] morph undo failed: " + ex.Message); }
+            }, DescribeUndoTargetAtom("Contents morphs", target));
+
+            var sw = Stopwatch.StartNew();
+            ContentsLoadMorphsMerged(target, pkgUid, picked);
+
+            int set = 0;
+            var missing = new List<string>();
+            var differing = new List<string>();
+            for (int i = 0; i < picked.Count; i++)
+            {
+                JSONClass entry = picked[i] as JSONClass;
+                string label = entry["name"].Value.Length > 0 ? entry["name"].Value : entry["uid"].Value;
+                DAZMorph m = ContentsFindMorph(target, entry);
+                float want;
+                if (m == null) missing.Add(label);
+                else if (float.TryParse(entry["value"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out want) && Mathf.Abs(m.morphValue - want) > 0.0005f)
+                    differing.Add(label);
+                else set++;
+            }
+            string from = pkgUid + ":/" + page.InternalPath + (page.AtomId != null ? "#" + page.AtomId : "");
+            LogUtil.Log("[VPB.Contents] apply morphs=" + picked.Count + " set=" + set + " differing=" + differing.Count + " missing=" + missing.Count
+                + " source=" + from + " target=" + target.uid + " ms=" + sw.ElapsedMilliseconds);
+            if (missing.Count > 0)
+                LogUtil.LogWarning("[VPB.Contents] morphs not found on " + target.uid + " after the load: " + string.Join(", ", missing.ToArray()));
+            if (differing.Count > 0)
+                LogUtil.LogWarning("[VPB.Contents] morphs that did not take the source value on " + target.uid + ": " + string.Join(", ", differing.ToArray()));
+            SetContentsStatus(missing.Count == 0 && differing.Count == 0
+                ? "Applied " + set + (set == 1 ? " morph to " : " morphs to ") + target.uid + "."
+                : "Applied " + set + " of " + picked.Count + " morphs."
+                    + (missing.Count > 0 ? " Not found: " + string.Join(", ", missing.ToArray()) + "." : "")
+                    + (differing.Count > 0 ? " Did not take: " + string.Join(", ", differing.ToArray()) + "." : ""));
+            return set > 0;
+        }
+
+        private void ContentsUndoMorphs(Atom target, string pkgUid, JSONArray picked, Dictionary<string, float> before)
+        {
+            var restore = new JSONArray();
+            for (int i = 0; i < picked.Count; i++)
+            {
+                JSONClass entry = picked[i] as JSONClass;
+                DAZMorph m = ContentsFindMorph(target, entry);
+                if (m == null) continue;
+                // A morph the Person did not have before the apply goes back to its own default.
+                float value;
+                if (!before.TryGetValue(VpbContentParts.MorphKey(entry), out value)) value = m.startValue;
+                var copy = new JSONClass();
+                foreach (KeyValuePair<string, JSONNode> kv in entry) copy[kv.Key] = kv.Value.Value;
+                copy["value"] = value.ToString("R", CultureInfo.InvariantCulture);
+                restore.Add(copy);
+            }
+            if (restore.Count > 0) ContentsLoadMorphsMerged(target, pkgUid, restore);
         }
     }
 }

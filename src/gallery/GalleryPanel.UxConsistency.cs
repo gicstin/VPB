@@ -364,7 +364,11 @@ namespace VPB
                         FileEntry f = _gridCtxMenuFile;
                         CloseGridContextMenu();
                         try { OpenContentsFor(f); }
-                        catch (Exception ex) { LogUtil.LogError("[VPB.Contents] open from menu failed: " + ex.Message); }
+                        catch (Exception ex)
+                        {
+                            LogUtil.LogError("[VPB.Contents] open from menu failed: " + ex);
+                            ShowTemporaryStatus(VPBTranslation.T("gallery.contents.open_failed", "View contents failed. See the VPB log."), 4f);
+                        }
                     });
             }
 

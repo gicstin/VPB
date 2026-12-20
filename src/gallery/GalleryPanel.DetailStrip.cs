@@ -6610,8 +6610,13 @@ namespace VPB
             try
             {
                 if (selectedFiles != null && selectedFiles.Count == 1) OpenContentsFor(selectedFiles[0]);
+                else ShowTemporaryStatus(VPBTranslation.T("gallery.contents.select_one", "Select one item to view its contents."), 3f);
             }
-            catch (Exception ex) { LogUtil.LogError("[VPB.Contents] open from detail strip failed: " + ex.Message); }
+            catch (Exception ex)
+            {
+                LogUtil.LogError("[VPB.Contents] open from detail strip failed: " + ex);
+                ShowTemporaryStatus(VPBTranslation.T("gallery.contents.open_failed", "View contents failed. See the VPB log."), 4f);
+            }
         }
 
         private void DetailStripOnTempWlClick()
