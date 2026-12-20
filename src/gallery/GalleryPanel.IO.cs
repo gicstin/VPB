@@ -1797,7 +1797,41 @@ namespace VPB
             _refreshFilesDebugSource = refreshDebugSource;
             if (!_quietGalleryRefresh)
                 ShowLoadingOverlay(null);
-            refreshCoroutine = StartCoroutine(RefreshFilesRoutine(keepScroll, scrollToBottom));
+            _refreshRoutineFaulted = false;
+            Coroutine co = StartCoroutine(GuardedRefreshFilesRoutine(keepScroll, scrollToBottom));
+            // A fault before the first yield has already run its recovery by the time StartCoroutine returns.
+            refreshCoroutine = _refreshRoutineFaulted ? null : co;
+        }
+
+        private bool _refreshRoutineFaulted;
+
+        // Unity ends a coroutine that throws without running the rest of it, which would leave the loading overlay up and refreshCoroutine set.
+        private IEnumerator GuardedRefreshFilesRoutine(bool keepScroll, bool scrollToBottom)
+        {
+            IEnumerator inner = RefreshFilesRoutine(keepScroll, scrollToBottom);
+            int sequence = galleryFileRefreshSequence;
+            while (true)
+            {
+                bool hasNext;
+                try
+                {
+                    hasNext = inner.MoveNext();
+                }
+                catch (Exception ex)
+                {
+                    LogUtil.LogError("[VPB.Gallery] refresh failed, grid may be empty until the next refresh | title='" + (currentCategoryTitle ?? "") + "' path='" + (currentPath ?? "")
+                        + "' src=" + (_refreshFilesDebugSource ?? "") + " | " + ex);
+                    // A refresh started from inside the failing step owns the overlay and refreshCoroutine now.
+                    if (sequence != galleryFileRefreshSequence) break;
+                    _refreshRoutineFaulted = true;
+                    refreshCoroutine = null;
+                    try { HideLoadingOverlay(); }
+                    catch (Exception hideEx) { LogUtil.LogWarning("[VPB.Gallery] loading overlay hide failed after refresh fault: " + hideEx.Message); }
+                    break;
+                }
+                if (!hasNext) break;
+                yield return inner.Current;
+            }
         }
 
         public bool ApplyPackageDelta(List<VarPackage> added, List<VarPackage> removed)

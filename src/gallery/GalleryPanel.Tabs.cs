@@ -7,6 +7,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
+using VPB.src.util;
 
 namespace VPB
 {
@@ -2461,7 +2462,27 @@ namespace VPB
             return cap + "\n" + path;
         }
 
+        private static readonly HashSet<string> s_gridLabelFaultLogged = new HashSet<string>();
+
+        // An entry whose name the label parsing rejects falls back to its raw name, because an exception here would abort the whole grid refresh.
         private void GetGridItemLabelLines(FileEntry file, out string primary, out string secondary, out string creator)
+        {
+            try
+            {
+                GetGridItemLabelLinesCore(file, out primary, out secondary, out creator);
+            }
+            catch (Exception ex)
+            {
+                primary = file.Name ?? file.Uid ?? "";
+                secondary = "";
+                creator = "";
+                string key = file.Uid ?? file.Path ?? primary;
+                if (s_gridLabelFaultLogged.Count < 32 && s_gridLabelFaultLogged.Add(key))
+                    VPBLogger.Gallery.LogWarning("grid label failed, showing the raw name for " + key + " (" + (file.Path ?? "") + "): " + ex.GetType().Name + ": " + ex.Message, showInGame: false);
+            }
+        }
+
+        private void GetGridItemLabelLinesCore(FileEntry file, out string primary, out string secondary, out string creator)
         {
             primary = "";
             secondary = "";
