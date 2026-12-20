@@ -440,6 +440,9 @@ namespace VPB
                     break;
 
                 case VpbResourceType.Morphs:
+                    AddOptionToggle(panel.transform, "Merge load",
+                        () => importSidebarMergeMorphs, v => importSidebarMergeMorphs = v, null,
+                        VPBTranslation.T("gallery.import.opt.morph_merge", "Set only the morphs the source has and leave the target's other morphs as they are, instead of replacing the whole shape."));
                     AddOptionToggle(panel.transform, "Include Appearance morphs",
                         () => importSidebarSubToggles.IncludeAppearanceMorphs,
                         v => importSidebarSubToggles.IncludeAppearanceMorphs = v, null,
@@ -2068,7 +2071,7 @@ namespace VPB
                     if (type == VpbResourceType.Pose) pose = prepared;
                     morphs |= (type == VpbResourceType.Appearance && prepared.Mode != ClothingApplyMode.MergeOutfit
                         && prepared.Mode != ClothingApplyMode.ClothingOnly)
-                        || (type == VpbResourceType.Morphs && importSidebarSubToggles.IncludeAppearanceMorphs);
+                        || (type == VpbResourceType.Morphs && importSidebarSubToggles.IncludeAppearanceMorphs && !importSidebarMergeMorphs);
                     morphDependencies |= type == VpbResourceType.Morphs || type == VpbResourceType.Pose || type == VpbResourceType.General
                         || (type == VpbResourceType.Appearance && prepared.Mode != ClothingApplyMode.MergeOutfit && prepared.Mode != ClothingApplyMode.ClothingOnly);
                     clothing |= (type == VpbResourceType.Appearance && (prepared.Mode != ClothingApplyMode.Keep || prepared.ClothingSupplement != null))
@@ -2254,7 +2257,7 @@ namespace VPB
             }
             else
             {
-                mode = ClothingApplyMode.Replace;
+                mode = type == VpbResourceType.Morphs && importSidebarMergeMorphs ? ClothingApplyMode.Merge : ClothingApplyMode.Replace;
             }
 
             presetJSON = VpbImportSubToggleFilter.FilterForType(presetJSON, type, importSidebarSubToggles);

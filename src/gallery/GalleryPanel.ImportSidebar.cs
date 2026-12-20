@@ -31,6 +31,7 @@ namespace VPB
 
         private SubToggleOptions importSidebarSubToggles = SubToggleOptions.AllOn();
         private bool importSidebarMergeClothingOrHair;
+        private bool importSidebarMergeMorphs;
         private bool importSidebarSuppressScale
         {
             get { return VPBConfig.Instance != null && VPBConfig.Instance.SuppressAppearanceScaleChange; }
@@ -377,6 +378,7 @@ namespace VPB
             importSidebarSuppressClothingLoad    = PrefBool(p, "suppressClothing", importSidebarSuppressClothingLoad);
             importSidebarOnlySuppressRealClothing = PrefBool(p, "onlySuppressReal", importSidebarOnlySuppressRealClothing);
             importSidebarMergeClothingOrHair      = PrefBool(p, "mergeClothingOrHair", importSidebarMergeClothingOrHair);
+            importSidebarMergeMorphs              = PrefBool(p, "mergeMorphs", importSidebarMergeMorphs);
             importSidebarOnlyReplaceRealClothing  = PrefBool(p, "onlyReplaceReal", importSidebarOnlyReplaceRealClothing);
             importSidebarImportLinkedCUAs         = PrefBool(p, "importLinkedCUAs", importSidebarImportLinkedCUAs);
             importSidebarPickCUAs                 = PrefBool(p, "pickCUAs", importSidebarPickCUAs);
@@ -421,6 +423,7 @@ namespace VPB
             p["suppressClothing"].AsBool = importSidebarSuppressClothingLoad;
             p["onlySuppressReal"].AsBool = importSidebarOnlySuppressRealClothing;
             p["mergeClothingOrHair"].AsBool = importSidebarMergeClothingOrHair;
+            p["mergeMorphs"].AsBool = importSidebarMergeMorphs;
             p["onlyReplaceReal"].AsBool = importSidebarOnlyReplaceRealClothing;
             p["importLinkedCUAs"].AsBool = importSidebarImportLinkedCUAs;
             p["pickCUAs"].AsBool = importSidebarPickCUAs;

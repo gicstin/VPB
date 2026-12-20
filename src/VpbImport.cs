@@ -289,10 +289,14 @@ namespace VPB
                         try { morphProbeJson = JsonSerializationUtil.Serialize(preset, 1 << 20); }
                         catch { morphProbeJson = null; }
                     }
+                    // A morph merge keeps every value the slice does not name, so the zeroing that precedes a replace must not run.
+                    bool mergesMorphs = clothingMode == ClothingApplyMode.Merge && (resourceType == VpbResourceType.Morphs
+                        || (resourceType == VpbResourceType.General && storableNameOverride == "MorphPresets"));
                     bool morphChanged = VamOnDemandLoader.EnsurePackageMorphsIngestedIfNeeded(
                         targetAtom,
                         morphProbeJson,
-                        "VpbImport." + resourceType);
+                        "VpbImport." + resourceType,
+                        mergesMorphs ? (bool?)false : null);
                     if (probe) AppearanceApplyProbe.Phase("morph_ingest_done", "changed=" + (morphChanged ? 1 : 0));
                 }
                 catch (Exception ex)
@@ -832,7 +836,7 @@ namespace VPB
                     continue;
                 }
 
-                if (IsClothingRelatedStorableId(id) && id.IndexOf("hair", StringComparison.OrdinalIgnoreCase) < 0)
+                if (IsClothingRelatedStorableId(id))
                 {
                     if (seenUidMat.Add(id)) uidMaterials.Add(s);
                 }
@@ -854,6 +858,7 @@ namespace VPB
                 string norm = NormalizeStorablePrefix(eiid);
                 if (!string.IsNullOrEmpty(norm)) allWornNorm.Add(norm);
             }
+            AddNormalizedItemIds(geometry, "hair", allWornNorm);
 
             for (int i = 0; i < clothing.Count; i++)
             {
@@ -883,7 +888,6 @@ namespace VPB
                     foreach (JSONClass s in allStorables)
                     {
                         string sid = s["id"].Value;
-                        if (sid.IndexOf("hair", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                         if (StorableBelongsToItem(sid, normInternal, allWornNorm)) item.ItemStorables.Add(s);
                     }
                 }
@@ -922,6 +926,21 @@ namespace VPB
             System.Text.StringBuilder sb = new System.Text.StringBuilder(s.Length);
             foreach (char c in s) if (c != ' ' && c != '_') sb.Append(c);
             return sb.ToString();
+        }
+
+        // The other kind's ids join the longest-wins list so a shorter item id cannot claim a longer-named item's storables.
+        private static void AddNormalizedItemIds(JSONClass geometry, string key, List<string> into)
+        {
+            JSONArray entries = geometry != null ? geometry[key] as JSONArray : null;
+            for (int i = 0; entries != null && i < entries.Count; i++)
+            {
+                JSONClass entry = entries[i] as JSONClass;
+                if (entry == null) continue;
+                string internalId = entry["internalId"] != null ? entry["internalId"].Value : "";
+                if (string.IsNullOrEmpty(internalId)) internalId = ClothingInternalIdFromUid(entry["id"] != null ? entry["id"].Value : "");
+                string norm = NormalizeStorablePrefix(internalId);
+                if (norm.Length > 0) into.Add(norm);
+            }
         }
 
         private static string ClothingInternalIdFromUid(string uid)
@@ -1184,11 +1203,16 @@ namespace VPB
             geomSlice["id"] = "geometry";
             JSONArray hairOut = new JSONArray();
             HashSet<string> emitted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            List<string> allNorm = new List<string>();
+            List<string> pickedNorm = new List<string>();
+            List<string> legacyUids = new List<string>();
 
             for (int i = 0; i < hairSrc.Count; i++)
             {
                 JSONClass entry = hairSrc[i].AsObject;
                 if (entry == null) continue;
+                string norm = NormalizeStorablePrefix(entry["internalId"] != null ? entry["internalId"].Value : "");
+                if (norm.Length > 0) allNorm.Add(norm);
                 if (entry["enabled"] != null
                     && string.Equals(entry["enabled"].Value, "false", StringComparison.OrdinalIgnoreCase))
                     continue;
@@ -1197,9 +1221,12 @@ namespace VPB
                 hairOut.Add(entry);
                 string boolKey = "hair:" + uid;
                 if (geometry[boolKey] != null) geomSlice[boolKey] = geometry[boolKey];
-                emitted.Add(uid);
+                if (!emitted.Add(uid)) continue;
+                if (norm.Length > 0) pickedNorm.Add(norm);
+                else legacyUids.Add(uid);
             }
             if (emitted.Count == 0) return null;
+            AddNormalizedItemIds(geometry, "clothing", allNorm);
             geomSlice["hair"] = hairOut;
 
             JSONArray storablesOut = new JSONArray();
@@ -1213,16 +1240,21 @@ namespace VPB
                 if (s == null || s["id"] == null) continue;
                 string sid = s["id"].Value;
                 if (string.IsNullOrEmpty(sid) || !emittedIds.Add(sid)) continue;
-                if (sid.IndexOf("hair", StringComparison.OrdinalIgnoreCase) < 0) continue;
                 bool match = false;
-                foreach (string uid in emitted)
+                for (int n = 0; !match && n < pickedNorm.Count; n++)
+                    match = StorableBelongsToItem(sid, pickedNorm[n], allNorm);
+                // An entry saved without an internal id can only be matched by file name, which is loose enough to need the "hair" guard.
+                if (!match && sid.IndexOf("hair", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    string iid = ClothingInternalIdFromUid(uid);
-                    if ((!string.IsNullOrEmpty(iid) && sid.IndexOf(iid, StringComparison.OrdinalIgnoreCase) >= 0)
-                        || sid.IndexOf(uid, StringComparison.OrdinalIgnoreCase) >= 0)
+                    foreach (string uid in legacyUids)
                     {
-                        match = true;
-                        break;
+                        string iid = ClothingInternalIdFromUid(uid);
+                        if ((!string.IsNullOrEmpty(iid) && sid.IndexOf(iid, StringComparison.OrdinalIgnoreCase) >= 0)
+                            || sid.IndexOf(uid, StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            match = true;
+                            break;
+                        }
                     }
                 }
                 if (match) storablesOut.Add(CloneJsonClassStatic(s));
@@ -1433,7 +1465,6 @@ namespace VPB
                 }
                 if (string.Equals(id, "geometry", StringComparison.OrdinalIgnoreCase)) { geometry = s; continue; }
                 if (!IsClothingRelatedStorableId(id)) continue;
-                if (id.IndexOf("hair", StringComparison.OrdinalIgnoreCase) >= 0) continue;
 
                 string url = ExtractClothingUrlFromStorableJsonStatic(s);
                 System.Text.StringBuilder keys = new System.Text.StringBuilder();
@@ -1467,7 +1498,6 @@ namespace VPB
                             JSONClass s = node as JSONClass;
                             if (s == null || s["id"] == null) continue;
                             string sid = s["id"].Value;
-                            if (sid.IndexOf("hair", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                             if (StorableBelongsToItem(sid, normInternal, new List<string>())) itemStorables++;
                         }
                     LogUtil.Log($"[VPB OutfitDiag] {label} CLOTH[{i}] id='{uid}' internalId='{internalId}' enabled='{enabled}' itemStorables={itemStorables}");
