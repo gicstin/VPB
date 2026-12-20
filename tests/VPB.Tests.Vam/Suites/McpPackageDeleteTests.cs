@@ -93,6 +93,23 @@ namespace VPB.Tests
         }
 
         [Fact]
+        public void Delete_check_warns_when_part_of_the_open_scene_could_not_be_read()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "Plain", 1);
+                VpbMcpPackageMoves.UnreadInScene.Add("CoreControl/plugin#0_Bad");
+                try
+                {
+                    JSONNode v = Verdict(Check("{\"mode\":\"delete_check\",\"packages\":[\"A.Plain.1\"]}"), "A.Plain.1");
+                    Assert.Equal("delete", v["verdict"].Value);
+                    Assert.Contains("CoreControl/plugin#0_Bad", v["warnings"][0].Value);
+                }
+                finally { VpbMcpPackageMoves.UnreadInScene.Clear(); }
+            }
+        }
+
+        [Fact]
         public void Delete_check_marks_locked_blocked_and_open_scene_in_use()
         {
             using (var box = new Sandbox())

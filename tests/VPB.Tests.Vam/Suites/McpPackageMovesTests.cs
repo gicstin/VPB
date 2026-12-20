@@ -404,6 +404,48 @@ namespace VPB.Tests
             }
         }
 
+        private static IEnumerable<KeyValuePair<string, Func<string>>> Pieces()
+        {
+            yield return new KeyValuePair<string, Func<string>>("Person/geometry", () => "{\"id\":\"A.Worn.1:/x.vam\"}");
+            yield return new KeyValuePair<string, Func<string>>("CoreControl/plugin#0_Bad", () => { throw new NullReferenceException(); });
+            yield return new KeyValuePair<string, Func<string>>("CoreControl/PluginManager", () => "{\"plugin#0\":\"A.Bad.1:/bad.cs\"}");
+        }
+
+        [Fact]
+        public void A_plugin_that_cannot_be_saved_leaves_the_rest_of_the_scene_read()
+        {
+            var unread = new List<string>();
+            string json = VpbMcpPackageMoves.SceneJson(() => { throw new NullReferenceException(); }, Pieces, unread);
+            Assert.Contains("A.Worn.1:/", json);
+            Assert.Contains("A.Bad.1:/", json);
+            Assert.Equal(new[] { "CoreControl/plugin#0_Bad" }, unread.ToArray());
+        }
+
+        [Fact]
+        public void A_scene_that_saves_is_read_whole()
+        {
+            var unread = new List<string>();
+            Assert.Equal("{}", VpbMcpPackageMoves.SceneJson(() => "{}", () => { throw new InvalidOperationException(); }, unread));
+            Assert.Empty(unread);
+        }
+
+        [Fact]
+        public void Unload_warns_when_part_of_the_open_scene_could_not_be_read()
+        {
+            using (var box = new Sandbox())
+            {
+                box.Stage("A", "Plain", 1, "AddonPackages");
+                VpbMcpPackageMoves.UnreadInScene.Add("CoreControl/plugin#0_Bad");
+                try
+                {
+                    JSONNode r = Ok("{\"mode\":\"unload\",\"packages\":[\"A.Plain.1\"]}");
+                    Assert.Equal(1, r["moved"].Count);
+                    Assert.Contains("CoreControl/plugin#0_Bad", r["warnings"][0]["warnings"][0].Value);
+                }
+                finally { VpbMcpPackageMoves.UnreadInScene.Clear(); }
+            }
+        }
+
         [Fact]
         public void Whitelist_change_is_saved()
         {

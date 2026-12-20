@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using SimpleJSON;
 using VamMcpToolkit;
 
@@ -25,11 +26,53 @@ namespace VPB
 
         internal static Func<string> LiveSceneJson = delegate
         {
+            UnreadInScene.Clear();
             SuperController sc = SuperController.singleton;
             if (sc == null) return null;
-            JSONClass j = sc.GetSaveJSON(null, true, true);
-            return j == null ? null : j.ToString();
+            return SceneJson(() =>
+            {
+                JSONClass j = sc.GetSaveJSON(null, true, true);
+                return j == null ? null : j.ToString();
+            }, () => StorablesOf(sc), UnreadInScene);
         };
+
+        internal static readonly List<string> UnreadInScene = new List<string>();
+
+        /// <summary>One plugin that throws when it is saved makes VaM's whole scene save throw, so the scene is then read storable by storable.</summary>
+        internal static string SceneJson(Func<string> whole, Func<IEnumerable<KeyValuePair<string, Func<string>>>> pieces, List<string> unread)
+        {
+            try { return whole(); }
+            catch { }
+            var all = new StringBuilder();
+            foreach (KeyValuePair<string, Func<string>> piece in pieces())
+            {
+                try { all.AppendLine(piece.Value()); }
+                catch { unread.Add(piece.Key); }
+            }
+            return all.ToString();
+        }
+
+        private static IEnumerable<KeyValuePair<string, Func<string>>> StorablesOf(SuperController sc)
+        {
+            foreach (Atom atom in sc.GetAtoms())
+            {
+                if (atom == null) continue;
+                foreach (string id in atom.GetStorableIDs())
+                {
+                    JSONStorable storable = atom.GetStorableByID(id);
+                    if (storable == null) continue;
+                    yield return new KeyValuePair<string, Func<string>>(atom.uid + "/" + id,
+                        () => storable.GetJSON(true, true, true).ToString());
+                }
+            }
+        }
+
+        internal static void WarnUnread(JSONArray warnings)
+        {
+            if (UnreadInScene.Count == 0) return;
+            warnings.Add("the open scene may use it: VaM could not save " + string.Join(", ", UnreadInScene.ToArray())
+                + ", so what that uses is unknown");
+        }
 
         internal static ICollection<string> InUseIn(ICollection<string> savedClosure, string liveSceneJson)
         {
@@ -183,11 +226,13 @@ namespace VPB
             {
                 bool auto = false;
                 try { auto = FileEntry.AutoInstallLookup.Contains(uid); } catch { }
-                if (!auto) continue;
                 var o = new JSONClass();
                 var w = new JSONArray();
-                w.Add("it is marked for auto-install: VPB moves it back into AddonPackages when VaM next starts "
-                    + "(auto_install_off stops that)");
+                if (auto)
+                    w.Add("it is marked for auto-install: VPB moves it back into AddonPackages when VaM next starts "
+                        + "(auto_install_off stops that)");
+                WarnUnread(w);
+                if (w.Count == 0) continue;
                 o["package"] = uid;
                 o["warnings"] = w;
                 warned.Add(o);

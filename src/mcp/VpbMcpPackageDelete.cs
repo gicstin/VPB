@@ -79,6 +79,7 @@ namespace VPB
             if (v.UsedByScene) w.Add("the open scene uses it");
             if (v.Dependents > 0) w.Add(v.Dependents + " installed packages depend on it");
             if (v.AutoInstall) w.Add("it is marked for auto-install");
+            if (!InUse(v)) VpbMcpPackageMoves.WarnUnread(w);
             return w;
         }
 
