@@ -96,10 +96,19 @@ namespace VPB.Tests
         [Fact]
         public void The_answer_names_the_imported_parts_undo_cannot_put_back()
         {
-            JSONNode r = Ok("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Anna\",\"to\":\"Person\",\"parts\":[\"hair\",\"breast_physics\",\"pose\"]}");
-            Assert.Equal(new[] { "breast_physics", "pose" }, ToList((JSONArray)r["notUndoable"]));
+            JSONNode r = Ok("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Anna\",\"to\":\"Person\",\"parts\":[\"hair\",\"pose\"]}");
+            Assert.Equal(new[] { "pose" }, ToList((JSONArray)r["notUndoable"]));
             JSONNode h = Ok("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Anna\",\"to\":\"Person\",\"parts\":[\"hair\"]}");
             McpResultCheck.NoItems(h["notUndoable"]);
+        }
+
+        [Fact]
+        public void Undo_puts_breast_and_glute_physics_back_as_vpbs_import_snapshot_holds_them()
+        {
+            JSONNode r = Ok("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Anna\",\"to\":\"Person\",\"parts\":[\"breast_physics\",\"glute_physics\"]}");
+            McpResultCheck.NoItems(r["notUndoable"]);
+            Assert.Contains("physics", r["undo"].Value);
+            Assert.Contains("breast and glute physics", Ok("{\"mode\":\"undo\",\"to\":\"Person\"}")["note"].Value);
         }
 
         private object _identity = new object();

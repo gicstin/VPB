@@ -47,9 +47,9 @@ namespace VPB
         private sealed class UndoEntry { public object Atom; public Action Restore; public bool Undone; }
 
         /// <summary>Parts VPB's import snapshot does not cover (GalleryPanel.CaptureAtomSnapshotAction leaves
-        /// pose, plugins and physics out), so undo cannot put them back.</summary>
+        /// pose and plugins out), so undo cannot put them back.</summary>
         private static readonly HashSet<string> NotUndoableParts = new HashSet<string>(StringComparer.Ordinal)
-            { "breast_physics", "glute_physics", "plugins", "pose" };
+            { "plugins", "pose" };
         private static readonly Dictionary<string, UndoEntry> s_Undo = new Dictionary<string, UndoEntry>();
 
         /// <summary>Parts in the order they are applied; pose always last.</summary>
@@ -367,7 +367,7 @@ namespace VPB
             if (skipped.Count > 0) r["skipped"] = skipped;
             r["poseQueued"].AsBool = pose;
             r["notUndoable"] = notUndoable;
-            r["undo"] = "import_from_scene undo {to} puts back the look, clothing and hair from before this import";
+            r["undo"] = "import_from_scene undo {to} puts back the look, clothing, hair and breast and glute physics from before this import";
             r["note"] = "VPB applied the parts as its import sidebar does; VaM loads them over the next frames"
                 + (pose ? ", and the pose follows once the person has settled" : "") + ".";
             return VamMcpTools.Ok(r);
@@ -390,8 +390,8 @@ namespace VPB
             var r = new JSONClass();
             r["to"] = to;
             r["undone"].AsBool = true;
-            r["note"] = "VPB put back the look (morphs, skin, scale), clothing and hair from before the last import; "
-                + "pose, plugins and physics are not in VPB's undo snapshot and stay as imported (a pose still waiting "
+            r["note"] = "VPB put back the look (morphs, skin, scale), clothing, hair and breast and glute physics from "
+                + "before the last import; pose and plugins are not in VPB's undo snapshot and stay as imported (a pose still waiting "
                 + "for the person to settle is dropped).";
             return VamMcpTools.Ok(r);
         }
@@ -496,7 +496,7 @@ namespace VPB
                     "VPB's import sidebar without its UI. people: the Person atoms of a scene on disk. import: "
                     + "apply a donor Person's parts to a person in the open scene, as the sidebar's Apply does "
                     + "(appearance, skin, morphs, clothing, hair, breast and glute physics, plugins; pose last, once "
-                    + "settled); undo puts back the look, clothing and hair. atoms: the scene's other atoms and CUAs. "
+                    + "settled); undo puts back all but plugins and pose. atoms: the scene's other atoms and CUAs. "
                     + "import_atoms: add them (default all); references VPB would ask about (its Remap Atom UIDs) "
                     + "are refused by name until remap or acceptSuggested decides them. import_cuas: add CUAs linked "
                     + "to the donor person onto 'to' (merge; nothing removed). undo_atoms: remove what the last "
