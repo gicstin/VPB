@@ -440,6 +440,14 @@ When a preset references a `.var` VaM has not scanned, VPB can **register that p
 ### Hub mode
 Footer {{icon:hub|Hub}} or toolbox **Open on Hub** opens Hub browsing. Grid and toolbox adapt in Hub context.
 
+### AI assistant tools (vam-mcp)
+VPB can let an AI assistant use parts of it: find and tag gallery items, load or delete packages, check the texture cache, change some settings, and import from scenes.
+
+- These tools work through **vam-mcp**, a separate program that does not come with VPB. Get it from https://github.com/holomancer/vam-mcp.
+- They are off by default. They do nothing until you have installed vam-mcp yourself **and** approved VPB's tools in it.
+- There is no button or setting for this in VPB.
+- Packages an assistant deletes are moved to the **DeletedPackages** folder in your VaM folder, so you can get them back.
+
 ### Refresh and cache tips
 - One on-demand cache job at a time — wait for the overlay to finish.
 - Scene import may prewarm cache for source packages.
