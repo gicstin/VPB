@@ -9,7 +9,7 @@ using Xunit;
 namespace VPB.Tests
 {
     /// <summary>
-    /// check_cache / cache_textures / purge_cache: VPB's texture cache (wave 2 part 2). VPB's own scans,
+    /// check_cache / cache_textures / purge_cache: VPB's texture cache. VPB's own scans,
     /// batches and compression sit behind seams; the stale delete runs on real files.
     /// </summary>
     [Collection(VamCollection.Name)]
@@ -66,7 +66,7 @@ namespace VPB.Tests
         [Fact]
         public void Textures_count_as_busy_between_the_items_of_a_batch()
         {
-            // Review W2 #3: VPB clears its on-demand flag for a frame between batch items
+            // VPB clears its on-demand flag for a frame between batch items
             // (BatchItemDone; yield return null), so the batch flag must count too, or a status
             // read mid-batch says idle and a second build starts a parallel batch.
             var batch = typeof(VPB.NativeTextureOnDemandCache).GetField("s_BatchMode",
@@ -199,7 +199,7 @@ namespace VPB.Tests
             Assert.Equal(2, _reads);
         }
 
-        // Review A M2: a reading taken while VPB's batch or compression ran is not kept once the work ends.
+        // A reading taken while VPB's batch or compression ran is not kept once the work ends.
         [Fact]
         public void A_reading_taken_during_work_is_read_again_when_the_work_ends()
         {
@@ -221,8 +221,8 @@ namespace VPB.Tests
             Assert.Equal(4, _reads);
         }
 
-        // Final review N10: work the user starts in VPB's panel while a reading walks the cache, ending before
-        // the next check_cache, left the reading (sizes from mid-work) kept for up to 10 minutes.
+        // Work the user starts in VPB's panel while a reading walks the cache can end before the next
+        // check_cache. The reading then holds sizes from mid-work, so it must not be kept.
         [Fact]
         public void A_reading_that_vpb_work_began_during_is_read_again()
         {
@@ -291,7 +291,7 @@ namespace VPB.Tests
         [Fact]
         public void Cancel_with_nothing_running_cancels_nothing()
         {
-            // Review W2 minor 9: VPB's own cancel acts on the active job only; with none, a cancel
+            // VPB's own cancel acts on the active job only; with none, a cancel
             // would still kill VPB's on-demand zstd writer processes.
             JSONNode r = Textures("{\"mode\":\"cancel\"}");
             Assert.Equal(0, _cancels);
@@ -334,7 +334,7 @@ namespace VPB.Tests
             Assert.True(File.Exists(a));
         }
 
-        // Review W2 #5: the reading can be up to 10 minutes old; each delete re-checks VPB's usage log
+        // The reading can be up to 10 minutes old; each delete re-checks VPB's usage log
         // and exemptions as they are now.
         [Fact]
         public void Purge_stale_keeps_a_file_used_since_the_reading()
@@ -374,7 +374,7 @@ namespace VPB.Tests
         [Fact]
         public void Purge_stale_deletes_at_most_500_files_a_call_and_says_how_many_remain()
         {
-            // Review W2 #4: each delete is a file, its meta and a database row on VaM's main thread.
+            // Each delete is a file, its meta and a database row on VaM's main thread.
             for (int i = 0; i < 502; i++) StageStale("f" + i.ToString("D3") + ".vamcache", 1);
             JSONNode r = Purge("{\"mode\":\"stale\"}");
             Assert.Equal(500, ((JSONArray)r["deleted"]).Count);
@@ -424,7 +424,7 @@ namespace VPB.Tests
         [Fact]
         public void Compress_says_so_when_vpb_did_not_start()
         {
-            // Review W2 minor 8: VPB returns silently when its image manager is not up or VaM's cache
+            // VPB returns silently when its image manager is not up or VaM's cache
             // folder is missing; started must come from VPB's own stats, not be assumed.
             _compressionStarts = false;
             VamMcpTools.Result r = CallPurge("{\"mode\":\"compress\"}");

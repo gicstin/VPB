@@ -7,7 +7,7 @@ using Xunit;
 namespace VPB.Tests
 {
     /// <summary>
-    /// Saved filters (wave 2 part 4): organise_content save_filter / rename_filter / pin_filter /
+    /// Saved filters: organise_content save_filter / rename_filter / pin_filter /
     /// unpin_filter and delete_tags delete_filter edit VPB's own filter list (QuickFilterSettings),
     /// with the same arguments find_content search and list_saved_filters use.
     /// </summary>
@@ -122,7 +122,7 @@ namespace VPB.Tests
         [InlineData("{\"category\":\"Nowhere\"}", "Nowhere")]
         [InlineData("{\"query\":\"x\"}", "category")]
         [InlineData("{}", "category")]
-        // Review B M-5: the nested search bypassed the tool's own checks, so these saved with no tags.
+        // The nested search goes through the same checks as the tool's own arguments, or these save with no tags.
         [InlineData("{\"category\":\"Hair\",\"tags\":\"red\"}", "'tags'")]
         [InlineData("{\"category\":\"Hair\",\"tags\":[{}]}", "'tags'")]
         [InlineData("{\"category\":\"Hair\",\"excludeTags\":[\"\"]}", "'excludeTags'")]
@@ -135,7 +135,7 @@ namespace VPB.Tests
             Assert.Empty(_store.Filters);
         }
 
-        // Review B I-1: a VPB filter holds no AND/OR; its grid combines a filter's tags by one global setting.
+        // A VPB filter holds no AND/OR; its grid combines a filter's tags by one global setting.
         [Theory]
         [InlineData(false, "any", true)]
         [InlineData(false, "all", false)]
@@ -156,7 +156,7 @@ namespace VPB.Tests
             }
         }
 
-        // Final review N1: find_content's search reads an omitted match as 'all'; so does save_filter.
+        // find_content's search reads an omitted match as 'all'; so does save_filter.
         [Theory]
         [InlineData(true, true)]
         [InlineData(false, false)]
@@ -278,7 +278,7 @@ namespace VPB.Tests
             Merge("\"filters\":[\"A\",\"B\"]");
             JSONNode r = Ok(VpbMcpTagTools.DeleteTool, "{\"mode\":\"delete_filter\",\"filter\":\"A + B\"}");
             Assert.Contains("merge_filters", r["unmapped"][0].Value);
-            // Review B M-8: the merged entry's own tab is its first member's; as a 'search' it would
+            // The merged entry's own tab is its first member's; as a 'search' it would
             // rebuild a plain one-tab filter.
             Assert.False(((JSONClass)r).HasKey("search"), "a merged filter is its parts, not one search");
             Assert.Equal(2, r["parts"].Count);
@@ -303,7 +303,7 @@ namespace VPB.Tests
             foreach (QuickFilterEntry leaf in Stored("All").MergeMembers) Assert.False(leaf.IsMerged);
         }
 
-        // Review B I-5: VPB's panel refuses the selection past its member limit ("Merge limit is 6
+        // VPB's panel refuses the selection past its member limit ("Merge limit is 6
         // filters"); the merge must not save a filter named after members it left out.
         [Fact]
         public void Merge_filters_refuses_more_than_vpbs_six_members_and_saves_nothing()
@@ -338,7 +338,7 @@ namespace VPB.Tests
         [Fact]
         public void Each_change_refreshes_vpbs_open_filter_panels_once()
         {
-            // Review W2 minor 13: VPB's own UI calls Refresh after every AddFilter, rename, pin and remove;
+            // VPB's own UI calls Refresh after every AddFilter, rename, pin and remove;
             // without it an open filter panel shows the old list.
             Save("A", "{\"category\":\"Hair\"}");
             Assert.Equal(1, _refreshes);
@@ -353,7 +353,7 @@ namespace VPB.Tests
             Assert.Equal(4, _refreshes);
         }
 
-        // Review B M-1: QuickFilterSettings.Save swallows a failed database write, so VPB's panel (its
+        // QuickFilterSettings.Save swallows a failed database write, so VPB's panel (its
         // in-memory list) and its database can differ; list_saved_filters must show what the panel shows.
         [Fact]
         public void List_saved_filters_shows_vpbs_own_list()
@@ -367,7 +367,7 @@ namespace VPB.Tests
             Assert.Equal("Unsaved", r["filters"][0]["name"].Value);
         }
 
-        // Review B M-1: each change reads back what VPB would load at its next start.
+        // Each change reads back what VPB would load at its next start.
         [Theory]
         [InlineData("{\"mode\":\"save_filter\",\"filter\":\"N\",\"search\":{\"category\":\"Hair\"}}")]
         [InlineData("{\"mode\":\"rename_filter\",\"filter\":\"A\",\"newName\":\"N\"}")]

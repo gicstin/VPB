@@ -269,7 +269,7 @@ namespace VPB.Tests
             }
         }
 
-        // Review A I2: VPB's cleanup mover stamps a clash as __yyyyMMdd_HHmmss_fff, _fff_N or __<guid>.
+        // VPB's cleanup mover stamps a clash as __yyyyMMdd_HHmmss_fff, _fff_N or __<guid>.
         [Theory]
         [InlineData("A.P.1__20261213_101010_123.var")]
         [InlineData("A.P.1__20261213_101010_123_7.var")]
@@ -318,8 +318,8 @@ namespace VPB.Tests
             }
         }
 
-        // Found while fixing review A: Assert.Empty((JSONArray)x) binds to Assert.Empty(string) through
-        // JSONNode's implicit string conversion and passed with a moved file in the list.
+        // Assert.Empty((JSONArray)x) binds to Assert.Empty(string) through JSONNode's implicit string
+        // conversion and passes whatever the array holds.
         [Fact]
         public void No_items_fails_on_a_non_empty_array()
         {
@@ -329,7 +329,7 @@ namespace VPB.Tests
             McpResultCheck.NoItems(JSON.Parse("{\"moved\":[]}")["moved"]);
         }
 
-        // Review A M7: check_packages deleted skips a link inside DeletedPackages; restore must not
+        // check_packages deleted skips a link inside DeletedPackages; restore must not
         // follow one either (it would move a file from wherever the link points).
         [Fact]
         public void Restore_refuses_a_file_reached_through_a_link()
@@ -472,7 +472,7 @@ namespace VPB.Tests
             }
         }
 
-        // Review A I3: with VPB's force-latest on for the group, its resolver turns A.B.1 into A.B.5;
+        // With VPB's force-latest on for the group, its resolver turns A.B.1 into A.B.5;
         // auto_install must still mark (and clear) the exact package named, never the newest one.
         [Fact]
         public void Auto_install_marks_the_exact_version_under_force_latest()
@@ -523,7 +523,7 @@ namespace VPB.Tests
             }
         }
 
-        // Final review C1: VPB's dependency resolver falls back to the newest version, so a missing
+        // VPB's dependency resolver falls back to the newest version, so a missing
         // version must never stand in for an installed one (and dodge that one's lock).
         [Fact]
         public void Delete_never_falls_back_to_another_version()
@@ -558,7 +558,7 @@ namespace VPB.Tests
             }
         }
 
-        // Final review C1 / I2: VPB's locked list is case-sensitive; the MCP uses the package's own uid.
+        // VPB's locked list is case-sensitive; the MCP uses the package's own uid.
         [Fact]
         public void A_case_differing_id_meets_the_lock()
         {
@@ -573,7 +573,7 @@ namespace VPB.Tests
             }
         }
 
-        // Review A M4: a lock stored in another case (an older VPB, a hand edit) still blocks delete, as it
+        // A lock stored in another case (an older VPB, a hand edit) still blocks delete, as it
         // blocks cleanup.
         [Fact]
         public void A_lock_stored_in_another_case_blocks_delete()
@@ -617,7 +617,7 @@ namespace VPB.Tests
             }
         }
 
-        // Final review I3: an id that is not installed is reported, not counted as changed or unchanged.
+        // An id that is not installed is reported, not counted as changed or unchanged.
         [Fact]
         public void Lock_and_auto_install_report_an_unknown_id()
         {
@@ -646,7 +646,7 @@ namespace VPB.Tests
             }
         }
 
-        // Final review I1: an old version restores while a newer one is installed (VPB's OldVersions).
+        // An old version restores while a newer one is installed (VPB's OldVersions).
         [Fact]
         public void Restore_an_old_version_while_a_newer_one_is_installed()
         {
@@ -661,7 +661,7 @@ namespace VPB.Tests
             }
         }
 
-        // Final review M2: Windows' *.var pattern also matches a longer extension such as .varbak.
+        // Windows' *.var pattern also matches a longer extension such as .varbak.
         [Fact]
         public void Deleted_lists_only_dot_var_files()
         {
@@ -674,7 +674,7 @@ namespace VPB.Tests
             }
         }
 
-        // Final review M1: the timestamp does not follow the culture's time separator.
+        // The timestamp does not follow the culture's time separator.
         [Fact]
         public void Deleted_modified_is_iso_whatever_the_culture()
         {
@@ -692,7 +692,7 @@ namespace VPB.Tests
             }
         }
 
-        // Minor M3: a package over 2 GB reports its real size.
+        // A package over 2 GB reports its real size.
         [Fact]
         public void Size_over_two_gigabytes_is_not_clamped()
         {
@@ -701,7 +701,7 @@ namespace VPB.Tests
             Assert.Contains("3000000000", o.ToString());
         }
 
-        // Minor M4: a file whose name is not a package id gets no package field.
+        // A file whose name is not a package id gets no package field.
         [Fact]
         public void Deleted_names_a_package_only_for_a_valid_id()
         {
@@ -714,7 +714,7 @@ namespace VPB.Tests
             }
         }
 
-        // Minor M5: one unreadable subfolder does not fail the whole list.
+        // One unreadable subfolder does not fail the whole list.
         [Fact]
         public void Deleted_skips_an_unreadable_folder_and_names_it()
         {
@@ -738,7 +738,7 @@ namespace VPB.Tests
             }
         }
 
-        // Minor M6: a lock VPB could not write to its file is not reported as saved.
+        // A lock VPB could not write to its file is not reported as saved.
         [Fact]
         public void Lock_says_when_vpb_could_not_save_it()
         {
@@ -769,8 +769,8 @@ namespace VPB.Tests
             }
         }
 
-        // Review A M6: saved used to read only autoload_packages.json; VPB logs and swallows a failed
-        // write of AutoInstall.txt.
+        // VPB logs and swallows a failed write of AutoInstall.txt, so saved reads that file back as well as
+        // autoload_packages.json.
         [Fact]
         public void Auto_install_says_when_vpb_could_not_save_its_auto_install_list()
         {
@@ -802,8 +802,7 @@ namespace VPB.Tests
             }
         }
 
-        // Review A M12: drives VPB's live status read with a staged AutoInstall entry (it used to echo a
-        // hand-built PackageStatus, which no regression in the read could fail).
+        // Drives VPB's live status read with a staged AutoInstall entry, so a break in that read fails here.
         [Fact]
         public void Status_reports_auto_install()
         {

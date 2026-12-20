@@ -8,7 +8,7 @@ using VamMcpToolkit;
 namespace VPB
 {
     /// <summary>
-    /// VPB's texture cache (wave 2 part 2): check_cache reads it, cache_textures builds it (VPB's own
+    /// VPB's texture cache: check_cache reads it, cache_textures builds it (VPB's own
     /// batch, the toolbox's Cache Textures), purge_cache deletes from it (stale files, a package's or a
     /// scene's textures, and bulk compression, which by default deletes VaM's originals). A purge is
     /// for good, unlike a package delete: both caches are rebuilt from the packages when next needed.

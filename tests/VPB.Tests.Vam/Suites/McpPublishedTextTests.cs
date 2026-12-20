@@ -16,8 +16,8 @@ namespace VPB.Tests
         public McpPublishedTextTests(VamFixture vam) { }
 
         // vam-mcp's untrusted_text.INJECTION_TOKENS (matched case-insensitively as substrings), less
-        // the two tool-name tokens it does not flag in identifiers. Seen live: the scan
-        // whitelist's "overrides" flagged check_packages and load_packages.
+        // the two tool-name tokens it does not flag in identifiers. It flags "overrides",
+        // so the scan whitelist's list is published as allowedPackages.
         private static readonly string[] Tokens =
         {
             "ignore previous", "ignore all", "disregard", "you are", "system:", "assistant:", "override",
@@ -84,7 +84,7 @@ namespace VPB.Tests
         public void Job_tools_say_a_running_job_makes_other_calls_busy(string tool)
         {
             Assert.Contains("busy", Tool(tool).DescriptionText);
-            // Final review N6: since InstantWhen only slow calls wait; quick modes answer during a job.
+            // Only slow calls wait for a running job; quick modes answer during it (InstantWhen).
             Assert.Contains("the rest answer at once", Tool(tool).DescriptionText);
         }
 
@@ -104,8 +104,8 @@ namespace VPB.Tests
                 if (arg.Name == "category") Assert.Contains("extracts from scenes", arg.Description);
         }
 
-        // vam-mcp's manifest.MAX_TEXT_LEN: a longer title or description is cut, not refused. Seen live
-        // 2026-12-13: check_packages' description lost its last sentence, mid-word.
+        // vam-mcp's manifest.MAX_TEXT_LEN: a longer title or description is cut, not refused,
+        // so a text over the limit loses its end without an error.
         private const int MaxTextLength = 1024;
 
         [Fact]

@@ -36,7 +36,7 @@ namespace VPB.Tests
             public void Dispose() { VpbMcpContentSources.Rows = _previous; }
         }
 
-        // Final review (pre-existing, same class as B M-2): VaM resolves a package entry case-insensitively, so
+        // VaM resolves a package entry case-insensitively, so
         // the item row (its ratings join and hide lookup) uses VPB's own spelling, not the caller's.
         [Fact]
         public void An_item_looked_up_in_another_case_carries_vpbs_own_address()
@@ -246,7 +246,7 @@ namespace VPB.Tests
             }
         }
 
-        // Review B M-6: a tags-only search lists an item once per tab it is tagged in, so two rows can share
+        // A tags-only search lists an item once per tab it is tagged in, so two rows can share
         // a Ref; the order (and so each page) must not depend on the order the rows came in.
         [Fact]
         public void One_item_tagged_in_two_tabs_sorts_the_same_whatever_order_its_rows_come_in()
@@ -275,9 +275,9 @@ namespace VPB.Tests
             Assert.Equal(orders[0], orders[1]);
         }
 
-        // Review B M-11: a history row's 'category' was the history view's name (Recent, MostUsed), not a
-        // gallery tab, and a loose row's ref is its lowercased usage key, which the rating (keyed by the
-        // path in its own case) never matched.
+        // A history view's name (Recent, MostUsed) is not a gallery tab, so a history row names no category.
+        // A loose row's ref is its lowercased usage key, while its rating is keyed by the path in its own
+        // case, so the two are matched case-insensitively.
         [Fact]
         public void Live_history_rows_name_no_view_as_a_tab_and_loose_rows_keep_their_rating()
         {
@@ -317,7 +317,7 @@ namespace VPB.Tests
         public void Search_index_fallback_that_dropped_the_filters_is_a_rejection()
         {
             // VPB's SQL retries a bind/placeholder mismatch as a category-only query and still returns
-            // true: the rows then ignore query, creator and newest-only. Seen live on query:"dress".
+            // true: the rows then ignore query, creator and newest-only.
             Assert.StartsWith("filters_dropped", VpbMcpContentSources.RejectionOf(true,
                 "bind_retry_category_only:sqlite_bind_mismatch placeholders=1 binds=6"));
             Assert.Null(VpbMcpContentSources.RejectionOf(true, null));
@@ -541,7 +541,7 @@ namespace VPB.Tests
                 f => VpbMcpContentSearch.UserTagsRequireAll = f);
         }
 
-        // Review B I-1: VPB has no per-filter AND/OR. Its grid combines a filter's user tags by one global
+        // VPB has no per-filter AND/OR. Its grid combines a filter's user tags by one global
         // setting (Compound = any, its default; Isolate = all), while search defaults to all.
         [Theory]
         [InlineData(false, "any", "a,b,d")]
@@ -570,7 +570,7 @@ namespace VPB.Tests
             return list;
         }
 
-        // Review B I-2: VPB's four tag modes (UserTagAvailMode). Untagged-only (2) and tagged-only (3) are
+        // VPB's four tag modes (UserTagAvailMode). Untagged-only (2) and tagged-only (3) are
         // exclusive presence browses that ignore the include/exclude tags (IsUserTagIncludeExcludeFilterArmed).
         [Theory]
         [InlineData(0, null)]
@@ -598,7 +598,7 @@ namespace VPB.Tests
             Assert.Contains(unmapped, u => u.Contains("red") && u.Contains("blue") && u.Contains("ignore"));
         }
 
-        // Review B M-4: VPB restores a filter's tab only when it has one (GalleryPanel.QuickFilter); a filter
+        // VPB restores a filter's tab only when it has one (GalleryPanel.QuickFilter); a filter
         // without one runs in whichever tab is open, while search reads every tab's tagged items.
         [Fact]
         public void Saved_filter_without_a_tab_says_vpb_runs_it_in_the_open_tab()

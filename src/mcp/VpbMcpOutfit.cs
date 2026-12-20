@@ -6,7 +6,7 @@ using VamMcpToolkit;
 namespace VPB
 {
     /// <summary>
-    /// Outfits (wave 2 part 3): check_outfit reads a look's pieces (VpbImport.ListAppearanceOutfitItems), what
+    /// Outfits: check_outfit reads a look's pieces (VpbImport.ListAppearanceOutfitItems), what
     /// VPB's Replace would take off for them (VpbClothingReplace.CollectDisplacedParams) and what a person
     /// wears; merge_outfit runs VPB's Merge Outfit (VpbImport.MergeAppearanceOutfitItems) after capturing VPB's
     /// clothing and hair undo state, and undo puts that state back. Seams take atom names, so tests need no

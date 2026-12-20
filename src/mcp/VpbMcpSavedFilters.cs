@@ -6,7 +6,7 @@ using VamMcpToolkit;
 namespace VPB
 {
     /// <summary>
-    /// Saved filters (wave 2 part 4): VPB's own filter list (QuickFilterSettings, saved to its database
+    /// Saved filters: VPB's own filter list (QuickFilterSettings, saved to its database
     /// and quick_filters.json on every change), edited with the arguments find_content search takes.
     /// save_filter is the inverse of list_saved_filters' mapping (VpbMcpContentSearch.FilterToSearchArgs),
     /// so a filter saved here lists back as the search it was saved from.

@@ -66,9 +66,8 @@ namespace VPB.Tests
             }
         }
 
-        // Live: load of Someone.Scene.1 reported Other.Outfit.latest missing,
-        // which Creator.Look.1 (installed, in its graph) needs, while status read only the root's
-        // own list. VarPackage.InstallRecursive follows each installed dependency's own list.
+        // VarPackage.InstallRecursive follows each installed dependency's own list, so load can report a
+        // missing package the root never lists. Status must read the same lists to agree with it.
         [Fact]
         public void Missing_dependencies_follow_each_installed_dependency_as_vpb_load_does()
         {
@@ -85,8 +84,8 @@ namespace VPB.Tests
             Assert.Equal(new List<string> { "C.Gone.latest", "D.Gone.1" }, missing);
         }
 
-        // Live: a package vam-mcp's installer had just written to AddonPackages read "missing",
-        // because VPB had not scanned it yet. On disk but not in VPB's index is its own state.
+        // A package just written to AddonPackages from outside VPB is not in VPB's index until the next scan.
+        // On disk but not in the index is its own state, not "missing".
         [Fact]
         public void A_var_in_addonpackages_that_vpb_has_not_scanned_is_unscanned_not_missing()
         {

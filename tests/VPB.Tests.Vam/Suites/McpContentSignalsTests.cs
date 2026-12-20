@@ -293,9 +293,9 @@ namespace VPB.Tests
             }
         }
 
-        // Review B M-2: VaM resolves package entries case-insensitively and GetVarFileEntry strips a leading
+        // VaM resolves package entries case-insensitively and GetVarFileEntry strips a leading
         // '/', so a caller's spelling can differ from VPB's entry. VPB's own hide and use writes key by the
-        // entry (SetHidden, BuildUsageKey); the MCP wrote the caller's spelling.
+        // entry (SetHidden, BuildUsageKey), so the tools must too.
         private const string CanonPath = "Saves/scene/Canon.json";
         private const string CanonRef = Uid + ":/" + CanonPath;
 

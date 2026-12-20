@@ -8,7 +8,7 @@ using Xunit;
 namespace VPB.Tests
 {
     /// <summary>
-    /// Settings (wave 2 part 5): check_settings and change_settings read and change an allow-list of
+    /// Settings: check_settings and change_settings read and change an allow-list of
     /// VPB's settings through the same fields and saves VPB's own settings panel uses.
     /// </summary>
     [Collection(VamCollection.Name)]

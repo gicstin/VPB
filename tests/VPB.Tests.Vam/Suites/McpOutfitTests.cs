@@ -7,7 +7,7 @@ using Xunit;
 namespace VPB.Tests
 {
     /// <summary>
-    /// Outfits (wave 2 part 3): check_outfit lists a look's pieces, what VPB's Replace would take off and
+    /// Outfits: check_outfit lists a look's pieces, what VPB's Replace would take off and
     /// what a person wears; merge_outfit merges picked pieces with VPB's Merge Outfit and undoes it.
     /// </summary>
     [Collection(VamCollection.Name)]
@@ -75,7 +75,7 @@ namespace VPB.Tests
             JSONNode r = Ok(MergeTool, "{\"mode\":\"merge\",\"atom\":\"Person\",\"look\":\"" + Look + "\",\"items\":[\"" + Dress + "\",\"" + VpbImport.MergeOutfitSkinUid + "\"]}");
             Assert.True(_lookCaptured);
             Assert.Contains("skin", r["undo"].Value);
-            // Final review N7: VPB's fuller snapshot also puts back morphs and scale; the texts say so.
+            // VPB's fuller snapshot also puts back morphs and scale; the texts say so.
             Assert.Contains("morphs", r["undo"].Value);
             JSONNode u = Ok(MergeTool, "{\"mode\":\"undo\",\"atom\":\"Person\"}");
             Assert.Equal(1, _lookUndone);
@@ -242,7 +242,7 @@ namespace VPB.Tests
         [Fact]
         public void Undo_is_refused_once_the_person_is_not_the_one_merged_onto()
         {
-            // Review W2 #2: a scene load makes a new 'Person'; the old clothing must not land on it.
+            // A scene load makes a new 'Person'; the old clothing must not land on it.
             Ok(VpbMcpOutfit.MergeTool, "{\"mode\":\"merge\",\"atom\":\"Person\",\"look\":\"" + Look + "\"}");
             _identity = new object();
             VamMcpTools.Result u = Call(VpbMcpOutfit.MergeTool, "{\"mode\":\"undo\",\"atom\":\"Person\"}");

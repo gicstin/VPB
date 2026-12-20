@@ -418,7 +418,7 @@ namespace VPB.Tests
             throw new InvalidOperationException("boom");
         }
 
-        // ---- what the import added (review C1) ----
+        // ---- what the import added ----
 
         [Fact]
         public void An_atom_someone_else_adds_during_the_import_is_never_undone()
@@ -434,7 +434,7 @@ namespace VPB.Tests
         [Fact]
         public void An_atom_the_user_makes_under_a_name_vpb_meant_to_use_is_never_undone()
         {
-            // Final review N2: VPB picks its live ids before spawning; the user's 'Toy' arrives first.
+            // VPB picks its live ids before spawning; the user's 'Toy' arrives first.
             _duringImport = () => _live.Add("Toy");
             VamMcpTools.Result r = Import("\"mode\":\"import_atoms\",\"from\":\"Anna\",\"to\":\"Person\"");
             Assert.Equal(new[] { "Lamp#2" }, Sorted(r.Content["added"]));
@@ -487,7 +487,7 @@ namespace VPB.Tests
             Assert.Equal("error", Call("{\"mode\":\"undo_atoms\"}").Status);
         }
 
-        // ---- review C minors ----
+        // ---- skipped, refused and failed imports ----
 
         [Fact]
         public void A_from_that_is_not_a_donor_person_is_refused()
@@ -516,7 +516,7 @@ namespace VPB.Tests
         [Fact]
         public void An_atom_vpb_counts_as_already_in_the_scene_by_a_numbered_copy_is_skipped()
         {
-            // Final review N3: VPB's AtomAlreadyInScene also counts a live 'Room#2'; the exact id is not live.
+            // VPB's AtomAlreadyInScene also counts a live 'Room#2'; the exact id is not live.
             _collides.Add("Room");
             VamMcpTools.Result r = Import("\"mode\":\"import_atoms\",\"atoms\":[\"Room\"]");
             Assert.Equal("error", r.Status);
@@ -528,7 +528,7 @@ namespace VPB.Tests
         [Fact]
         public void A_remap_for_a_reference_vpb_resolves_itself_says_so()
         {
-            // Final review N5: 'Auto1' first appears in pass 2 and needs no choice; VPB maps it on its own.
+            // 'Auto1' first appears in pass 2 and needs no choice; VPB maps it on its own.
             _refsFor = ids => ids.Contains("Chain1")
                 ? new List<SceneAtomImporter.BrokenUidRef> { Row("Auto1", "Person", false) }
                 : new List<SceneAtomImporter.BrokenUidRef> { Row("Chain1", null, true) };
@@ -626,7 +626,7 @@ namespace VPB.Tests
         [Fact]
         public void Every_vpb_job_tool_marks_its_quick_modes_instant_and_undo_is_one()
         {
-            // Review C M8: the toolkit refuses a Job tool's call while any job runs, unless the call is instant.
+            // The toolkit refuses a Job tool's call while any job runs, unless the call is instant.
             // This checks VPB's side (which calls are instant); the toolkit's side (an instant call answers beside
             // a running job, which keeps its slot) is tested with the toolkit in vam-mcp's
             // tests/csharp-plugin/VamMcpToolsTests.cs, which can host it (VPB's tests cannot make a MonoBehaviour).

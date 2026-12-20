@@ -41,11 +41,11 @@ namespace VPB.Tests
         [Fact]
         public void Scene_load_total_line_is_byte_identical()
         {
-            // The line as VPB's session log holds it (BepInEx/VPB/logs): vam-mcp's
+            // The line as VPB's session log holds it: vam-mcp's
             // vam_adapter_vpb_load_stats parses this line, so its bytes must never change.
             Assert.Equal(
-                "SCENE_LOAD_TOTAL AutoEnd.NotLoading+ImagesIdleWindow | Saves/scene/Example.json | 16837.04ms",
-                LogUtil.FormatSceneLoadTotal("AutoEnd.NotLoading+ImagesIdleWindow", "Saves/scene/Example.json", 16837.04));
+                "SCENE_LOAD_TOTAL AutoEnd.NotLoading+ImagesIdleWindow | Saves/scene/ClothTest.json | 16837.04ms",
+                LogUtil.FormatSceneLoadTotal("AutoEnd.NotLoading+ImagesIdleWindow", "Saves/scene/ClothTest.json", 16837.04));
         }
 
         [Fact]
@@ -87,7 +87,7 @@ namespace VPB.Tests
             }
         }
 
-        // Review A M11: the fake "y.json" record must not outlive the test that published it.
+        // The fake "y.json" record must not outlive the test that published it.
         [Fact]
         public void Publishing_test_leaves_no_scene_load_record_behind()
         {
@@ -147,7 +147,7 @@ namespace VPB.Tests
         [Fact]
         public void Mono_heap_is_absent_when_unity_cannot_read_it()
         {
-            // Release players return 0 from Profiler.GetMonoUsedSizeLong (seen live).
+            // Release players return 0 from Profiler.GetMonoUsedSizeLong.
             var s = new VpbPerfTelemetry.Snapshot();
             s.valid = true;
             s.managedHeap = 100;

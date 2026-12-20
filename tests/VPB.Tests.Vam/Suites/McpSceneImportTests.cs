@@ -7,7 +7,7 @@ using Xunit;
 namespace VPB.Tests
 {
     /// <summary>
-    /// Donor-scene import (wave 2 part 6): import_from_scene lists a scene's people and applies a donor
+    /// Donor-scene import: import_from_scene lists a scene's people and applies a donor
     /// Person's parts to a person in the open scene through VPB's own import apply, pose last.
     /// </summary>
     [Collection(VamCollection.Name)]
@@ -128,7 +128,7 @@ namespace VPB.Tests
         [Fact]
         public void A_part_the_donor_does_not_have_is_skipped_as_vpbs_sidebar_skips_it()
         {
-            // Review W2 #1: Person_2 wears nothing; applying its empty clothing in Replace mode would
+            // Person_2 wears nothing; applying its empty clothing in Replace mode would
             // strip the target, which VPB's sidebar never does (it greys out a type the donor lacks).
             JSONNode r = Ok("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Person_2\",\"to\":\"Person\",\"parts\":[\"clothing\",\"appearance\"]}");
             Assert.Equal(new[] { "Appearance" }, _applied.ToArray());
@@ -150,7 +150,7 @@ namespace VPB.Tests
         [Fact]
         public void Undo_is_refused_once_the_person_is_not_the_one_imported_onto()
         {
-            // Review W2 #2: a scene load makes a new 'Person'; the old snapshot must not land on it.
+            // A scene load makes a new 'Person'; the old snapshot must not land on it.
             Ok("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Anna\",\"to\":\"Person\",\"parts\":[\"hair\"]}");
             _identity = new object();
             VamMcpTools.Result u = Call("{\"mode\":\"undo\",\"to\":\"Person\"}");
@@ -282,7 +282,7 @@ namespace VPB.Tests
         [Fact]
         public void The_donor_scene_is_parsed_on_a_worker_not_on_vams_main_thread()
         {
-            // Review W2 minor 11: a multi-MB scene parsed in one call stalls VaM; VPB's sidebar parses it on a
+            // A multi-MB scene parsed in one call stalls VaM; VPB's sidebar parses it on a
             // thread-pool worker, so the tool does too and answers once it is parsed.
             var held = new List<Action>();
             VpbMcpWorker.Start = work => held.Add(work);

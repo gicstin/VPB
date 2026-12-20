@@ -8,11 +8,11 @@ using VamMcpToolkit;
 namespace VPB
 {
     /// <summary>
-    /// Donor-scene import (wave 2 part 6): import_from_scene runs VPB's import sidebar Apply without its UI.
+    /// Donor-scene import: import_from_scene runs VPB's import sidebar Apply without its UI.
     /// Each part gets a fresh copy of the donor atom (<see cref="DonorPreset"/>, built as the sidebar builds it) and
     /// goes through the sidebar's own prepare and apply (GalleryPanel.ApplyImportSlice); pose waits until the person settles,
-    /// as the sidebar does. Other atoms and linked CUAs are not imported (the sidebar's remap dialog is a
-    /// person's decision and deleting the target's CUAs is destructive).
+    /// as the sidebar does. Other atoms and linked CUAs have their own modes (VpbMcpSceneAtoms); the target's CUAs
+    /// are never deleted.
     /// </summary>
     internal static class VpbMcpSceneImport
     {

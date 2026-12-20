@@ -277,9 +277,9 @@ namespace VPB.Tests
             }
         }
 
-        // Review B I-6: VaM resolves package entries case-insensitively, but VPB's tag rows match pkg_uid and
-        // internal_path exactly and VPB keys them by its entry's own uid and path. A caller's other spelling
-        // made a second row VPB's grid never shows.
+        // VaM resolves package entries case-insensitively, but VPB's tag rows match pkg_uid and
+        // internal_path exactly and VPB keys them by its entry's own uid and path. A row under
+        // another spelling is one VPB's grid never shows.
         private sealed class EntrySource : IDisposable
         {
             private readonly Func<string, FileEntry> _previous = VpbMcpTagTools.ResolveItemEntry;
@@ -329,7 +329,7 @@ namespace VPB.Tests
             }
         }
 
-        // Review B M-7: a read-back that fails after the write must say the write may have landed.
+        // A read-back that fails after the write must say the write may have landed.
         [Theory]
         [InlineData("add_tags")]
         [InlineData("remove_tags")]
@@ -356,7 +356,7 @@ namespace VPB.Tests
             }
         }
 
-        // Review B M-3: VPB's merge gives a target with no category the sources' shared one
+        // VPB's merge gives a target with no category the sources' shared one
         // (CarryGalleryUserTagCategory); the result must say so and the rebuild must undo it.
         [Fact]
         public void MergingIntoATagWithNoCategoryReportsTheCategoryVpbGaveIt()
@@ -426,7 +426,7 @@ namespace VPB.Tests
                     if (arg.Name == "into") Assert.Contains("shared", arg.Description);
         }
 
-        // Review B M-9: a panel still EXCLUDING a deleted or renamed tag filters on it too.
+        // A panel still EXCLUDING a deleted or renamed tag filters on it too.
         private static GalleryPanel PanelFiltering(string[] included, string[] excluded)
         {
             // Unity objects cannot be constructed outside the engine; the tag sets are plain fields.
@@ -458,7 +458,7 @@ namespace VPB.Tests
             Assert.Null(VpbMcpTagStore.StaleRow(0, neither.McpActiveFiltersAmong(gone), neither.McpExcludedFiltersAmong(gone)));
         }
 
-        // Review B M-10: create_tag_category takes only #RRGGBB, so a rebuild must not tell it to take another.
+        // create_tag_category takes only #RRGGBB, so a rebuild must not tell it to take another.
         [Fact]
         public void DeletingACategoryWhoseColourIsNotHexSaysWhereToRestoreIt()
         {
@@ -562,7 +562,7 @@ namespace VPB.Tests
             }
         }
 
-        // ---- Review B I-3: rebuild data past the cap ----
+        // ---- Rebuild data past the cap ----
 
         private sealed class RebuildFiles : IDisposable
         {
@@ -671,7 +671,7 @@ namespace VPB.Tests
             }
         }
 
-        // ---- Review B I-4: the hub passes on only ~1000 characters of an error ----
+        // ---- The hub passes on only ~1000 characters of an error ----
 
         [Fact]
         public void AFailureStateIsShortAndPutsItsStatusFieldsFirst()
@@ -701,7 +701,7 @@ namespace VPB.Tests
         [Fact]
         public void ACappedFailureLeavesRoomForTheModeLabelWithinTheHubsCut()
         {
-            // Final review N9: VpbMcpModeTool prefixes "<tool> (mode '<mode>'): " (about 35 characters) to the
+            // VpbMcpModeTool prefixes "<tool> (mode '<mode>'): " (about 35 characters) to the
             // capped text; the hub then cuts at about 1000, so the cap leaves that room and the "..." shows.
             var state = new JSONClass();
             state["note"] = new string('x', 3000);

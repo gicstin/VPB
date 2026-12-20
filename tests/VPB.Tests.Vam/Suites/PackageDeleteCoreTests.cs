@@ -119,7 +119,7 @@ namespace VPB.Tests
                     new HashSet<string> { "A.Locked.1", "A.Scene.1", "Nobody.None.1", "A.Used.1", "A.Deps.1", "A.Auto.1", "A.Gone.1" },
                     "A.Scene.1", new HashSet<string> { "A.Used.1" },
                     blocked, warned, toDelete);
-                // Review A M12: every string the toolbox shows, as VPB wrote it before the extraction (d251f3eb).
+                // Every string the toolbox shows when a delete is refused or warned about.
                 Assert.Contains("A.Locked.1.var (locked)", blocked);
                 Assert.Contains("Nobody.None.1.var (file not found)", blocked);
                 Assert.Contains("A.Gone.1.var (already in DeletedPackages)", blocked);

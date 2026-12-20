@@ -7,7 +7,7 @@ using VamMcpToolkit;
 namespace VPB
 {
     /// <summary>
-    /// VPB settings (wave 2 part 5): check_settings and change_settings over an allow-list of settings a user
+    /// VPB settings: check_settings and change_settings over an allow-list of settings a user
     /// changes, each read and written the way VPB's own settings panel does (the same field, the same clamp,
     /// the same save). Not a generic editor: key bindings, the startup scene, dependency forcing, VaM-internals
     /// patches and the setting that decides whether compression deletes files stay in VPB's panel.

@@ -40,7 +40,7 @@ namespace VPB.Tests
         [Fact]
         public void A_worker_started_before_a_reset_never_publishes_its_result()
         {
-            // Review W2 minor 12: the old worker must not see the new Poll's running flag as its own.
+            // The old worker must not see the new Poll's running flag as its own.
             var b = Make(0);
             Assert.Null(Poll(b));
             Action stale = _held[0];

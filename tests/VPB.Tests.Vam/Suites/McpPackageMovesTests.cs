@@ -117,7 +117,7 @@ namespace VPB.Tests
             }
         }
 
-        // Review A M9: a VaM refresh that starts mid-job stops the moves (delete, unload and restore refuse
+        // A VaM refresh that starts mid-job stops the moves (delete, unload and restore refuse
         // during one); what moved is reported and the rest is named.
         [Fact]
         public void Load_stops_when_vam_starts_refreshing_mid_job()
@@ -140,8 +140,8 @@ namespace VPB.Tests
             }
         }
 
-        // Seen live: with VPB's scan whitelist on, a loaded package sits in AddonPackages but VaM never
-        // registers it, and the result read like success. VPB's own load does the same; the result says so.
+        // With VPB's scan whitelist on, a loaded package sits in AddonPackages but VaM does not register it.
+        // VPB's own load does the same; the result says so instead of reading like success.
         [Fact]
         public void Load_names_moved_packages_the_scan_whitelist_keeps_from_vam()
         {
@@ -385,7 +385,7 @@ namespace VPB.Tests
             }
         }
 
-        // Review A M10: VPB moves an auto-install package back into AddonPackages at the next start, so
+        // VPB moves an auto-install package back into AddonPackages at the next start, so
         // the unload does not stick; the reply says so, as delete's warnings do.
         [Fact]
         public void Unload_warns_when_the_package_is_marked_for_auto_install()
@@ -437,7 +437,7 @@ namespace VPB.Tests
             }
         }
 
-        // Review A M5: VPB's whitelist save logs and swallows a failure; the reply must not say saved.
+        // VPB's whitelist save logs and swallows a failure; the reply must not say saved.
         [Fact]
         public void Whitelist_says_when_vpb_could_not_save_it()
         {

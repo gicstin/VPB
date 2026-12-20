@@ -115,7 +115,7 @@ namespace VPB
         private long cleanupCandidatesCachedScanClockBinary = long.MinValue;
         private readonly Dictionary<string, CleanupCandidate> cleanupCandidateByPath =
             new Dictionary<string, CleanupCandidate>(StringComparer.OrdinalIgnoreCase);
-        // Static: the toolbox and the MCP tools share one scanner and one hash cache (wave 2 part 1b).
+        // Static: the toolbox and the MCP tools share one scanner and one hash cache.
         private static readonly Dictionary<string, CleanupHashCacheEntry> cleanupHashCacheByPath =
             new Dictionary<string, CleanupHashCacheEntry>(StringComparer.OrdinalIgnoreCase);
 

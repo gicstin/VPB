@@ -268,7 +268,7 @@ namespace VPB.Tests
         [Fact]
         public void Cleanup_apply_never_moves_a_file_excluded_after_the_scan()
         {
-            // Review W2 #6: the scan is kept until VaM's packages refresh; an Exclude tag added in VPB's
+            // The scan is kept until VaM's packages refresh; an Exclude tag added in VPB's
             // cleanup view since must still hold.
             using (var box = new McpPackageDeleteTests.Sandbox())
             {
@@ -284,7 +284,7 @@ namespace VPB.Tests
         [Fact]
         public void The_toolbox_can_tell_a_package_scan_is_already_running()
         {
-            // Review W2 minor 10: the toolbox scans on VaM's main thread; while an MCP worker holds the
+            // The toolbox scans on VaM's main thread; while an MCP worker holds the
             // scan lock it must say so rather than block VaM until the worker finishes.
             var field = typeof(GalleryPanel).GetField("s_VarFileScanLock",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
@@ -306,8 +306,8 @@ namespace VPB.Tests
             Assert.False(GalleryPanel.IsVarCleanupScanRunning());
         }
 
-        // Review A I4: delete skips a package the open scene uses unless force; cleanup moved it with no
-        // check and no warning (an old version a scene pins is the common case).
+        // Cleanup, like delete, skips a package the open scene uses unless force (an old version a scene pins
+        // is the common case).
         [Fact]
         public void Cleanup_apply_skips_what_the_open_scene_uses_unless_force()
         {
@@ -356,7 +356,7 @@ namespace VPB.Tests
             }
         }
 
-        // Review A M8: the gallery purge removes by uid; a duplicate's uid is also its kept, installed
+        // The gallery purge removes by uid; a duplicate's uid is also its kept, installed
         // copy, which must not vanish from the open gallery.
         [Fact]
         public void Cleanup_apply_purges_only_packages_no_longer_installed()
@@ -372,7 +372,7 @@ namespace VPB.Tests
             }
         }
 
-        // Review A M3: between queueing the MCP scan and its worker taking the scan lock, the toolbox
+        // Between queueing the MCP scan and its worker taking the scan lock, the toolbox
         // must still see a scan coming, or its main-thread scan and the worker block each other.
         [Fact]
         public void The_toolbox_sees_an_mcp_scan_that_is_queued_but_not_yet_running()
