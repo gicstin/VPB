@@ -5,11 +5,6 @@ using VamMcpToolkit;
 
 namespace VPB
 {
-    /// <summary>
-    /// One VPB tool made of modes: the 'mode' argument picks one, each mode takes only its own
-    /// arguments, and every error names the tool and the mode. Every VPB tool declares through this
-    /// so the rules (and their wording) are the same everywhere.
-    /// </summary>
     internal sealed class VpbMcpModeTool
     {
         internal sealed class Mode
@@ -18,7 +13,6 @@ namespace VPB
             public readonly string[] Required;
             public readonly string[] Optional;
             public readonly Func<VamMcpTools.Args, VamMcpTools.Result> Run;
-            /// <summary>Set for a mode that takes more than a frame (network, a file move); Run is then null.</summary>
             public readonly Func<VamMcpTools.Args, VamMcpTools.Job> Start;
 
             public Mode(string name, string[] required, string[] optional, Func<VamMcpTools.Args, VamMcpTools.Result> run)
@@ -38,7 +32,6 @@ namespace VPB
             }
         }
 
-        /// <summary>A finished result handed back on the job's first step.</summary>
         internal sealed class DoneJob : VamMcpTools.Job
         {
             private readonly VamMcpTools.Result m_Result;
@@ -46,7 +39,6 @@ namespace VPB
             public override VamMcpTools.Result Step() { return m_Result; }
         }
 
-        /// <summary>Runs a mode's job and labels its error the way an instant mode's is labelled.</summary>
         private sealed class LabelledJob : VamMcpTools.Job
         {
             private readonly VamMcpTools.Job m_Inner;
@@ -93,10 +85,8 @@ namespace VPB
             if (outputSchema != null) tool.Output(outputSchema);
             bool anyJob = false;
             foreach (Mode m in m_Modes) if (m.Start != null) anyJob = true;
-            // The toolkit takes a Handler or a Job per tool, not both: a tool with any slow mode is a
-            // Job, and its instant modes finish on the first step.
-            // Its instant modes (a reader, an undo, any refusal) answer at once even while another VPB job
-            // runs; only a slow mode waits for the toolkit's one job slot.
+            // The toolkit takes a Handler or a Job per tool, not both: a tool with any slow mode is a Job, and its instant modes finish on the first step.
+            // Instant modes (a reader, an undo, any refusal) answer at once even while another VPB job runs; only a slow mode waits for the one job slot.
             if (anyJob)
                 tool.Job(delegate(VamMcpTools.Args a) { return StartJob(a); })
                     .InstantWhen(delegate(VamMcpTools.Args a)
@@ -107,7 +97,6 @@ namespace VPB
             else tool.Handler(delegate(VamMcpTools.Args a) { return Run(a); });
         }
 
-        /// <summary>The job for one call: a slow mode's own, or an instant mode's result on step one.</summary>
         internal VamMcpTools.Job StartJob(VamMcpTools.Args a)
         {
             string mode = a.Str("mode");
@@ -123,7 +112,6 @@ namespace VPB
             return new LabelledJob(job, label);
         }
 
-        /// <summary>Steps a call's job to its end, as the toolkit's Tick() would (tests and callers off the frame loop).</summary>
         internal VamMcpTools.Result RunToEnd(VamMcpTools.Args a)
         {
             VamMcpTools.Job job = StartJob(a);

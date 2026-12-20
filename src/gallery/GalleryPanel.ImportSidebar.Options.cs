@@ -1803,8 +1803,7 @@ namespace VPB
                 importSidebarSourceTypeCounts[kv.Key] = kv.Value;
         }
 
-        /// <summary>How many clothing items, hair items, morphs and plugins a source person's storables hold;
-        /// a type counted 0 is one the import sidebar greys out (types not counted here are always available).</summary>
+        /// <summary>A type counted 0 is greyed out in the sidebar; a type not counted here is always available.</summary>
         internal static Dictionary<VpbResourceType, int> CountPersonDerivedTypes(JSONArray storables)
         {
             int clothing = 0, hair = 0, morphs = 0, plugins = 0;
@@ -2220,8 +2219,6 @@ namespace VPB
                 SidebarSliceOptions(selectedSlice == null));
         }
 
-        /// <summary>The sidebar's current options, as <see cref="PrepareImportSlice"/> and
-        /// <see cref="ApplyPreparedImport"/> take them.</summary>
         private ImportSliceOptions SidebarSliceOptions(bool wholeSelection)
         {
             return new ImportSliceOptions
@@ -2241,33 +2238,23 @@ namespace VPB
             };
         }
 
-        /// <summary>The import sidebar's options for one part, so the sidebar and VPB's MCP import share one
-        /// prepare and one apply. The defaults are the sidebar's own.</summary>
         internal sealed class ImportSliceOptions
         {
             public ClothingApplyMode AppearanceMode = ClothingApplyMode.Replace;
             public bool MergeClothingOrHair;
-            /// <summary>Clothing replace keeps the target's non-real items (the sidebar's "only replace real clothing").</summary>
             public bool OnlyReplaceRealClothing = true;
             public bool OnlySuppressRealClothing = true;
             public SubToggleOptions SubToggles = SubToggleOptions.AllOn();
-            /// <summary>Plugin keys to import; null imports every plugin of the source.</summary>
             public ICollection<string> PluginKeys;
             public bool ClearExistingPlugins;
             public bool MigratePluginUIDs;
             public string SourceAtomId;
             public bool SuppressScale;
-            /// <summary>The source is a scene (not a preset), which is when an Appearance import may delete CUAs.</summary>
             public bool SceneSource = true;
-            /// <summary>Deletes the target's linked CUAs after an Appearance import; null keeps them.</summary>
             public Action<Atom> DeleteTargetCUAs;
         }
 
-        /// <summary>
-        /// Applies one part of a source Person (presetJSON, a fresh copy) to the target as the sidebar's Import does:
-        /// prepare it, load what it needs, fix its package paths, apply. A pose is the caller's to time; the
-        /// sidebar applies it once the person has settled.
-        /// </summary>
+        /// <summary>A pose is not applied here: the caller times it (the sidebar waits for the person to settle).</summary>
         internal static void ApplyImportSlice(VpbResourceType type, JSONClass presetJSON, FileEntry source,
             Atom target, string sourceHostUid, ImportSliceOptions o)
         {
@@ -2284,7 +2271,6 @@ namespace VPB
             ApplyPreparedImport(prepared, source, target, sourceHostUid, o);
         }
 
-        /// <summary>What a batch of prepared parts needs loaded before it applies.</summary>
         private sealed class ImportNeeds
         {
             internal readonly JSONArray Dependencies = new JSONArray();

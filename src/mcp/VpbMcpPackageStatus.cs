@@ -4,14 +4,9 @@ using SimpleJSON;
 
 namespace VPB
 {
-    /// <summary>Where one package is and what VaM and VPB make of it.</summary>
     internal sealed class PackageStatus
     {
         public string Package;
-        /// <summary>
-        /// addon (AddonPackages, VaM scans it), library (AllPackages, loaded on demand), unscanned (a .var in
-        /// AddonPackages that VPB has not scanned yet) or missing.
-        /// </summary>
         public string Location;
         public bool ScanExcluded;
         public bool RegisteredInVam;
@@ -19,46 +14,29 @@ namespace VPB
         public bool RecentFailure;
         public bool Locked;
         public bool Hidden;
-        /// <summary>On VPB's AutoInstall list: moved into AddonPackages at the next VaM start.</summary>
         public bool AutoInstall;
         public int Dependents;
         public List<string> MissingDependencies = new List<string>();
     }
 
-    /// <summary>
-    /// check_packages' sources, each injectable so the shaping is tested without a library, and its
-    /// shaping. Every default wraps VPB's own call.
-    /// </summary>
     internal static class VpbMcpPackageStatus
     {
         internal static Func<string, PackageStatus> Status = LiveStatus;
 
-        /// <summary>Every package a scene needs, its own included; null when VPB has no such scene.</summary>
         internal static Func<string, List<string>> SceneClosure = LiveSceneClosure;
 
-        /// <summary>The packages that need this one, directly or not; null when VPB knows none.</summary>
         internal static Func<string, HashSet<string>> Dependents = LiveDependents;
 
-        /// <summary>The library's missing dependencies, as VPB's own Hub "missing" panel lists them.</summary>
         internal static Func<List<string>> MissingNames = LiveMissingNames;
 
-        /// <summary>Each installed package group with its newest installed version, by name.</summary>
         internal static Func<List<KeyValuePair<string, int>>> InstalledGroups = LiveInstalledGroups;
 
-        /// <summary>Whether the package is on disk at all (status location is not missing).</summary>
         internal static Func<string, bool> Installed = uid => FileManager.GetPackage(uid, false) != null || InAddonFolder(uid);
 
-        /// <summary>
-        /// Whether a .var for the package sits directly in AddonPackages, where vam-mcp's installer (or a
-        /// copy by hand) writes it. VPB's index only takes such a file in at its next full scan.
-        /// </summary>
+        /// <summary>VPB's index only takes such a file in at its next full scan.</summary>
         internal static Func<string, bool> InAddonFolder = uid =>
             !string.IsNullOrEmpty(uid) && System.IO.File.Exists(System.IO.Path.Combine("AddonPackages", uid + ".var"));
 
-        /// <summary>
-        /// addon or library from the path VPB indexed; with no indexed path, unscanned when the file is in
-        /// AddonPackages anyway, else missing.
-        /// </summary>
         internal static string LocationOf(string indexedPath, bool inAddonFolder)
         {
             if (indexedPath == null) return inAddonFolder ? "unscanned" : "missing";
@@ -66,12 +44,7 @@ namespace VPB
                 ? "addon" : "library";
         }
 
-        /// <summary>
-        /// Every dependency reference in the package's graph that resolves to no installed package, read the
-        /// way <see cref="VarPackage.InstallRecursive()"/> walks it: each dependency's own list, through
-        /// every installed package it reaches. <paramref name="resolve"/> maps (dependency, referrer) to the
-        /// installed uid or null.
-        /// </summary>
+        /// <summary>Read the way <see cref="VarPackage.InstallRecursive()"/> walks it. <paramref name="resolve"/> maps (dependency, referrer) to the installed uid or null.</summary>
         internal static List<string> MissingInGraph(string root, Func<string, IEnumerable<string>> dependenciesOf,
             Func<string, string, string> resolve)
         {
@@ -121,7 +94,6 @@ namespace VPB
         private static int _snapshotFrame = -1;
         private static OnDemandSnapshot _snapshot;
 
-        /// <summary>VPB's on-demand loader state, read once per frame (a seam: the frame clock is Unity's).</summary>
         internal static Func<OnDemandSnapshot> OnDemandState = Snapshot;
 
         private static OnDemandSnapshot Snapshot()
@@ -137,7 +109,6 @@ namespace VPB
 
         internal static Func<bool> HubOn =() => HubBrowse.singleton != null && HubBrowse.singleton.HubEnabled;
 
-        /// <summary>VPB's batched Hub findPackages; calls back once with what the Hub knows.</summary>
         internal static Action<List<string>, Action<Dictionary<string, JSONClass>>> HubFind = delegate(
             List<string> names, Action<Dictionary<string, JSONClass>> done)
         {
@@ -174,7 +145,6 @@ namespace VPB
         /// <summary>VPB's recursive dependency read. NOTE: it clears the set it is given first.</summary>
         internal static Func<string, HashSet<string>, bool> ReadDependencies = VpbLocalDatabase.TryReadRecursiveDependencyUids;
 
-        /// <summary>Adds the package and its recursive dependencies to <paramref name="into"/>.</summary>
         internal static void AddWithDependencies(string uid, HashSet<string> into)
         {
             into.Add(uid);
@@ -232,7 +202,6 @@ namespace VPB
             return o;
         }
 
-        /// <summary>The version a findPackages row names: latest_version, then version, then the filename's.</summary>
         internal static int HubVersion(JSONClass row)
         {
             if (row == null) return -1;

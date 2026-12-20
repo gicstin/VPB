@@ -299,7 +299,6 @@ namespace VPB
             }
         }
 
-        /// <summary>Static so the MCP cache_textures tool runs the same batch (host: any active MonoBehaviour).</summary>
         internal static IEnumerator TboxCacheTexturesMultiBatchCoroutine(MonoBehaviour host, List<string> scenePaths, List<string> packagePaths)
         {
             int total = 0;
@@ -377,7 +376,6 @@ namespace VPB
             }
         }
 
-        /// <summary>Static so the MCP purge_cache tool runs the same batch (host: any active MonoBehaviour).</summary>
         internal static IEnumerator TboxPurgeTexturesMultiBatchCoroutine(MonoBehaviour host, List<string> scenePaths, List<string> packagePaths)
         {
             int total = 0;

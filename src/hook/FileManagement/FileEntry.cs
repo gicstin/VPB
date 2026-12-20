@@ -115,7 +115,6 @@ namespace VPB
 			SetAutoInstallKey(key, b);
 		}
 
-		/// <summary>Adds or removes one key in AutoInstall.txt; needs no entry, so a gone file's key can be cleared.</summary>
 		public static void SetAutoInstallKey(string key, bool b)
 		{
 			if (b)

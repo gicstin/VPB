@@ -5,11 +5,6 @@ using VamMcpToolkit;
 
 namespace VPB
 {
-    /// <summary>
-    /// check_packages: where packages are, what VaM sees, what a scene needs, and (through VPB's Hub
-    /// client) what is missing or outdated. The Hub modes are Jobs that page the library, so a big
-    /// library is never one unbounded call.
-    /// </summary>
     internal static class VpbMcpPackages
     {
         internal const string CheckTool = "check_packages";
@@ -17,7 +12,6 @@ namespace VPB
         internal const int DefaultLimit = 25;
         private const int MaxLimit = 100;
 
-        /// <summary>Frames a Hub page may wait for its answer before the call returns what it has.</summary>
         internal const int HubWaitSteps = 200;
 
         private static readonly string[] None = VpbMcpModeTool.None;
@@ -84,7 +78,6 @@ namespace VPB
             M("cleanup", new[] { "files" }, new[] { "force" }, VpbMcpPackageCleanup.Apply),
         }, DeleteArgs, DeleteValueProblem);
 
-        /// <summary>One delete_packages call (tests).</summary>
         internal static VamMcpTools.Result RunDelete(VamMcpTools.Args a) { return DeletePackages.Run(a); }
 
         private static int DeleteArgType(string arg)
@@ -117,10 +110,8 @@ namespace VPB
 
         internal static void Declare(VamMcpTools tools) { Declare(tools.Tool); }
 
-        /// <summary>One load_packages call (tests).</summary>
         internal static VamMcpTools.Result RunLoad(VamMcpTools.Args a) { return LoadPackages.Run(a); }
 
-        /// <summary>One load_packages call as the hub runs it, a frame per Step (tests).</summary>
         internal static VamMcpTools.Job StartLoad(VamMcpTools.Args a) { return LoadPackages.StartJob(a); }
 
         private static int LoadArgType(string arg)
@@ -174,8 +165,7 @@ namespace VPB
             }
         }
 
-        /// <summary>The toolkit runs one slow Job at a time for the whole plugin (VamMcpTools.StartJob); a mode
-        /// tool's instant modes answer beside it (InstantWhen).</summary>
+        /// <summary>The toolkit runs one slow Job at a time for the whole plugin (VamMcpTools.StartJob); a mode tool's instant modes answer beside it (InstantWhen).</summary>
         internal const string OneJob = "One slow VPB call runs at a time (a Hub check, a scan, a load, a quality "
             + "change); other slow calls answer busy until it ends, the rest answer at once.";
 
@@ -224,7 +214,6 @@ namespace VPB
                 DeleteArgType, DeleteArgDescription, OutputSchemaOf(DeleteTool));
         }
 
-        /// <summary>One call stepped to its end (tests; the live path is the toolkit's Tick()).</summary>
         internal static VamMcpTools.Result RunToEnd(VamMcpTools.Args a) { return Check.RunToEnd(a); }
 
         private static int ArgType(string arg)
@@ -287,7 +276,6 @@ namespace VPB
 
         internal static int Limit(VamMcpTools.Args a) { return a.Has("limit") ? a.Int("limit") : DefaultLimit; }
 
-        /// <summary>total, offset, limit and (when more remain) nextOffset.</summary>
         internal static void Paging(JSONClass c, int total, int offset, int limit)
         {
             c["total"].AsInt = total;
@@ -377,11 +365,7 @@ namespace VPB
             return a;
         }
 
-        /// <summary>
-        /// One page of missing or outdated, checked against the Hub. Step one asks VPB's Hub client for
-        /// the page's names; later steps only look for the answer. If it has not come within
-        /// HubWaitSteps frames the call returns the local page with pending:true (call again).
-        /// </summary>
+        /// <summary>Step one asks VPB's Hub client for the page's names; later steps only look for the answer. After HubWaitSteps frames the call returns the local page with pending:true.</summary>
         private sealed class HubPageJob : VamMcpTools.Job
         {
             private readonly bool m_Outdated;

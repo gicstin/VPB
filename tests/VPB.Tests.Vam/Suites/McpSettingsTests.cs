@@ -7,10 +7,6 @@ using Xunit;
 
 namespace VPB.Tests
 {
-    /// <summary>
-    /// Settings: check_settings and change_settings read and change an allow-list of
-    /// VPB's settings through the same fields and saves VPB's own settings panel uses.
-    /// </summary>
     [Collection(VamCollection.Name)]
     public class McpSettingsTests : IDisposable
     {
@@ -142,8 +138,6 @@ namespace VPB.Tests
         [Fact]
         public void Values_are_typed_so_vam_mcp_sends_booleans_and_numbers_not_strings()
         {
-            // vam-mcp turns a quoted "false" or "5" into a JSON boolean or number only where the schema
-            // declares that type and not string; an untyped value arrives as a string.
             JSONNode check = JSON.Parse(VpbMcpSettings.OutputSchemaOf(VpbMcpSettings.CheckTool));
             JSONNode row = check["properties"]["settings"]["items"]["properties"];
             foreach (string k in new[] { "value", "default" })

@@ -2443,7 +2443,6 @@ namespace VPB
             return false;
         }
 
-        /// <summary>The members a filter adds to a merge: a merged one its own, any other one.</summary>
         internal static int MergeLeafCount(QuickFilterEntry entry)
         {
             if (entry == null) return 0;

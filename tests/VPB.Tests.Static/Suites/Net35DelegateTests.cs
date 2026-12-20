@@ -7,12 +7,8 @@ using Xunit;
 
 namespace VPB.Tests.Static
 {
-    /// <summary>
-    /// VaM runs VPB on Mono's .NET 3.5 profile, which has Action with at most 4 type arguments and Func with at
-    /// most 5. The test projects compile the same sources against a newer framework, so a six-argument
-    /// Action passes every test and only breaks the Release build against VaM (it happened in
-    /// VpbMcpSceneImport). This keeps that out of src.
-    /// </summary>
+    /// <summary>VaM runs VPB on Mono's .NET 3.5 profile: Action takes at most 4 type arguments, Func at most 5. The test projects compile
+    /// against a newer framework, so a six-argument Action passes every test and only breaks the Release build against VaM.</summary>
     public class Net35DelegateTests
     {
         [Fact]

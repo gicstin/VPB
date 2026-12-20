@@ -6,12 +6,8 @@ using VamMcpToolkit;
 
 namespace VPB
 {
-    /// <summary>
-    /// VPB settings: check_settings and change_settings over an allow-list of settings a user
-    /// changes, each read and written the way VPB's own settings panel does (the same field, the same clamp,
-    /// the same save). Not a generic editor: key bindings, the startup scene, dependency forcing, VaM-internals
-    /// patches and the setting that decides whether compression deletes files stay in VPB's panel.
-    /// </summary>
+    /// <summary>Not a generic editor: key bindings, the startup scene, dependency forcing, VaM-internals patches and the setting that decides
+    /// whether compression deletes files stay in VPB's panel.</summary>
     internal static class VpbMcpSettings
     {
         internal const string CheckTool = "check_settings";
@@ -33,12 +29,9 @@ namespace VPB
             internal string Key, Type, Effect, About;
             internal int Min, Max;
             internal string[] Options;
-            /// <summary>The value as a canonical string, or null when VPB has not loaded it.</summary>
             internal Func<string> Get;
             internal Func<string> Default;
-            /// <summary>Writes a validated canonical value and saves as VPB's panel does.</summary>
             internal Action<string> Set;
-            /// <summary>VPB's own clamp for an int, or null.</summary>
             internal Func<int, int> Clamp;
         }
 
@@ -151,8 +144,7 @@ namespace VPB
                 + "); the rest stay in VPB's settings panel";
         }
 
-        /// <summary>A choice goes under its own string key (name -> "choice", "before" -> "beforeChoice"):
-        /// vam-mcp types a quoted value only where the schema allows numbers or booleans and not strings.</summary>
+        /// <summary>A choice goes under its own string key (name -> "choice", "before" -> "beforeChoice"): vam-mcp types a quoted value only where the schema allows numbers or booleans and not strings.</summary>
         private static void Put(JSONClass c, string name, Setting s, string v)
         {
             if (v == null) return;
@@ -177,7 +169,6 @@ namespace VPB
             return c;
         }
 
-        /// <summary>A canonical value for s from a JSON value, or null with problem set.</summary>
         private static string Parse(Setting s, JSONNode n, out string problem, out string note)
         {
             problem = null;
@@ -285,8 +276,6 @@ namespace VPB
             }
             return Apply(wanted, new Dictionary<Setting, string>());
         }
-
-        // ---- Declarations ----
 
         private static readonly string[] None = new string[0];
 

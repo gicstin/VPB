@@ -7,10 +7,6 @@ using Xunit;
 
 namespace VPB.Tests
 {
-    /// <summary>
-    /// check_packages delete_check / deleted and delete_packages: VPB's own delete rules and mover, with
-    /// nothing ever deleted for good (moves into DeletedPackages; restore puts a file back in the library).
-    /// </summary>
     [Collection(VamCollection.Name)]
     public class McpPackageDeleteTests
     {
@@ -269,7 +265,6 @@ namespace VPB.Tests
             }
         }
 
-        // VPB's cleanup mover stamps a clash as __yyyyMMdd_HHmmss_fff, _fff_N or __<guid>.
         [Theory]
         [InlineData("A.P.1__20261213_101010_123.var")]
         [InlineData("A.P.1__20261213_101010_123_7.var")]
@@ -301,7 +296,6 @@ namespace VPB.Tests
             }
         }
 
-        // A name that is not a package id would land in AllPackages as a file VaM cannot read.
         [Theory]
         [InlineData("JackyCracky.Eve.1_1.var")]
         [InlineData("A.P.1__copy.var")]
@@ -318,19 +312,16 @@ namespace VPB.Tests
             }
         }
 
-        // Assert.Empty((JSONArray)x) binds to Assert.Empty(string) through JSONNode's implicit string
-        // conversion and passes whatever the array holds.
+        // Assert.Empty((JSONArray)x) binds to Assert.Empty(string) through JSONNode's implicit string conversion and passes whatever the array holds.
         [Fact]
         public void No_items_fails_on_a_non_empty_array()
         {
             JSONNode moved = JSON.Parse("{\"moved\":[{\"package\":\"A.P.1\"}]}")["moved"];
-            Assert.Empty((JSONArray)moved);   // the trap: this passes
+            Assert.Empty((JSONArray)moved);
             Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => McpResultCheck.NoItems(moved));
             McpResultCheck.NoItems(JSON.Parse("{\"moved\":[]}")["moved"]);
         }
 
-        // check_packages deleted skips a link inside DeletedPackages; restore must not
-        // follow one either (it would move a file from wherever the link points).
         [Fact]
         public void Restore_refuses_a_file_reached_through_a_link()
         {
@@ -385,7 +376,6 @@ namespace VPB.Tests
             }
         }
 
-        // Only the DeletedPackages guard stops this one: the file exists and its package is not installed.
         [Theory]
         [InlineData("DeletedPackages/../Custom/A.X.1.var")]
         [InlineData("Custom/A.X.1.var")]
@@ -472,8 +462,6 @@ namespace VPB.Tests
             }
         }
 
-        // With VPB's force-latest on for the group, its resolver turns A.B.1 into A.B.5;
-        // auto_install must still mark (and clear) the exact package named, never the newest one.
         [Fact]
         public void Auto_install_marks_the_exact_version_under_force_latest()
         {
@@ -523,8 +511,6 @@ namespace VPB.Tests
             }
         }
 
-        // VPB's dependency resolver falls back to the newest version, so a missing
-        // version must never stand in for an installed one (and dodge that one's lock).
         [Fact]
         public void Delete_never_falls_back_to_another_version()
         {
@@ -558,7 +544,6 @@ namespace VPB.Tests
             }
         }
 
-        // VPB's locked list is case-sensitive; the MCP uses the package's own uid.
         [Fact]
         public void A_case_differing_id_meets_the_lock()
         {
@@ -573,8 +558,6 @@ namespace VPB.Tests
             }
         }
 
-        // A lock stored in another case (an older VPB, a hand edit) still blocks delete, as it
-        // blocks cleanup.
         [Fact]
         public void A_lock_stored_in_another_case_blocks_delete()
         {
@@ -590,7 +573,6 @@ namespace VPB.Tests
             }
         }
 
-        // With delete honouring a lock in any case, unlock must clear one in any case too.
         [Fact]
         public void Unlock_clears_a_lock_stored_in_another_case()
         {
@@ -617,7 +599,6 @@ namespace VPB.Tests
             }
         }
 
-        // An id that is not installed is reported, not counted as changed or unchanged.
         [Fact]
         public void Lock_and_auto_install_report_an_unknown_id()
         {
@@ -633,7 +614,6 @@ namespace VPB.Tests
             }
         }
 
-        // An entry left for a package whose file is gone can still be cleared.
         [Fact]
         public void Unlock_clears_a_lock_on_a_package_no_longer_installed()
         {
@@ -646,7 +626,6 @@ namespace VPB.Tests
             }
         }
 
-        // An old version restores while a newer one is installed (VPB's OldVersions).
         [Fact]
         public void Restore_an_old_version_while_a_newer_one_is_installed()
         {
@@ -661,7 +640,6 @@ namespace VPB.Tests
             }
         }
 
-        // Windows' *.var pattern also matches a longer extension such as .varbak.
         [Fact]
         public void Deleted_lists_only_dot_var_files()
         {
@@ -674,7 +652,6 @@ namespace VPB.Tests
             }
         }
 
-        // The timestamp does not follow the culture's time separator.
         [Fact]
         public void Deleted_modified_is_iso_whatever_the_culture()
         {
@@ -692,7 +669,6 @@ namespace VPB.Tests
             }
         }
 
-        // A package over 2 GB reports its real size.
         [Fact]
         public void Size_over_two_gigabytes_is_not_clamped()
         {
@@ -701,7 +677,6 @@ namespace VPB.Tests
             Assert.Contains("3000000000", o.ToString());
         }
 
-        // A file whose name is not a package id gets no package field.
         [Fact]
         public void Deleted_names_a_package_only_for_a_valid_id()
         {
@@ -714,7 +689,6 @@ namespace VPB.Tests
             }
         }
 
-        // One unreadable subfolder does not fail the whole list.
         [Fact]
         public void Deleted_skips_an_unreadable_folder_and_names_it()
         {
@@ -738,7 +712,6 @@ namespace VPB.Tests
             }
         }
 
-        // A lock VPB could not write to its file is not reported as saved.
         [Fact]
         public void Lock_says_when_vpb_could_not_save_it()
         {
@@ -746,7 +719,7 @@ namespace VPB.Tests
             {
                 box.Stage("A", "P", 1);
                 Action save = VpbMcpPackageDelete.SaveLocks;
-                VpbMcpPackageDelete.SaveLocks = () => { };   // VPB's save failed: it only logs
+                VpbMcpPackageDelete.SaveLocks = () => { };
                 try
                 {
                     JSONNode r = Load("{\"mode\":\"lock\",\"packages\":[\"A.P.1\"]}");
@@ -769,8 +742,6 @@ namespace VPB.Tests
             }
         }
 
-        // VPB logs and swallows a failed write of AutoInstall.txt, so saved reads that file back as well as
-        // autoload_packages.json.
         [Fact]
         public void Auto_install_says_when_vpb_could_not_save_its_auto_install_list()
         {
@@ -785,7 +756,6 @@ namespace VPB.Tests
             }
         }
 
-        // An entry left for a package whose file is gone can still be turned off.
         [Fact]
         public void Auto_install_off_clears_a_package_no_longer_installed()
         {
@@ -802,7 +772,6 @@ namespace VPB.Tests
             }
         }
 
-        // Drives VPB's live status read with a staged AutoInstall entry, so a break in that read fails here.
         [Fact]
         public void Status_reports_auto_install()
         {

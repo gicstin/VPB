@@ -27,7 +27,6 @@ namespace VPB.Tests
             private readonly Func<JSONClass> _snap = VpbMcpPerformance.Snapshot;
             private readonly SceneLoadRecord _lastRecord = LogUtil.LastSceneLoad;
             private readonly SceneLoadRecord _pendingRecord = LogUtil.PendingSceneLoad;
-            // A test notes into a fresh pending record, so VPB's own one is put back untouched.
             public Swap() { LogUtil.RestoreSceneLoadRecords(_lastRecord, new SceneLoadRecord()); }
             public void Dispose()
             {
@@ -81,13 +80,11 @@ namespace VPB.Tests
                 Assert.Equal(1.5, r["phases"]["preNotLoadingSec"].AsDouble, 3);
                 Assert.False(((JSONClass)r).HasKey("none"));
 
-                // The next record starts empty: phases from this load never leak into the next.
                 LogUtil.PublishPendingSceneLoad(before + 2, "Saves/scene/y.json", 10);
                 Assert.Null(LogUtil.LastSceneLoad.Phases);
             }
         }
 
-        // The fake "y.json" record must not outlive the test that published it.
         [Fact]
         public void Publishing_test_leaves_no_scene_load_record_behind()
         {
@@ -130,8 +127,6 @@ namespace VPB.Tests
         [Fact]
         public void An_unknown_frame_rate_is_left_out()
         {
-            // The rate itself is VPB's VpbFrameRate (frames over real time); before its first window
-            // it reads 0, which must not be reported as 0 fps.
             Assert.False(VpbMcpPerformance.SnapshotJson(new JSONClass(), 0f).HasKey("fps"));
         }
 
@@ -147,7 +142,6 @@ namespace VPB.Tests
         [Fact]
         public void Mono_heap_is_absent_when_unity_cannot_read_it()
         {
-            // Release players return 0 from Profiler.GetMonoUsedSizeLong.
             var s = new VpbPerfTelemetry.Snapshot();
             s.valid = true;
             s.managedHeap = 100;
@@ -167,8 +161,6 @@ namespace VPB.Tests
         [Fact]
         public void Measure_maps_declare_their_value_types_so_vam_mcp_returns_numbers()
         {
-            // vam-mcp converts a plugin's string values only where the output schema types them
-            // (output_types.coerce, additionalProperties for a map); untyped, memory came back as "8292634624".
             JSONNode m = JSON.Parse(VpbMcpPerformance.OutputSchemaOf(VpbMcpPerformance.MeasureTool));
             foreach (string k in new[] { "memory", "caches", "queues", "phases", "frames" })
                 Assert.Equal("number", ValueType(m, k));
@@ -206,8 +198,6 @@ namespace VPB.Tests
             Assert.True(((JSONClass)r["loadProfiling"]).HasKey("live"));
         }
 
-        // ---- tune_performance ----
-
         private static VamMcpTools.Result Tune(string json)
         {
             return VpbMcpPerformance.RunTune(new VamMcpTools.Args((JSONClass)JSON.Parse(json)));
@@ -218,10 +208,7 @@ namespace VPB.Tests
             return McpResultCheck.Ok((t, j) => Tune(j), VpbMcpPerformance.OutputSchemaOf, VpbMcpPerformance.TuneTool, json);
         }
 
-        /// <summary>
-        /// Stands in for VpbPerfController when quality mode is ON: the real one applies through a
-        /// coroutine on VPB's MonoBehaviour, which the headless harness has not got.
-        /// </summary>
+        /// <summary>Stands in for VpbPerfController when quality mode is ON: the real one applies through a coroutine on VPB's MonoBehaviour, which the harness has not got.</summary>
         private sealed class FakeQuality : IDisposable
         {
             private readonly Func<bool> _on = VpbMcpPerformance.QualityOn;
@@ -231,7 +218,6 @@ namespace VPB.Tests
             private readonly Action<int, bool> _setStep = VpbMcpPerformance.SetQualityStep;
             private readonly Func<bool> _pending = VpbMcpPerformance.QualityAutoEnablePending;
             private readonly Action<bool> _cancel = VpbMcpPerformance.CancelQualityAutoEnable;
-            /// <summary>VPB will turn the mode on itself once the loaded scene settles.</summary>
             public bool Pending;
             public int Cancels;
             public bool On;
@@ -239,7 +225,6 @@ namespace VPB.Tests
             public int Gen;
             public int Calls;
             public bool LastPersist;
-            /// <summary>Frames (generation reads) before a scheduled apply lands; int.MaxValue = never.</summary>
             public int ApplyAfterReads = 3;
             private bool _applyPending;
             private int _reads;
@@ -260,7 +245,7 @@ namespace VPB.Tests
                     Calls++;
                     LastPersist = persist;
                     if (v && !On) _applyPending = true;
-                    if (!v && On) Gen++; // VPB restores the scene's values inside SetEnabled(false)
+                    if (!v && On) Gen++;
                     On = v;
                 };
                 VpbMcpPerformance.SetQualityStep = (v, persist) =>
@@ -291,8 +276,6 @@ namespace VPB.Tests
             }
         }
 
-        // After a scene load VPB waits for the scene to settle, then turns the mode on and saves its
-        // config. An 'off' in that window used to read as "already off" and then be overridden.
         [Fact]
         public void Off_while_vpb_waits_to_auto_enable_cancels_it()
         {
@@ -307,8 +290,6 @@ namespace VPB.Tests
             }
         }
 
-        // A step-only set while VPB waits to turn the mode on must move the step and leave the
-        // auto-enable alone, as VPB's footer +/- does; it used to cancel it, leaving the mode off.
         [Fact]
         public void Set_step_while_vpb_waits_to_auto_enable_keeps_the_auto_enable()
         {
@@ -339,8 +320,6 @@ namespace VPB.Tests
             }
         }
 
-        // Live: with a ~460 ms stall once a second, successive snapshots read 32, 4, 32, 4 fps while
-        // vam_health averaged 18. VPB counts frames over half a second, so one reading is one window.
         [Fact]
         public void Measure_description_says_fps_is_one_half_second_window()
         {
@@ -352,7 +331,6 @@ namespace VPB.Tests
         [Fact]
         public void Tune_description_says_an_unpersisted_set_lasts_until_the_next_scene_load()
         {
-            // VPB re-reads its saved setting at every full scene load (VpbPerfController.OnSceneLoadStarting).
             string d = VpbMcpPerformance.TuneDescription;
             Assert.Contains("until the next scene load", d);
             Assert.DoesNotContain("quality mode for this session", d);
@@ -363,10 +341,8 @@ namespace VPB.Tests
         [Fact]
         public void Set_without_persist_leaves_vpb_config_untouched()
         {
-            // Covers VPB's own config file and BepInEx settings. VaM's own preferences (render
-            // scale, MSAA, ...) are NOT covered, by design: VPB's global targets write them when
-            // the mode is on, and the result's warning says so. Quality mode is off here, so the
-            // real controller only moves its step.
+            // Covers VPB's own config file and BepInEx settings. VaM's own preferences (render scale, MSAA, ...) are not covered:
+            // VPB's global targets write them when the mode is on, and the result's warning says so.
             using (new TempInstall("tune"))
             {
                 int before = VpbPerfController.StepIndex;

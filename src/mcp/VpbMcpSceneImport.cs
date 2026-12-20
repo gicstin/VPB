@@ -7,13 +7,8 @@ using VamMcpToolkit;
 
 namespace VPB
 {
-    /// <summary>
-    /// Donor-scene import: import_from_scene runs VPB's import sidebar Apply without its UI.
-    /// Each part gets a fresh copy of the donor atom (<see cref="DonorPreset"/>, built as the sidebar builds it) and
-    /// goes through the sidebar's own prepare and apply (GalleryPanel.ApplyImportSlice); pose waits until the person settles,
-    /// as the sidebar does. Other atoms and linked CUAs have their own modes (VpbMcpSceneAtoms); the target's CUAs
-    /// are never deleted.
-    /// </summary>
+    /// <summary>Each part gets a fresh copy of the donor atom (<see cref="DonorPreset"/>, built as the sidebar builds it) and goes through the sidebar's own
+    /// prepare and apply (GalleryPanel.ApplyImportSlice); pose waits until the person settles. The target's CUAs are never deleted.</summary>
     internal static class VpbMcpSceneImport
     {
         internal const string Tool = "import_from_scene";
@@ -25,7 +20,6 @@ namespace VPB
             public string HostUid;
         }
 
-        /// <summary>A donor scene's text, read on the main thread (VaM's file entries), parsed later on a worker.</summary>
         internal sealed class RawDonor
         {
             public string Text;
@@ -36,23 +30,19 @@ namespace VPB
         internal static Func<string, RawDonor> ReadRaw;
         internal static Func<string, string> AtomType;
         internal static Func<string, Action> CaptureUndo;
-        /// <summary>A token for the atom's current life (VpbMcpAtomLife: VaM pools atoms), so an undo never lands on a different atom of that name.</summary>
         internal static Func<string, object> AtomIdentity;
-        /// <summary>Applies one part from a fresh donor preset (VaM's .NET has no six-argument Action).</summary>
+        /// <summary>VaM's .NET has no six-argument Action, hence a delegate.</summary>
         internal delegate void ApplyPart(VpbResourceType type, JSONClass preset, Donor donor, string from, string to, bool merge);
         internal static ApplyPart Apply;
-        /// <summary>Runs the pose apply once the target person has settled.</summary>
         internal static Action<string, Action> StartPose;
 
         private sealed class UndoEntry { public object Atom; public Action Restore; public bool Undone; }
 
-        /// <summary>Parts VPB's import snapshot does not cover (GalleryPanel.CaptureAtomSnapshotAction leaves
-        /// pose and plugins out), so undo cannot put them back.</summary>
+        /// <summary>GalleryPanel.CaptureAtomSnapshotAction leaves pose and plugins out, so undo cannot put them back.</summary>
         private static readonly HashSet<string> NotUndoableParts = new HashSet<string>(StringComparer.Ordinal)
             { "plugins", "pose" };
         private static readonly Dictionary<string, UndoEntry> s_Undo = new Dictionary<string, UndoEntry>();
 
-        /// <summary>Parts in the order they are applied; pose always last.</summary>
         internal static readonly string[] Parts =
             { "appearance", "skin", "morphs", "clothing", "hair", "breast_physics", "glute_physics", "plugins", "pose" };
 
@@ -100,15 +90,13 @@ namespace VPB
             };
         }
 
-        /// <summary>A fresh copy of the scene's Person 'from' as a preset, as VPB's sidebar builds one
-        /// (VpbImportSource.Preset, then Clone, so the parsed scene is never changed).</summary>
+        /// <summary>As VPB's sidebar builds it (VpbImportSource.Preset, then Clone, so the parsed scene is never changed).</summary>
         internal static JSONClass DonorPreset(JSONClass scene, string from)
         {
             return VpbImportSource.Clone(VpbImportSource.Preset(scene, VpbImportSourceKind.Scene, from));
         }
 
-        /// <summary>The import sidebar's options as it stands untouched, with the caller's donor and merge choice.
-        /// Appearance follows the user's VPB clothing setting, as the sidebar's Import does.</summary>
+        /// <summary>Appearance follows the user's VPB clothing setting, as the sidebar's Import does.</summary>
         internal static GalleryPanel.ImportSliceOptions SliceOptions(string from, bool merge, bool suppressScale)
         {
             VPBConfig c = VPBConfig.Instance;
@@ -136,7 +124,6 @@ namespace VPB
             return sc == null || string.IsNullOrEmpty(uid) ? null : sc.GetAtomByUid(uid);
         }
 
-        /// <summary>The scene's Person atoms by the id VPB's picker gives them ("Person_" + index when unnamed).</summary>
         internal static List<string> People(JSONClass scene)
         {
             var people = new List<string>();
@@ -151,7 +138,6 @@ namespace VPB
             return people;
         }
 
-        /// <summary>The donor person's storables (null when the scene has no such person).</summary>
         private static JSONArray StorablesOf(JSONClass scene, string from)
         {
             JSONArray atoms = scene["atoms"] as JSONArray;
@@ -183,10 +169,7 @@ namespace VPB
                 + "'Creator.Package.<version>:/Saves/scene/<name>.json', as find_content returns it");
         }
 
-        /// <summary>
-        /// Reads the donor scene's text on the main thread (VaM's file entries) and parses it on a worker, as
-        /// VPB's import sidebar does (ImportSceneJsonLoadRoutine), then runs the mode's work on the main thread.
-        /// </summary>
+        /// <summary>Reads the donor scene's text on the main thread (VaM's file entries) and parses it on a worker, as VPB's sidebar does (ImportSceneJsonLoadRoutine).</summary>
         internal sealed class DonorJob : VamMcpTools.Job
         {
             internal const long MaxParseMs = 60000;
@@ -295,7 +278,6 @@ namespace VPB
             return new DonorJob(a.Str("scene"), d => VpbMcpSceneAtoms.StartCuas(a, d));
         }
 
-        /// <summary>A Person atom's name in the open scene, or why not.</summary>
         internal static VamMcpTools.Result PersonProblem(string to) { return Person(to); }
 
         private static VamMcpTools.Result WantedParts(VamMcpTools.Args a, HashSet<string> wanted)
@@ -400,8 +382,6 @@ namespace VPB
                 + "for the person to settle is dropped).";
             return VamMcpTools.Ok(r);
         }
-
-        // ---- Declarations ----
 
         private static readonly VpbMcpModeTool Modes = new VpbMcpModeTool(Tool, new[]
         {

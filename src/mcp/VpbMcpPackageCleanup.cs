@@ -7,12 +7,8 @@ using VamMcpToolkit;
 
 namespace VPB
 {
-    /// <summary>
-    /// VPB's package cleanup scan (GalleryPanel.ScanVarCleanup: duplicates, old versions, damaged files),
-    /// listed by check_packages cleanup and applied by delete_packages cleanup with the toolbox's own
-    /// mover. Unlike the toolbox, the apply never moves a locked file or one tagged Exclude, and moves a
-    /// package the open scene uses only with force, as delete does.
-    /// </summary>
+    /// <summary>Unlike the toolbox, the apply never moves a locked file or one tagged Exclude, and moves a package
+    /// the open scene uses only with force, as delete does.</summary>
     internal static class VpbMcpPackageCleanup
     {
         private static readonly Regex ExactId = new Regex(@"^[^\\/.:]+\.[^\\/.:]+\.\d+$");
@@ -38,14 +34,12 @@ namespace VPB
             GalleryPanel.CleanupCandidateType.Damaged,
         };
 
-        /// <summary>The candidate's file as 'Folder/File.var' under the VaM root.</summary>
         internal static string FileOf(string vamRoot, string path)
         {
             try { return VpbMcpPackageDelete.Relative(vamRoot, Path.IsPathRooted(path) ? path : Path.Combine(vamRoot, path)); }
             catch { return (path ?? "").Replace('\\', '/'); }
         }
 
-        /// <summary>The package a candidate holds, when its name is an exact id ('Creator.Package.N').</summary>
         internal static string PackageOf(GalleryPanel.CleanupCandidate c)
         {
             string pkg = c.PackageUid;
@@ -63,13 +57,9 @@ namespace VPB
             return false;
         }
 
-        // ---- The scan, in the background ----
-        // VPB's toolbox scans on the main thread; on a big library that freezes VaM for a minute or more
-        // (hashing each same-id, same-size copy), far past what an MCP call may wait. So the file half
-        // runs on a worker, the rest on the main thread, and the result is kept until VaM's packages
-        // refresh (FileManager.lastPackageRefreshTime, the toolbox cache's own clock).
+        // VPB's toolbox scans on the main thread, which freezes VaM for a minute or more on a big library (each same-id, same-size copy is hashed).
+        // So the file half runs on a worker, the rest on the main thread, and the result is kept until VaM's packages refresh (FileManager.lastPackageRefreshTime).
 
-        /// <summary>How long check_packages cleanup waits for a running scan before it answers pending.</summary>
         internal static int WaitMs = 4000;
 
         internal static long PackageClock()
@@ -83,10 +73,8 @@ namespace VPB
 
         internal static void Reset() { s_Scan.Reset(); }
 
-        /// <summary>An MCP cleanup scan is queued or running (before its worker takes VPB's scan lock).</summary>
         internal static bool ScanQueuedOrRunning { get { return s_Scan.Running; } }
 
-        /// <summary>Main thread: the current scan, or null while one runs (one is started when none is current).</summary>
         internal static List<GalleryPanel.CleanupCandidate> Poll(out string error) { return s_Scan.Poll(out error); }
 
         internal const string PendingNote = "VPB's cleanup scan is running: it hashes each same-id copy of a "
@@ -143,7 +131,6 @@ namespace VPB
                 && !string.IsNullOrEmpty(c.KeepPath) && File.Exists(c.KeepPath);
         }
 
-        /// <summary>delete's verdicts (open scene, dependents, auto-install) for the packages the files hold.</summary>
         private static Dictionary<string, GalleryPanel.DeleteVerdict> SceneVerdicts(List<string> files,
             Dictionary<string, GalleryPanel.CleanupCandidate> byFile)
         {
@@ -168,10 +155,7 @@ namespace VPB
             return map;
         }
 
-        /// <summary>
-        /// Moves the named files with VPB's cleanup mover (DeletedPackages/&lt;kind&gt;), each only if a fresh
-        /// scan still lists it and it is neither locked nor tagged Exclude. One full refresh after the moves.
-        /// </summary>
+        /// <summary>Each file moves only if a fresh scan still lists it and it is neither locked nor tagged Exclude. One full refresh after the moves.</summary>
         internal static VamMcpTools.Result Apply(VamMcpTools.Args a)
         {
             if (VpbMcpPackageMoves.RefreshInProgress()) return VamMcpTools.Error(VpbMcpPackageDelete.BusyMessage);

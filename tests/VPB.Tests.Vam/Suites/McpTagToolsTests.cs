@@ -46,7 +46,6 @@ namespace VPB.Tests
         [Fact]
         public void Host_id_publishes_as_vpb()
         {
-            // The hub names a provider by GUID slug, plus '-<storeId>' unless the store id is "vamMcp".
             Assert.Equal("vamMcp", VpbMcpHost.HostId);
         }
 
@@ -92,9 +91,6 @@ namespace VPB.Tests
         [Fact]
         public void PerCategoryCountsAndAnEditsCategoryIdAreDeclaredAsIntegers()
         {
-            // SimpleJSON writes every number as a string; the hub retypes only what a schema declares.
-            // list_tags' byCategory keys are the user's categories (a map, so additionalProperties),
-            // and edit's tagCategory is a category object in some modes and a name in others.
             JSONNode read = JSON.Parse(VpbMcpTagTools.OutputSchemaOf("find_content"));
             JSONNode byCategory = read["properties"]["tags"]["items"]["properties"]["byCategory"];
             Assert.Equal("integer", byCategory["additionalProperties"]["type"].Value);
@@ -107,8 +103,6 @@ namespace VPB.Tests
         [Fact]
         public void TheResultCheckerReadsAdditionalPropertiesAsJsonSchemaDoes()
         {
-            // {} and true admit any extra key; false admits none. (Absent stays strict on purpose:
-            // every key a tool returns must be declared.)
             JSONNode value = JSON.Parse("{\"a\":1,\"k\":\"v\"}");
             const string head = "{\"type\":\"object\",\"properties\":{\"a\":{}},\"additionalProperties\":";
             Assert.Null(Mismatch(value, JSON.Parse(head + "{}}"), "x"));
@@ -277,9 +271,6 @@ namespace VPB.Tests
             }
         }
 
-        // VaM resolves package entries case-insensitively, but VPB's tag rows match pkg_uid and
-        // internal_path exactly and VPB keys them by its entry's own uid and path. A row under
-        // another spelling is one VPB's grid never shows.
         private sealed class EntrySource : IDisposable
         {
             private readonly Func<string, FileEntry> _previous = VpbMcpTagTools.ResolveItemEntry;
@@ -329,7 +320,6 @@ namespace VPB.Tests
             }
         }
 
-        // A read-back that fails after the write must say the write may have landed.
         [Theory]
         [InlineData("add_tags")]
         [InlineData("remove_tags")]
@@ -356,8 +346,6 @@ namespace VPB.Tests
             }
         }
 
-        // VPB's merge gives a target with no category the sources' shared one
-        // (CarryGalleryUserTagCategory); the result must say so and the rebuild must undo it.
         [Fact]
         public void MergingIntoATagWithNoCategoryReportsTheCategoryVpbGaveIt()
         {
@@ -404,7 +392,6 @@ namespace VPB.Tests
                 JSONNode r = Ok("delete_tags", "{\"mode\":\"merge_tags\",\"tags\":[\"mcpsrc\"],\"into\":\"mcpdst\"}");
                 Assert.Equal("McpCat", r["intoTagCategory"]["name"].Value);
                 Assert.Equal("McpCat", r["intoTagCategoryAfter"]["name"].Value);
-                // The target had its category before the merge, so an undo has nothing to clear.
                 Assert.DoesNotContain("clear_tag_category", r["rebuild"].Value);
                 JSONNode cats = Ok("find_content", "{\"mode\":\"list_tag_categories\"}");
                 Assert.Equal(new List<string> { "mcpdst" }, Names(CategoryNamed(cats, "McpCat")["tags"]));
@@ -426,7 +413,6 @@ namespace VPB.Tests
                     if (arg.Name == "into") Assert.Contains("shared", arg.Description);
         }
 
-        // A panel still EXCLUDING a deleted or renamed tag filters on it too.
         private static GalleryPanel PanelFiltering(string[] included, string[] excluded)
         {
             // Unity objects cannot be constructed outside the engine; the tag sets are plain fields.
@@ -458,7 +444,6 @@ namespace VPB.Tests
             Assert.Null(VpbMcpTagStore.StaleRow(0, neither.McpActiveFiltersAmong(gone), neither.McpExcludedFiltersAmong(gone)));
         }
 
-        // create_tag_category takes only #RRGGBB, so a rebuild must not tell it to take another.
         [Fact]
         public void DeletingACategoryWhoseColourIsNotHexSaysWhereToRestoreIt()
         {
@@ -561,8 +546,6 @@ namespace VPB.Tests
                 Assert.Contains("delete_tags", r.Message);
             }
         }
-
-        // ---- Rebuild data past the cap ----
 
         private sealed class RebuildFiles : IDisposable
         {
@@ -671,8 +654,6 @@ namespace VPB.Tests
             }
         }
 
-        // ---- The hub passes on only ~1000 characters of an error ----
-
         [Fact]
         public void AFailureStateIsShortAndPutsItsStatusFieldsFirst()
         {
@@ -701,8 +682,6 @@ namespace VPB.Tests
         [Fact]
         public void ACappedFailureLeavesRoomForTheModeLabelWithinTheHubsCut()
         {
-            // VpbMcpModeTool prefixes "<tool> (mode '<mode>'): " (about 35 characters) to the
-            // capped text; the hub then cuts at about 1000, so the cap leaves that room and the "..." shows.
             var state = new JSONClass();
             state["note"] = new string('x', 3000);
             VamMcpTools.Result r = VpbMcpTagTools.Fail(new string('m', 50), state);

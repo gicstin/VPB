@@ -6,13 +6,8 @@ using Xunit;
 
 namespace VPB.Tests
 {
-    /// <summary>
-    /// Checks a VPB tool result the way the hub does before it hands it on: an ok status, and a
-    /// value that fits the tool's declared output schema. Shared by every VPB tool's tests.
-    /// </summary>
     internal static class McpResultCheck
     {
-        /// <summary>Calls the tool, asserts it succeeded and that the hub would accept the result.</summary>
         internal static JSONNode Ok(Func<string, string, VamMcpTools.Result> call, Func<string, string> schemaOf,
             string tool, string json)
         {
@@ -24,23 +19,18 @@ namespace VPB.Tests
             return r.Content;
         }
 
-        /// <summary>
-        /// The node is an empty JSON array. Never Assert.Empty((JSONArray)x): JSONNode converts to
-        /// string implicitly, so that binds to Assert.Empty(string), reads the array's empty Value
-        /// and passes whatever the array holds.
-        /// </summary>
+        /// <summary>Never Assert.Empty((JSONArray)x): JSONNode converts to string implicitly, so that binds to Assert.Empty(string)
+        /// and passes whatever the array holds.</summary>
         internal static void NoItems(JSONNode list)
         {
             Assert.True(list is JSONArray && list.Count == 0, "expected an empty array, got " + (list == null ? "null" : list.ToString()));
         }
 
-        /// <summary>Null when the value fits the schema, else where and why it does not.</summary>
         internal static string Mismatch(JSONNode value, JSONNode schema, string at)
         {
             var types = schema["type"] as JSONArray;
             if (types != null)
             {
-                // A type list: the value must fit one of them (object and string, for organise_content's tagCategory).
                 string first = null;
                 foreach (JSONNode t in types)
                 {

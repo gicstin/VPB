@@ -36,10 +36,6 @@ namespace VPB
             return uids;
         }
 
-        /// <summary>
-        /// What VPB's delete makes of one package: <see cref="Blocked"/> (a reason) means it is never moved;
-        /// the other fields are warnings the toolbox shows before its confirm dialog.
-        /// </summary>
         internal sealed class DeleteVerdict
         {
             public string Package;
@@ -58,7 +54,6 @@ namespace VPB
             return blocked == "locked" || blocked == "lock check failed";
         }
 
-        /// <summary>VPB's delete rules for each package, in the order given (the toolbox and the MCP tools share them).</summary>
         internal static List<DeleteVerdict> ClassifyForDelete(
             IEnumerable<string> uids,
             string currentScenePkg,
@@ -142,7 +137,6 @@ namespace VPB
             return result;
         }
 
-        /// <summary>Classify selected UIDs for toolbox delete; <paramref name="toDelete"/> matches what the confirm dialog will move.</summary>
         internal static void ClassifyUidsForTboxDelete(
             HashSet<string> uids,
             string currentScenePkg,
@@ -911,16 +905,12 @@ namespace VPB
             catch (Exception ex) { LogSuppressed("DeletePackages.RefreshWrapper", ex); }
         }
 
-        /// <summary>The folder VPB's delete moves packages into: &lt;VaM&gt;/DeletedPackages.</summary>
         internal static string DeletedPackagesDir()
         {
             return Path.Combine(Directory.GetCurrentDirectory(), DeletedPackagesFolderName);
         }
 
-        /// <summary>
-        /// Moves one package's file into <paramref name="deletedDir"/> (a clash gets a __yyyyMMdd_HHmmss
-        /// suffix) and drops VPB's cached path row; false when there is no file or the move fails.
-        /// </summary>
+        /// <summary>A clash gets a __yyyyMMdd_HHmmss suffix. False when there is no file or the move fails.</summary>
         internal static bool MovePackageToDeleted(string uid, string deletedDir, out string from, out string to)
         {
             from = null;

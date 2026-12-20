@@ -39,7 +39,6 @@ namespace VPB
             return CategoryNamesSource();
         }
 
-        /// <summary>Every tag name VPB has; replaced by the headless tests to fail a read.</summary>
         internal static Func<List<string>> VocabularySource = ReadVocabulary;
 
         private static List<string> ReadVocabulary()
@@ -63,7 +62,6 @@ namespace VPB
             return rows;
         }
 
-        /// <summary>One item's tags in one tab; replaced by the headless tests to fail a read.</summary>
         internal static Func<string, string, string, HashSet<string>> RowTagsSource = ReadRowTags;
 
         private static HashSet<string> ReadRowTags(string category, string pkg, string path)
@@ -132,7 +130,6 @@ namespace VPB
             return p != null && p.isActiveAndEnabled;
         }
 
-        /// <summary>One open panel still filtering on gone tags (included or excluded); null when it is not.</summary>
         internal static JSONClass StaleRow(int panel, List<string> included, List<string> excluded)
         {
             if (included.Count == 0 && excluded.Count == 0) return null;
@@ -154,7 +151,6 @@ namespace VPB
             return RefreshGallery(gone, null);
         }
 
-        /// <summary>As above; <paramref name="after"/> also runs on each open panel (a write's own repaint).</summary>
         internal static JSONClass RefreshGallery(ICollection<string> gone, Action<GalleryPanel> after)
         {
             var r = new JSONClass();

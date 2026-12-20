@@ -12,7 +12,6 @@ namespace VPB.Tests
     {
         public McpPackageMovesTests(VamFixture vam) { }
 
-        // A sandbox install with a package registry, the refresh counted instead of run.
         private sealed class Sandbox : IDisposable
         {
             public readonly TempInstall Install = new TempInstall("mcpmoves");
@@ -34,7 +33,6 @@ namespace VPB.Tests
                 VpbMcpPackageMoves.FullRefresh = reason => FullRefreshes.Add(reason);
             }
 
-            /// <summary>A real .var in AllPackages (or AddonPackages), registered with VPB's FileManager.</summary>
             public VarPackage Stage(string creator, string name, int version, string dir = "AllPackages", params string[] deps)
             {
                 var fixture = new VarFixture(creator, name, version).WithMeta();
@@ -91,9 +89,6 @@ namespace VPB.Tests
             }
         }
 
-        // VPB's install byte-copies the .var: up to 50 packages and their dependencies in one frame froze
-        // VaM, and a hub that gave up first lost the move list the agent needs to undo. One requested
-        // package (with its dependencies) per frame; one refresh at the end.
         [Fact]
         public void Load_moves_one_requested_package_per_frame()
         {
@@ -117,8 +112,6 @@ namespace VPB.Tests
             }
         }
 
-        // A VaM refresh that starts mid-job stops the moves (delete, unload and restore refuse
-        // during one); what moved is reported and the rest is named.
         [Fact]
         public void Load_stops_when_vam_starts_refreshing_mid_job()
         {
@@ -140,8 +133,6 @@ namespace VPB.Tests
             }
         }
 
-        // With VPB's scan whitelist on, a loaded package sits in AddonPackages but VaM does not register it.
-        // VPB's own load does the same; the result says so instead of reading like success.
         [Fact]
         public void Load_names_moved_packages_the_scan_whitelist_keeps_from_vam()
         {
@@ -156,8 +147,6 @@ namespace VPB.Tests
                     JSONNode r = Ok("{\"mode\":\"load\",\"packages\":[\"A.Root.1\"]}");
                     Assert.Equal(new[] { "A.Root.1" }, new[] { r["scanExcluded"][0].Value });
                     Assert.Equal(1, r["scanExcluded"].Count);
-                    // VPB registers a scan-excluded package on demand when a scene or plugin needs it
-                    // (its CHANGELOG / en.md); whitelisting is only for seeing it in VaM's own browser now.
                     Assert.Contains("on demand", r["note"].Value);
                     Assert.Contains("whitelist_add_package", r["note"].Value);
                 }
@@ -241,9 +230,6 @@ namespace VPB.Tests
             }
         }
 
-        // A package written to AddonPackages from outside VPB (vam-mcp's installer, a copy by hand) is
-        // not in VPB's index until VPB scans: refresh must run the scan the gallery's own Refresh
-        // button runs, not the move-only sync, which takes in nothing it was not handed.
         [Fact]
         public void Refresh_runs_vpbs_full_scan_like_the_gallery_button()
         {
@@ -292,7 +278,6 @@ namespace VPB.Tests
                 Assert.False(dir.InstallSelf(out o));
                 Assert.Equal(VarPackage.InstallOutcome.DirectoryInTheWay, o);
 
-                // The public call keeps its old answer for each case.
                 Assert.True(box.Stage("P", "Moved", 1).InstallSelf());
                 Assert.False(box.Stage("P", "Here", 1, "AddonPackages").InstallSelf());
                 VarPackage pe = box.Stage("P", "Exists", 1);
@@ -311,8 +296,6 @@ namespace VPB.Tests
             }
         }
 
-        // The saved scene file misses what was added since the last save (or everything, for a scene
-        // never saved); the open scene is what VaM has loaded.
         [Fact]
         public void A_package_only_the_open_scene_uses_counts_as_in_use()
         {
@@ -334,8 +317,6 @@ namespace VPB.Tests
             }
         }
 
-        // VPB's TryReadRecursiveDependencyUids CLEARS the set it is given: reading several packages'
-        // dependencies into one set kept only the last package's.
         [Fact]
         public void Dependencies_of_several_packages_add_up()
         {
@@ -349,7 +330,6 @@ namespace VPB.Tests
             }
         }
 
-        /// <summary>Stands in for VPB's dependency read, which clears its output set first.</summary>
         private sealed class ClearingDependencyReader : IDisposable
         {
             private readonly Func<string, HashSet<string>, bool> _read = VpbMcpPackageStatus.ReadDependencies;
@@ -385,8 +365,6 @@ namespace VPB.Tests
             }
         }
 
-        // VPB moves an auto-install package back into AddonPackages at the next start, so
-        // the unload does not stick; the reply says so, as delete's warnings do.
         [Fact]
         public void Unload_warns_when_the_package_is_marked_for_auto_install()
         {
@@ -437,14 +415,12 @@ namespace VPB.Tests
             }
         }
 
-        // VPB's whitelist save logs and swallows a failure; the reply must not say saved.
         [Fact]
         public void Whitelist_says_when_vpb_could_not_save_it()
         {
             using (var box = new Sandbox())
             {
                 Assert.True(Ok("{\"mode\":\"whitelist_add_folder\",\"folder\":\"AddonPackages/A\"}")["saved"].AsBool);
-                // A folder where VPB writes its temp file makes the save fail inside VPB.
                 box.Install.EnsureDir("Saves", "PluginData", "VPB", "scan_whitelist.json.tmp");
                 JSONNode r = Ok("{\"mode\":\"whitelist_add_folder\",\"folder\":\"AddonPackages/B\"}");
                 Assert.True(r["changed"].AsBool);

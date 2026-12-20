@@ -5,12 +5,8 @@ using VPB.src.util;
 
 namespace VPB
 {
-    /// <summary>
-    /// A read too slow for one MCP call (VPB does it on the main thread behind a progress overlay; an MCP
-    /// call may wait seconds, and vam-mcp quarantines a plugin that stalls VaM). The slow half runs on a
-    /// worker, the main-thread half when the result is first asked for, and the result is kept while its
-    /// key (e.g. VaM's package refresh time) is unchanged. Poll is called from the main thread only.
-    /// </summary>
+    /// <summary>A read too slow for one MCP call (vam-mcp quarantines a plugin that stalls VaM). The slow half runs on a worker,
+    /// the main-thread half when the result is first asked for. Poll is called from the main thread only.</summary>
     internal sealed class VpbMcpBackground<TWork, TResult> where TWork : class where TResult : class
     {
         private readonly string m_Name;
@@ -44,16 +40,12 @@ namespace VPB
 
         private bool Fresh { get { return m_MaxAgeMs <= 0 || (m_HasResultAt && VpbMcpWorker.Clock() - m_ResultAtMs < m_MaxAgeMs); } }
 
-        /// <summary>Seconds since the kept result was made (0 when there is none).</summary>
         internal int AgeSec { get { lock (m_Lock) return m_HasResultAt ? (int)((VpbMcpWorker.Clock() - m_ResultAtMs) / 1000) : 0; } }
 
-        /// <summary>A worker is queued or running (it may not have started its work yet).</summary>
         internal bool Running { get { lock (m_Lock) return m_Running; } }
 
-        /// <summary>The kept result, if any (a caller may edit it, e.g. drop what it moved).</summary>
         internal TResult Kept { get { lock (m_Lock) return m_Result; } }
 
-        /// <summary>Forget everything (tests; a running worker's result is then dropped as stale).</summary>
         internal void Reset()
         {
             lock (m_Lock)
@@ -69,10 +61,6 @@ namespace VPB
             }
         }
 
-        /// <summary>
-        /// The current result, or null while one is being made (one is started when none is current).
-        /// error is set once when the worker threw.
-        /// </summary>
         internal TResult Poll(out string error)
         {
             long now = m_Key();
@@ -104,7 +92,6 @@ namespace VPB
             lock (m_Lock) return TakeFinished(now, out error);
         }
 
-        /// <summary>Under m_Lock: the kept result if current, else a finished worker's, finished here.</summary>
         private TResult TakeFinished(long now, out string error)
         {
             error = null;
@@ -130,17 +117,14 @@ namespace VPB
         }
     }
 
-    /// <summary>The worker seam shared by every VpbMcpBackground (tests run work at once).</summary>
     internal static class VpbMcpWorker
     {
         internal static readonly Action<Action> Pool = work => System.Threading.ThreadPool.QueueUserWorkItem(_ => work());
         internal static Action<Action> Start = Pool;
-        /// <summary>Milliseconds on a monotonic clock (a seam: tests move it).</summary>
         internal static readonly Func<long> Monotonic = () => Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency;
         internal static Func<long> Clock = Monotonic;
     }
 
-    /// <summary>A job that polls a background read until it is ready or WaitMs passes, then answers pending.</summary>
     internal sealed class VpbMcpPollJob<T> : VamMcpTools.Job where T : class
     {
         internal delegate T PollFn(out string error);

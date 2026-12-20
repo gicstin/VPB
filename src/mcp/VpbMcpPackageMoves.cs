@@ -5,20 +5,11 @@ using VamMcpToolkit;
 
 namespace VPB
 {
-    /// <summary>
-    /// load_packages: moves packages between AllPackages and AddonPackages through VPB's own install
-    /// calls, and edits VPB's scan whitelist the way its editor does. Every move is reported with the
-    /// paths VPB itself recorded; every skip says why, from VPB's own outcome.
-    /// </summary>
     internal static class VpbMcpPackageMoves
     {
         internal static Func<bool> RefreshInProgress = () => VamScanFilter.IsVamRefreshInProgress;
 
-        /// <summary>
-        /// The packages the open scene needs: the saved scene's closure, plus what the scene as it is now
-        /// names (VaM's own save JSON), with their dependencies. The saved file alone misses what was
-        /// added since the last save, and everything in a scene never saved.
-        /// </summary>
+        /// <summary>The saved file alone misses what was added since the last save, and everything in a scene never saved.</summary>
         internal static Func<ICollection<string>> InUseByScene = delegate
         {
             string scene = VamHookPlugin.CurrentSceneSaveName;
@@ -26,14 +17,12 @@ namespace VPB
             return InUseIn(saved, LiveSceneJson());
         };
 
-        /// <summary>Whether VPB's scan whitelist keeps this package from VaM's package scan.</summary>
         internal static Func<string, bool> IsScanExcluded = delegate(string uid)
         {
             VarPackage p = FileManager.GetPackage(uid, false);
             return p != null && ScanWhitelistManager.Instance.IsPackageScanExcluded(uid, p.Path);
         };
 
-        /// <summary>The open scene as VaM would save it; null when there is none.</summary>
         internal static Func<string> LiveSceneJson = delegate
         {
             SuperController sc = SuperController.singleton;
@@ -42,7 +31,6 @@ namespace VPB
             return j == null ? null : j.ToString();
         };
 
-        /// <summary>The saved closure plus the packages the live scene JSON names and their dependencies.</summary>
         internal static ICollection<string> InUseIn(ICollection<string> savedClosure, string liveSceneJson)
         {
             var all = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -61,11 +49,7 @@ namespace VPB
             FileManagerBridge.Refresh(reason, RefreshScope.InstallOnly, moved);
         };
 
-        /// <summary>
-        /// load as a Job: VPB's install byte-copies each .var, so a call of up to 50 packages and their
-        /// dependencies in one frame froze VaM, and a hub that gave up first lost the move list the agent
-        /// needs to undo. One requested package (with its dependencies) per frame; ONE refresh at the end.
-        /// </summary>
+        /// <summary>One requested package (with its dependencies) per frame and ONE refresh at the end: VPB's install byte-copies each .var, so a whole call in one frame freezes VaM.</summary>
         internal static VamMcpTools.Job StartLoad(VamMcpTools.Args a)
         {
             if (RefreshInProgress())
@@ -212,7 +196,6 @@ namespace VPB
             return VamMcpTools.Ok(c);
         }
 
-        /// <summary>One refresh per call, after all moves, and only when something moved.</summary>
         private static JSONClass Done(JSONArray moved, JSONArray skipped, List<string> movedUids, string reason)
         {
             var c = new JSONClass();
@@ -224,11 +207,7 @@ namespace VPB
             return c;
         }
 
-        /// <summary>
-        /// The scan VPB's gallery Refresh button runs (GalleryPanel.Actions): VPB re-reads every .var, so a
-        /// package written from outside VPB enters its index. The move refresh above only syncs the
-        /// packages it is handed, so it takes in nothing new.
-        /// </summary>
+        /// <summary>VPB re-reads every .var, so a package written from outside VPB enters its index; the move refresh only syncs the packages it is handed.</summary>
         internal static Action<string> FullRefresh = reason =>
             FileManagerBridge.Refresh(reason, RefreshScope.Both, init: true);
 
@@ -281,8 +260,6 @@ namespace VPB
             }
         }
 
-        // ---- scan whitelist ----
-
         private static JSONClass WhitelistState()
         {
             ScanWhitelistManager w = ScanWhitelistManager.Instance;
@@ -299,11 +276,7 @@ namespace VPB
             return o;
         }
 
-        /// <summary>
-        /// One whitelist edit, saved as VPB's editor saves it. An addition lets a package in at the
-        /// next refresh; a removal or disabling only shows after VaM restarts (VaM keeps what it
-        /// already registered).
-        /// </summary>
+        /// <summary>An addition lets a package in at the next refresh; a removal or disabling only shows after VaM restarts (VaM keeps what it already registered).</summary>
         internal static VamMcpTools.Result Whitelist(Func<ScanWhitelistManager, bool> change, string takesEffect, string note)
         {
             ScanWhitelistManager w = ScanWhitelistManager.Instance;

@@ -6,10 +6,6 @@ using Xunit;
 
 namespace VPB.Tests
 {
-    /// <summary>
-    /// Donor-scene import: import_from_scene lists a scene's people and applies a donor
-    /// Person's parts to a person in the open scene through VPB's own import apply, pose last.
-    /// </summary>
     [Collection(VamCollection.Name)]
     public class McpSceneImportTests : IDisposable
     {
@@ -56,7 +52,7 @@ namespace VPB.Tests
         {
             Ok(AnnaHairAndPose);
             Ok("{\"mode\":\"undo\",\"to\":\"Person\"}");
-            _poseLater();                                    // the person settles after the undo
+            _poseLater();
             Assert.DoesNotContain("Pose", _applied);
         }
 
@@ -64,7 +60,7 @@ namespace VPB.Tests
         public void A_queued_pose_is_not_applied_to_another_person_of_that_name()
         {
             Ok(AnnaHairAndPose);
-            _identity = new object();                        // a scene load made a new 'Person'
+            _identity = new object();
             _poseLater();
             Assert.DoesNotContain("Pose", _applied);
         }
@@ -137,8 +133,6 @@ namespace VPB.Tests
         [Fact]
         public void A_part_the_donor_does_not_have_is_skipped_as_vpbs_sidebar_skips_it()
         {
-            // Person_2 wears nothing; applying its empty clothing in Replace mode would
-            // strip the target, which VPB's sidebar never does (it greys out a type the donor lacks).
             JSONNode r = Ok("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Person_2\",\"to\":\"Person\",\"parts\":[\"clothing\",\"appearance\"]}");
             Assert.Equal(new[] { "Appearance" }, _applied.ToArray());
             Assert.Equal(new[] { "appearance" }, ToList((JSONArray)r["parts"]));
@@ -159,7 +153,6 @@ namespace VPB.Tests
         [Fact]
         public void Undo_is_refused_once_the_person_is_not_the_one_imported_onto()
         {
-            // A scene load makes a new 'Person'; the old snapshot must not land on it.
             Ok("{\"mode\":\"import\",\"scene\":\"" + Scene + "\",\"from\":\"Anna\",\"to\":\"Person\",\"parts\":[\"hair\"]}");
             _identity = new object();
             VamMcpTools.Result u = Call("{\"mode\":\"undo\",\"to\":\"Person\"}");
@@ -252,13 +245,12 @@ namespace VPB.Tests
         [Fact]
         public void A_part_is_applied_with_the_sidebars_defaults_and_the_callers_choices()
         {
-            // What the sidebar applies with its options untouched, plus from / merge / VPB's scale setting.
             GalleryPanel.ImportSliceOptions o = VpbMcpSceneImport.SliceOptions("Base", true, true);
             Assert.Equal("Base", o.SourceAtomId);
             Assert.True(o.MergeClothingOrHair);
             Assert.True(o.SuppressScale);
-            Assert.Null(o.PluginKeys);              // every plugin of the donor
-            Assert.Null(o.DeleteTargetCUAs);        // the target's CUAs are kept
+            Assert.Null(o.PluginKeys);
+            Assert.Null(o.DeleteTargetCUAs);
             Assert.False(o.ClearExistingPlugins);
             Assert.True(o.OnlySuppressRealClothing);
 
@@ -278,7 +270,6 @@ namespace VPB.Tests
                 Assert.Equal(ClothingApplyMode.Replace, VpbMcpSceneImport.SliceOptions("Base", false, false).AppearanceMode);
                 VPBConfig.Instance.AppearanceClothingApplyMode = "mergeoutfit";
                 Assert.Equal(ClothingApplyMode.MergeOutfit, VpbMcpSceneImport.SliceOptions("Base", false, false).AppearanceMode);
-                // The sidebar keeps clothing only through its own "suppress clothing load" toggle; a "keep" setting imports as Replace there too.
                 VPBConfig.Instance.AppearanceClothingApplyMode = "keep";
                 Assert.Equal(ClothingApplyMode.Replace, VpbMcpSceneImport.SliceOptions("Base", false, false).AppearanceMode);
             }
@@ -291,8 +282,6 @@ namespace VPB.Tests
         [Fact]
         public void The_donor_scene_is_parsed_on_a_worker_not_on_vams_main_thread()
         {
-            // A multi-MB scene parsed in one call stalls VaM; VPB's sidebar parses it on a
-            // thread-pool worker, so the tool does too and answers once it is parsed.
             var held = new List<Action>();
             VpbMcpWorker.Start = work => held.Add(work);
             VamMcpTools.Job job = VpbMcpSceneImport.Start(Args("{\"mode\":\"people\",\"scene\":\"" + Scene + "\"}"));

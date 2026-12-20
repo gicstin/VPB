@@ -5,35 +5,21 @@ using VamMcpToolkit;
 
 namespace VPB
 {
-    /// <summary>
-    /// Outfits: check_outfit reads a look's pieces (VpbImport.ListAppearanceOutfitItems), what
-    /// VPB's Replace would take off for them (VpbClothingReplace.CollectDisplacedParams) and what a person
-    /// wears; merge_outfit runs VPB's Merge Outfit (VpbImport.MergeAppearanceOutfitItems) after capturing VPB's
-    /// clothing and hair undo state, and undo puts that state back. Seams take atom names, so tests need no
-    /// Unity objects.
-    /// </summary>
+    /// <summary>merge_outfit runs VpbImport.MergeAppearanceOutfitItems after capturing VPB's clothing and hair undo state, and undo puts it back.
+    /// check_outfit reads VpbImport.ListAppearanceOutfitItems and VpbClothingReplace.CollectDisplacedParams.</summary>
     internal static class VpbMcpOutfit
     {
         internal const string CheckTool = "check_outfit";
         internal const string MergeTool = "merge_outfit";
         internal const int MaxItems = 30;
 
-        /// <summary>The atom's type ("Person", ...), or null when there is no such atom.</summary>
         internal static Func<string, string> AtomType;
-        /// <summary>A look's pieces from its item address, or null when VPB does not know the look.</summary>
         internal static Func<string, bool, List<AppearanceOutfitPickItem>> ListItems;
-        /// <summary>The geometry params ("clothing:uid") VPB's Replace would turn off for one piece, or null when VPB cannot tell.</summary>
         internal static Func<string, string, List<string>> Displaced;
-        /// <summary>Worn ("clothing" or "hair", uid) pairs on a person.</summary>
         internal static Func<string, List<KeyValuePair<string, string>>> Worn;
-        /// <summary>VPB's Replace strictness by its panel name, or null when Replace by fit is off.</summary>
         internal static Func<string> ReplaceSetting;
-        /// <summary>Captures VPB's clothing and hair undo state now; the action puts it back.</summary>
         internal static Func<string, Action> CaptureUndo;
-        /// <summary>The fuller snapshot VPB's import sidebar takes (skin, textures, morphs, clothing and hair), for a
-        /// merge that brings the look's skin.</summary>
         internal static Func<string, Action> CaptureLookUndo;
-        /// <summary>A token for the atom's current life (VpbMcpAtomLife: VaM pools atoms), so an undo never lands on a different atom of that name.</summary>
         internal static Func<string, object> AtomIdentity;
         internal static Action<string, string, List<string>> Merge;
 
@@ -129,7 +115,6 @@ namespace VPB
             return items;
         }
 
-        /// <summary>The picked pieces (every clothing piece when none are named), or an error naming one the look lacks.</summary>
         private static List<string> Picked(VamMcpTools.Args a, List<AppearanceOutfitPickItem> items, out VamMcpTools.Result error)
         {
             error = null;
@@ -282,8 +267,6 @@ namespace VPB
                 + " from before the last merge; VaM reloads them over the next frames.";
             return VamMcpTools.Ok(r);
         }
-
-        // ---- Declarations ----
 
         private static readonly string[] None = new string[0];
 

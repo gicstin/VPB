@@ -2158,11 +2158,7 @@ namespace VPB
             }
         }
 
-        /// <summary>
-        /// A copy of what VPB itself tracks: the uids it registered on demand this session and the
-        /// time of each uid's last failed attempt. This is VPB's record, not "VaM sees it" (that is
-        /// <see cref="IsUidAlreadyRegisteredInVam"/>, a per-uid probe).
-        /// </summary>
+        /// <summary>VPB's own record, not "VaM sees it" (that is <see cref="IsUidAlreadyRegisteredInVam"/>, a per-uid probe).</summary>
         internal static OnDemandSnapshot SnapshotState()
         {
             var s = new OnDemandSnapshot();
@@ -2883,7 +2879,6 @@ namespace VPB
         }
     }
 
-    /// <summary>A copy of VamOnDemandLoader's own tracking (see SnapshotState).</summary>
     internal sealed class OnDemandSnapshot
     {
         public HashSet<string> RegisteredOnDemand;

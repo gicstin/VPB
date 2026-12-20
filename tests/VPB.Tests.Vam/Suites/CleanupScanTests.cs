@@ -5,9 +5,6 @@ using Xunit;
 
 namespace VPB.Tests
 {
-    /// <summary>
-    /// The var half of VPB's cleanup scan, static so the toolbox and the MCP tools run one scanner.
-    /// </summary>
     [Collection(VamCollection.Name)]
     public class CleanupScanTests
     {

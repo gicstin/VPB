@@ -5,25 +5,18 @@ using VamMcpToolkit;
 
 namespace VPB
 {
-    /// <summary>
-    /// organise_content's rating, hide and use modes. Each writes through the same VPB call the gallery
-    /// uses and returns { previous, now }, both read through the gallery's own getter. The refusal of an
-    /// unknown ref lives here: RatingsManager.SetRating and the hide markers write any key they are
-    /// given, so an unchecked ref would leave a rating or marker for nothing.
-    /// </summary>
+    /// <summary>RatingsManager.SetRating and the hide markers write any key they are given, so an unknown ref is refused here;
+    /// otherwise a rating or marker would be left for nothing.</summary>
     internal static class VpbMcpContentSignals
     {
-        /// <summary>The ref's entry, or null when VPB has no such package item.</summary>
         internal static Func<string, FileEntry> ResolveEntry = itemRef => FileManager.GetFileEntry(itemRef, true);
 
-        /// <summary>The package's .var path relative to VaM (what SetPackageHidden takes), or null when unknown.</summary>
         internal static Func<string, string> ResolvePackagePath = delegate(string uid)
         {
             VarPackage p = FileManager.GetPackage(uid, false);
             return p == null ? null : p.Path;
         };
 
-        /// <summary>Whether VPB has a package by this creator (the package name's first part).</summary>
         internal static Func<string, bool> KnownCreator = delegate(string name)
         {
             foreach (VarPackageGroup g in FileManager.GetPackageGroups())
@@ -32,10 +25,7 @@ namespace VPB
             return false;
         };
 
-        /// <summary>
-        /// Splits 'Creator.Package.N:/path' at the first ':/'. The package must be a concrete version
-        /// (digits, never .latest) and the path non-empty. Anything else is refused before any write.
-        /// </summary>
+        /// <summary>Splits 'Creator.Package.N:/path' at the first ':/'. The package must be a concrete version (digits, never .latest) and the path non-empty.</summary>
         internal static bool TrySplitRef(string itemRef, out string uid, out string internalPath)
         {
             uid = internalPath = null;
@@ -89,7 +79,6 @@ namespace VPB
         internal const string ItemRatingChanged = "item_rating", CreatorRatingChanged = "creator_rating",
             HiddenChanged = "hidden", UseRecorded = "use";
 
-        /// <summary>Refreshes the open gallery panels after a write of this kind; returns the gallery block.</summary>
         internal static Func<string, FileEntry, JSONClass> RefreshPanels =
             (kind, entry) => VpbMcpTagStore.RefreshGallery(null, p => p.McpAfterSignal(kind, entry));
 
@@ -201,7 +190,6 @@ namespace VPB
             return VpbLocalDatabase.TryReadItemUsage(new[] { key }, usage) && usage.TryGetValue(key, out u) ? u.UseCount : 0;
         }
 
-        /// <summary>The kind VPB's own apply paths record (GalleryUIUtils.DraggableItem), from the item's path.</summary>
         internal static string UsageKind(string internalPath)
         {
             string p = (internalPath ?? "").Replace('\\', '/').ToLowerInvariant();

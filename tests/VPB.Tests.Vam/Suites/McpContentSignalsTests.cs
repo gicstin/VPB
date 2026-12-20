@@ -15,7 +15,6 @@ namespace VPB.Tests
 
         public McpContentSignalsTests(VamFixture vam) { }
 
-        // Resolves only the refs and packages a test names; everything else is unknown to VPB.
         private sealed class Known : IDisposable
         {
             private readonly Func<string, FileEntry> _entry;
@@ -174,7 +173,6 @@ namespace VPB.Tests
             }
         }
 
-        // Records which gallery refresh each write asks for; the open panels are Unity UI the harness lacks.
         private sealed class Refreshes : IDisposable
         {
             private readonly Func<string, FileEntry, JSONClass> _refresh = VpbMcpContentSignals.RefreshPanels;
@@ -197,8 +195,6 @@ namespace VPB.Tests
             public void Dispose() { VpbMcpContentSignals.RefreshPanels = _refresh; }
         }
 
-        // VPB's own rating and hide actions repaint the grid (AfterItemRatingsMutated, the hide filter
-        // plus recyclingGrid.Refresh); a tag-pane refresh left the old star and the hidden card showing.
         [Fact]
         public void Each_write_asks_for_the_gallery_refresh_vpb_itself_uses()
         {
@@ -222,7 +218,6 @@ namespace VPB.Tests
             }
         }
 
-        // VPB's gallery hides every item of a hidden package; search's 'hidden' flag must agree.
         [Fact]
         public void Search_rows_count_an_item_of_a_hidden_package_as_hidden()
         {
@@ -237,8 +232,6 @@ namespace VPB.Tests
             }
         }
 
-        // vam-mcp turns SimpleJSON's quoted "3" / "false" back into numbers and booleans only where the
-        // output schema types them.
         [Fact]
         public void Previous_and_now_are_typed_as_integer_or_boolean()
         {
@@ -293,9 +286,6 @@ namespace VPB.Tests
             }
         }
 
-        // VaM resolves package entries case-insensitively and GetVarFileEntry strips a leading
-        // '/', so a caller's spelling can differ from VPB's entry. VPB's own hide and use writes key by the
-        // entry (SetHidden, BuildUsageKey), so the tools must too.
         private const string CanonPath = "Saves/scene/Canon.json";
         private const string CanonRef = Uid + ":/" + CanonPath;
 

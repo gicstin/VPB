@@ -7,11 +7,6 @@ using Xunit;
 
 namespace VPB.Tests
 {
-    /// <summary>
-    /// vam-mcp shows the user every plugin's tools before they approve it, and flags any title,
-    /// description, argument text or schema string that reads like an instruction to the agent. A
-    /// flag on ordinary text is a false alarm the user has to judge, so none of VPB's text may trip it.
-    /// </summary>
     [Collection(VamCollection.Name)]
     public class McpPublishedTextTests
     {
@@ -62,22 +57,18 @@ namespace VPB.Tests
             Assert.Equal(published, listed);
         }
 
-        // VPB registers a package outside the scan whitelist when a scene or plugin needs it
-        // (its CHANGELOG / en.md), so scanExcluded with registeredInVam false is the normal state.
         [Fact]
         public void Check_packages_says_scan_excluded_packages_still_load_on_demand()
         {
             Assert.Contains("on demand when a scene", Tool("check_packages").DescriptionText);
         }
 
-        // The delete tool's name is the one a user gates: it must publish as destructive, not mutate.
         [Fact]
         public void Delete_packages_is_published_destructive()
         {
             Assert.Equal("destructive", Tool("delete_packages").Permission);
         }
 
-        // purge_cache deletes for good (and compress deletes VaM's originals): gated by name, like delete_packages.
         [Fact]
         public void The_cache_tools_publish_read_change_and_destructive()
         {
@@ -86,7 +77,6 @@ namespace VPB.Tests
             Assert.Equal("destructive", Tool("purge_cache").Permission);
         }
 
-        // The read tool previews a delete, so a user can allow it freely and keep delete_packages on ask.
         [Fact]
         public void Check_packages_names_its_delete_preview()
         {
@@ -95,7 +85,6 @@ namespace VPB.Tests
             Assert.Contains("deleted", d);
         }
 
-        // The toolkit runs one Job at a time for the whole plugin; a call meanwhile answers busy.
         [Theory]
         [InlineData("check_packages")]
         [InlineData("load_packages")]
@@ -103,7 +92,6 @@ namespace VPB.Tests
         public void Job_tools_say_a_running_job_makes_other_calls_busy(string tool)
         {
             Assert.Contains("busy", Tool(tool).DescriptionText);
-            // Only slow calls wait for a running job; quick modes answer during it (InstantWhen).
             Assert.Contains("the rest answer at once", Tool(tool).DescriptionText);
         }
 
@@ -114,8 +102,6 @@ namespace VPB.Tests
                 if (arg.Name == "kind") Assert.Contains("used 'never'", arg.Description);
         }
 
-        // VPB's grid adds a card for each preset it finds inside a scene. A card has no file or index row, so
-        // search cannot return it and its count differs from the tab's.
         [Fact]
         public void Category_says_the_cards_extracted_from_scenes_are_not_listed()
         {
@@ -123,8 +109,6 @@ namespace VPB.Tests
                 if (arg.Name == "category") Assert.Contains("extracts from scenes", arg.Description);
         }
 
-        // vam-mcp's manifest.MAX_TEXT_LEN: a longer title or description is cut, not refused,
-        // so a text over the limit loses its end without an error.
         private const int MaxTextLength = 1024;
 
         [Fact]

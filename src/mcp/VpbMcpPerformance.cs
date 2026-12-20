@@ -4,10 +4,7 @@ using VamMcpToolkit;
 
 namespace VPB
 {
-    /// <summary>
-    /// measure_performance: VPB's own readings of memory, frame rate, the last scene load and its
-    /// quality mode. Reading never changes a logging or quality setting.
-    /// </summary>
+    /// <summary>Reading never changes a logging or quality setting.</summary>
     internal static class VpbMcpPerformance
     {
         internal const string MeasureTool = "measure_performance";
@@ -17,11 +14,7 @@ namespace VPB
         internal static Func<bool> LoadInProgress = () => LogUtil.SceneLoadInProgress;
         internal static Func<JSONClass> Snapshot = () => SnapshotJson(VpbPerfTelemetry.ToJson(VpbPerfTelemetry.Capture()), CurrentFps);
 
-        /// <summary>
-        /// VPB's own frame rate: rendered frames counted over half a second of real time
-        /// (<see cref="VpbFrameRate"/>, ticked by VamHookPlugin.Update). deltaTime can read VaM's fixed
-        /// loop cadence (a flat 72) instead.
-        /// </summary>
+        /// <summary>Rendered frames counted over half a second of real time (<see cref="VpbFrameRate"/>); deltaTime can read VaM's fixed loop cadence (a flat 72) instead.</summary>
         internal static float CurrentFps { get { return VpbFrameRate.Current; } }
 
         private static VpbMcpModeTool.Mode M(string name, string[] required, string[] optional, Func<VamMcpTools.Args, VamMcpTools.Result> run)
@@ -127,8 +120,6 @@ namespace VPB
             return c;
         }
 
-        // ---- tune_performance ----
-
         internal const string TuneTool = "tune_performance";
         private const int ApplyWaitSteps = 200;
         private static readonly string[] TuneArgs = { "enabled", "step", "persist", "on" };
@@ -138,7 +129,6 @@ namespace VPB
         internal static Func<int> QualityGeneration = () => VpbPerfController.QualityGeneration;
         internal static Action<bool, bool> SetQualityOn = (on, persist) => VpbPerfController.SetEnabled(on, persist, false);
         internal static Action<int, bool> SetQualityStep = (step, persist) => VpbPerfController.SetStepIndex(step, persist, true, false);
-        /// <summary>After a scene load VPB turns the mode on itself once the scene settles (and saves it).</summary>
         internal static Func<bool> QualityAutoEnablePending = () => VpbPerfController.IsAutoEnablePending;
         internal static Action<bool> CancelQualityAutoEnable = persist => VpbPerfController.CancelAutoEnableAfterSceneLoad(persist, false);
 
@@ -221,11 +211,8 @@ namespace VPB
             return StartChange(on, step, persist);
         }
 
-        /// <summary>
-        /// Asks VPB for one quality state. A request VPB already meets returns at once, unchanged.
-        /// Turning off finishes inside VPB's call; turning on or moving the step while on waits for
-        /// VPB's apply (it waits for the scene first) to advance QualityGeneration.
-        /// </summary>
+        /// <summary>A request VPB already meets returns at once. Turning off finishes inside VPB's call; turning on or moving the step while on
+        /// waits for VPB's apply to advance QualityGeneration.</summary>
         private static VamMcpTools.Job StartChange(bool on, int step, bool persist)
         {
             JSONClass previous = QualityState();
@@ -300,7 +287,6 @@ namespace VPB
             return c;
         }
 
-        /// <summary>The VaM preferences VPB's quality mode writes, from its PerfApply* settings.</summary>
         private static JSONArray GlobalTargets()
         {
             var a = new JSONArray();

@@ -77,8 +77,6 @@ namespace VPB
             Declare(tools.Tool);
         }
 
-        /// <summary>Declares the three tools through any builder source (the headless tests pass bare
-        /// builders, since they cannot make the storable a VamMcpTools needs).</summary>
         internal static void Declare(Func<string, VamMcpTools.ToolBuilder> tool)
         {
             Find.Declare(tool(FindTool)
@@ -349,10 +347,7 @@ namespace VPB
         /// "&lt;tool&gt; (mode '&lt;mode&gt;'): " (about 35) in front, so the text stops short of that.</summary>
         private const int ErrorTextCap = 940;
 
-        /// <summary>
-        /// An error that carries what VPB holds now. The hub cuts an error's text at about 1000 characters, so
-        /// the message (status and remedy) comes first, then the state's plain values, then its lists as counts.
-        /// </summary>
+        /// <summary>The hub cuts an error's text at about 1000 characters, so the message (status and remedy) comes first, then the state's plain values, then its lists as counts.</summary>
         internal static VamMcpTools.Result Fail(string message, JSONClass state)
         {
             if (state == null || state.Count == 0) return VamMcpTools.Error(message);

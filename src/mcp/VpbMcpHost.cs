@@ -25,7 +25,6 @@ namespace VPB
             s_Tools = tools;
         }
 
-        /// <summary>Every tool VPB publishes (the published-text tests declare through this too).</summary>
         internal static void DeclareAll(System.Func<string, VamMcpTools.ToolBuilder> tool)
         {
             VpbMcpTagTools.Declare(tool);
@@ -38,7 +37,6 @@ namespace VPB
             VpbMcpSceneImport.Declare(tool);
         }
 
-        /// <summary>Advances a running Job tool by one step; VPB's Update() calls it every frame.</summary>
         internal static void Tick()
         {
             if (s_Tools == null) return;

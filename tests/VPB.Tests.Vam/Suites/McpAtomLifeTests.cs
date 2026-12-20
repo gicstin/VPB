@@ -2,10 +2,6 @@ using Xunit;
 
 namespace VPB.Tests
 {
-    /// <summary>
-    /// VaM pools atoms (SuperController.PutAtomBackInPool): a removed Person comes back from the pool as the
-    /// same object under a new add, so an undo must key on the atom's current life, not the object.
-    /// </summary>
     [Collection(VamCollection.Name)]
     public class McpAtomLifeTests
     {

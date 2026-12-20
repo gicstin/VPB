@@ -11,7 +11,6 @@ namespace VPB.Tests
     {
         public McpContentSearchTests(VamFixture vam) { }
 
-        // Swaps the live row source for a fixed list (or a refusal) for one test.
         private sealed class FakeRows : IDisposable
         {
             private readonly Func<ContentQuery, ContentSourceResult> _previous;
@@ -36,8 +35,6 @@ namespace VPB.Tests
             public void Dispose() { VpbMcpContentSources.Rows = _previous; }
         }
 
-        // VaM resolves a package entry case-insensitively, so
-        // the item row (its ratings join and hide lookup) uses VPB's own spelling, not the caller's.
         [Fact]
         public void An_item_looked_up_in_another_case_carries_vpbs_own_address()
         {
@@ -115,7 +112,6 @@ namespace VPB.Tests
             return list;
         }
 
-        // Records which rows the Hub overlay was read for, and gives each a hubType.
         private sealed class CountingOverlay : IDisposable
         {
             private readonly Action<ContentRow> _previous;
@@ -142,8 +138,6 @@ namespace VPB.Tests
             return rows;
         }
 
-        // The overlay costs a SQLite connection per package: reading it for every candidate row froze
-        // VaM for ~5 s on a large library. Only the rows a call returns may pay for it.
         [Fact]
         public void Search_reads_the_hub_overlay_only_for_the_rows_it_returns()
         {
@@ -186,7 +180,6 @@ namespace VPB.Tests
         {
             using (new FakeRows(Six()))
             {
-                // hidden defaults to exclude: c and f are hidden.
                 Assert.Equal(new List<string> { "a", "b", "d", "e" }, Letters(Search("\"by\":\"name\"")));
                 Assert.Equal(new List<string> { "c", "f" }, Letters(Search("\"by\":\"name\",\"hidden\":\"only\"")));
                 Assert.Equal(6, Search("\"hidden\":\"include\"")["total"].AsInt);
@@ -200,7 +193,6 @@ namespace VPB.Tests
                 Assert.Equal(new List<string> { "a", "b", "d" },
                     Letters(Search("\"by\":\"name\",\"tags\":[\"red\",\"blue\"],\"match\":\"any\"")));
                 Assert.Equal(new List<string> { "d", "e" }, Letters(Search("\"by\":\"name\",\"excludeTags\":[\"red\"]")));
-                // combined: rated 2+, used, by Alice or Bob, not hidden
                 Assert.Equal(new List<string> { "a" },
                     Letters(Search("\"by\":\"name\",\"minRating\":2,\"used\":\"used\",\"creator\":\"Alice\"")));
             }
@@ -217,7 +209,6 @@ namespace VPB.Tests
                 Assert.Equal(new List<string> { "d", "c", "a", "b", "e", "f" }, Letters(Search(all + "\"by\":\"lastUsed\"")));
                 Assert.Equal(new List<string> { "f", "e", "d", "c", "b", "a" }, Letters(Search(all + "\"by\":\"date\"")));
                 Assert.Equal(new List<string> { "a", "b", "c", "d", "e", "f" }, Letters(Search(all + "\"by\":\"name\"")));
-                // date is the default
                 Assert.Equal(new List<string> { "f", "e", "d", "c", "b", "a" }, Letters(Search(all.TrimEnd(','))));
             }
         }
@@ -226,7 +217,6 @@ namespace VPB.Tests
         public void Search_pages_do_not_overlap_when_sort_keys_tie()
         {
             var rows = new List<ContentRow>();
-            // Inserted out of Ref order on purpose; every rating is equal.
             foreach (int i in new[] { 7, 2, 11, 0, 9, 4, 1, 10, 3, 8, 5, 6 })
                 rows.Add(Row("Same.P" + i.ToString("00") + ".1:/Saves/scene/x.json", 3));
             using (new FakeRows(rows))
@@ -275,9 +265,7 @@ namespace VPB.Tests
             Assert.Equal(orders[0], orders[1]);
         }
 
-        // A history view's name (Recent, MostUsed) is not a gallery tab, so a history row names no category.
-        // A loose row's ref is its lowercased usage key, while its rating is keyed by the path in its own
-        // case, so the two are matched case-insensitively.
+        // A loose row's ref is its lowercased usage key, while its rating is keyed by the path in its own case, so the two match case-insensitively.
         [Fact]
         public void Live_history_rows_name_no_view_as_a_tab_and_loose_rows_keep_their_rating()
         {
@@ -294,8 +282,6 @@ namespace VPB.Tests
             }
         }
 
-        // The cap is taken before filtering and sorting: a cap below the category's size makes a
-        // rating, tag or "newest" search cover an arbitrary part of it. The user's Scenes tab is ~9,700.
         [Fact]
         public void A_whole_large_category_is_kept_before_filtering()
         {
@@ -316,8 +302,6 @@ namespace VPB.Tests
         [Fact]
         public void Search_index_fallback_that_dropped_the_filters_is_a_rejection()
         {
-            // VPB's SQL retries a bind/placeholder mismatch as a category-only query and still returns
-            // true: the rows then ignore query, creator and newest-only.
             Assert.StartsWith("filters_dropped", VpbMcpContentSources.RejectionOf(true,
                 "bind_retry_category_only:sqlite_bind_mismatch placeholders=1 binds=6"));
             Assert.Null(VpbMcpContentSources.RejectionOf(true, null));
@@ -432,8 +416,6 @@ namespace VPB.Tests
             }
         }
 
-        // ---- get_item ----
-
         private sealed class Swap<T> : IDisposable where T : class
         {
             private readonly Action<T> _set;
@@ -517,8 +499,6 @@ namespace VPB.Tests
             }
         }
 
-        // ---- list_saved_filters ----
-
         private static Swap<Func<List<QuickFilterEntry>>> Filters(params QuickFilterEntry[] entries)
         {
             return new Swap<Func<List<QuickFilterEntry>>>(VpbMcpContentSources.SavedFilters,
@@ -541,8 +521,6 @@ namespace VPB.Tests
                 f => VpbMcpContentSearch.UserTagsRequireAll = f);
         }
 
-        // VPB has no per-filter AND/OR. Its grid combines a filter's user tags by one global
-        // setting (Compound = any, its default; Isolate = all), while search defaults to all.
         [Theory]
         [InlineData(false, "any", "a,b,d")]
         [InlineData(true, "all", "b")]
@@ -570,8 +548,6 @@ namespace VPB.Tests
             return list;
         }
 
-        // VPB's four tag modes (UserTagAvailMode). Untagged-only (2) and tagged-only (3) are
-        // exclusive presence browses that ignore the include/exclude tags (IsUserTagIncludeExcludeFilterArmed).
         [Theory]
         [InlineData(0, null)]
         [InlineData(1, null)]
@@ -598,8 +574,6 @@ namespace VPB.Tests
             Assert.Contains(unmapped, u => u.Contains("red") && u.Contains("blue") && u.Contains("ignore"));
         }
 
-        // VPB restores a filter's tab only when it has one (GalleryPanel.QuickFilter); a filter
-        // without one runs in whichever tab is open, while search reads every tab's tagged items.
         [Fact]
         public void Saved_filter_without_a_tab_says_vpb_runs_it_in_the_open_tab()
         {
@@ -712,7 +686,6 @@ namespace VPB.Tests
                 q.By = "name";
                 VamMcpTools.Result r = VpbMcpContentSearch.Search(q);
                 Assert.Equal("ok", r.Status);
-                // a (Alice, red, loaded); b is unloaded.
                 Assert.Equal(new List<string> { "a" }, Letters(r.Content));
             }
         }
@@ -748,8 +721,6 @@ namespace VPB.Tests
                 Assert.Equal("Bob", both["parts"][1]["search"]["creator"].Value);
             }
         }
-
-        // ---- history ----
 
         private sealed class FakeHistory : IDisposable
         {

@@ -8,10 +8,6 @@ using Xunit;
 
 namespace VPB.Tests
 {
-    /// <summary>
-    /// check_cache / cache_textures / purge_cache: VPB's texture cache. VPB's own scans,
-    /// batches and compression sit behind seams; the stale delete runs on real files.
-    /// </summary>
     [Collection(VamCollection.Name)]
     public class McpCacheTests : IDisposable
     {
@@ -106,8 +102,6 @@ namespace VPB.Tests
             return p;
         }
 
-        // ---- check_cache ----
-
         [Fact]
         public void Status_reports_sizes_stale_totals_and_running_work()
         {
@@ -199,7 +193,6 @@ namespace VPB.Tests
             Assert.Equal(2, _reads);
         }
 
-        // A reading taken while VPB's batch or compression ran is not kept once the work ends.
         [Fact]
         public void A_reading_taken_during_work_is_read_again_when_the_work_ends()
         {
@@ -221,28 +214,24 @@ namespace VPB.Tests
             Assert.Equal(4, _reads);
         }
 
-        // Work the user starts in VPB's panel while a reading walks the cache can end before the next
-        // check_cache. The reading then holds sizes from mid-work, so it must not be kept.
         [Fact]
         public void A_reading_that_vpb_work_began_during_is_read_again()
         {
             VpbMcpCache.ReadSizes = () =>
             {
                 _reads++;
-                if (_reads == 1) _texturesBusy = true;    // VPB's batch starts while the cache is being walked
+                if (_reads == 1) _texturesBusy = true;
                 return new VpbMcpCache.Sizes { NativeBytes = 3000, ZstdBytes = 1000, Compressible = 4 };
             };
             CheckCache("{\"mode\":\"status\"}");
-            _texturesBusy = false;                        // and ends before the agent's next call
+            _texturesBusy = false;
             int before = _reads;
             CheckCache("{\"mode\":\"status\"}");
             Assert.True(_reads > before, "the reading from during the work was kept");
             int after = _reads;
             CheckCache("{\"mode\":\"status\"}");
-            Assert.Equal(after, _reads);                  // a reading with no work around it is kept
+            Assert.Equal(after, _reads);
         }
-
-        // ---- cache_textures ----
 
         [Fact]
         public void Build_starts_vpbs_batch_for_installed_packages_and_local_scenes()
@@ -299,8 +288,6 @@ namespace VPB.Tests
             Assert.Contains("nothing", r["note"].Value);
         }
 
-        // ---- purge_cache ----
-
         [Fact]
         public void Purge_stale_deletes_every_stale_file_and_its_meta()
         {
@@ -334,8 +321,6 @@ namespace VPB.Tests
             Assert.True(File.Exists(a));
         }
 
-        // The reading can be up to 10 minutes old; each delete re-checks VPB's usage log
-        // and exemptions as they are now.
         [Fact]
         public void Purge_stale_keeps_a_file_used_since_the_reading()
         {
@@ -374,7 +359,6 @@ namespace VPB.Tests
         [Fact]
         public void Purge_stale_deletes_at_most_500_files_a_call_and_says_how_many_remain()
         {
-            // Each delete is a file, its meta and a database row on VaM's main thread.
             for (int i = 0; i < 502; i++) StageStale("f" + i.ToString("D3") + ".vamcache", 1);
             JSONNode r = Purge("{\"mode\":\"stale\"}");
             Assert.Equal(500, ((JSONArray)r["deleted"]).Count);
@@ -439,8 +423,6 @@ namespace VPB.Tests
             Assert.Equal("error", CallPurge("{\"mode\":\"compress\"}").Status);
             Assert.Equal(0, _compressStarts);
         }
-
-        // ---- helpers ----
 
         private static JSONNode CheckCache(string json)
         {

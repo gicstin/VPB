@@ -8,8 +8,6 @@ namespace VPB
 {
     public partial class GalleryPanel
     {
-        /// <summary>Re-read the saved filters in every open quick-filter panel (after a change made outside
-        /// the panel, e.g. by an MCP tool), as the panel does after its own changes.</summary>
         internal static void RefreshOpenQuickFilterPanels()
         {
             Gallery g = Gallery.singleton;

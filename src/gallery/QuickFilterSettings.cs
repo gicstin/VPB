@@ -190,10 +190,6 @@ namespace VPB
             }
         }
 
-        /// <summary>
-        /// A merged preset from leaf snapshots (2 or more; null otherwise), as the quick-filter panel's Merge
-        /// makes it; the caller adds it with QuickFilterSettings.AddFilter.
-        /// </summary>
         public static QuickFilterEntry CreateMerged(string name, List<QuickFilterEntry> leaves)
         {
             if (leaves == null || leaves.Count < 2) return null;

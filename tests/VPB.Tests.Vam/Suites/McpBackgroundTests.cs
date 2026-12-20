@@ -4,7 +4,6 @@ using Xunit;
 
 namespace VPB.Tests
 {
-    /// <summary>VpbMcpBackground: a slow read on a worker, kept while its key holds and for maxAgeMs.</summary>
     [Collection(VamCollection.Name)]
     public class McpBackgroundTests : IDisposable
     {

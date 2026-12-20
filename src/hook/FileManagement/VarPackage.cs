@@ -2305,13 +2305,10 @@ namespace VPB
 
 			DependencyExtractor.ScanAllStringsForDependencies(jc, depends);
 		}
-		/// <summary>Why <see cref="InstallSelf(out InstallOutcome)"/> did or did not move the package.</summary>
 		internal enum InstallOutcome { Moved, AlreadyLoaded, TargetExists, DirectoryInTheWay, Failed }
 
-		/// <summary>Why <see cref="UninstallSelf(out UninstallOutcome)"/> did or did not move the package.</summary>
 		internal enum UninstallOutcome { Moved, NotLoaded, TargetExists, Failed }
 
-		/// <summary>One package an install visited: where it was, where it is now, and why.</summary>
 		internal sealed class InstallRecord
 		{
 			internal string Uid, From, To;
@@ -2321,9 +2318,7 @@ namespace VPB
 		internal sealed class InstallLogCounts
 		{
 			internal int Visited, Moved, Unchanged, Failed, Missing;
-			/// <summary>When set, every package visited is recorded here (callers that report moves).</summary>
 			internal List<InstallRecord> Records;
-			/// <summary>When set, every dependency reference that resolved to no package.</summary>
 			internal List<string> MissingDependencies;
 
 			internal void LogSummary(string context, bool completed, long elapsedMs, bool logUnchanged = false)
@@ -2437,7 +2432,6 @@ namespace VPB
 			return InstallSelf(out outcome);
 		}
 
-		/// <summary>Moves this package into AddonPackages; outcome says why it did or did not.</summary>
 		internal bool InstallSelf(out InstallOutcome outcome)
 		{
 			outcome = InstallOutcome.AlreadyLoaded;
@@ -2526,7 +2520,6 @@ namespace VPB
 			return UninstallSelf(out outcome);
 		}
 
-		/// <summary>Moves this package back to AllPackages; outcome says why it did or did not.</summary>
 		internal bool UninstallSelf(out UninstallOutcome outcome)
         {
 			outcome = UninstallOutcome.NotLoaded;

@@ -1210,15 +1210,10 @@ namespace VPB
         internal struct ItemUsage
         {
             public int UseCount;
-            /// <summary><c>item_usage.last_used</c> (<see cref="DateTime.ToBinary"/>).</summary>
             public long LastUsedBinary;
         }
 
-        /// <summary>
-        /// Use count and last use for each key that has an <c>item_usage</c> row (keys as
-        /// <see cref="BuildUsageKey"/> makes them); keys never used are simply absent. One
-        /// <c>IN (...)</c> query per 500 keys. False when SQLite is unavailable or the read failed.
-        /// </summary>
+        /// <summary>Keys never used are absent. One IN (...) query per 500 keys; false when SQLite is unavailable or the read failed.</summary>
         internal static bool TryReadItemUsage(ICollection<string> itemKeys, Dictionary<string, ItemUsage> into)
         {
             if (into == null) return false;

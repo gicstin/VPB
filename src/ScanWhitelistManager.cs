@@ -64,7 +64,6 @@ namespace VPB
             lock (lockObj) { return new HashSet<string>(_includedPackageUids, StringComparer.OrdinalIgnoreCase); }
         }
 
-        /// <summary>The runtime-only overrides (a scene load's temporary allow-list), copied.</summary>
         internal HashSet<string> GetTemporaryUidOverrides()
         {
             lock (lockObj) { return new HashSet<string>(_temporaryIncludedPackageUids, StringComparer.OrdinalIgnoreCase); }
@@ -224,10 +223,7 @@ namespace VPB
             }
         }
 
-        /// <summary>
-        /// scan_whitelist.json holds what is in memory (Save logs a failure and carries on, so a caller
-        /// that reports "saved" reads the file back with this).
-        /// </summary>
+        /// <summary>Save logs a failure and carries on, so a caller that reports "saved" checks the file with this.</summary>
         internal bool FileMatchesMemory()
         {
             if (string.IsNullOrEmpty(jsonPath)) return false;

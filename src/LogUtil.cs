@@ -11,10 +11,7 @@ using VPB.src.util;
 
 namespace VPB
 {
-    /// <summary>
-    /// One finished scene load as VPB measured it. Each part is captured where its logger already
-    /// computes it; a part VPB did not measure (profiling off, a logger that threw) is null.
-    /// </summary>
+    /// <summary>One finished scene load; a part VPB did not measure (profiling off, a logger that threw) is null.</summary>
     internal sealed class SceneLoadRecord
     {
         public int Serial;
@@ -56,10 +53,8 @@ namespace VPB
 
         static SceneLoadRecord s_PendingSceneLoad = new SceneLoadRecord();
 
-        /// <summary>The last finished scene load (null before the first).</summary>
         internal static SceneLoadRecord LastSceneLoad { get; private set; }
 
-        /// <summary>Puts both records back as they were (tests that publish a fake load).</summary>
         internal static void RestoreSceneLoadRecords(SceneLoadRecord last, SceneLoadRecord pending)
         {
             LastSceneLoad = last;
@@ -68,7 +63,6 @@ namespace VPB
 
         internal static SceneLoadRecord PendingSceneLoad { get { return s_PendingSceneLoad; } }
 
-        /// <summary>True from BeginSceneLoad until EndSceneLoadTotal.</summary>
         internal static bool SceneLoadInProgress { get { return sceneLoadActive; } }
 
         /// <summary>The SCENE_LOAD_TOTAL line; vam-mcp parses it, so its bytes must not change.</summary>
@@ -77,7 +71,6 @@ namespace VPB
             return "SCENE_LOAD_TOTAL " + context + " | " + name + " | " + ms.ToString("0.00") + "ms";
         }
 
-        /// <summary>Merges values into one part (phases, frames, memory, profile) of the load being recorded.</summary>
         internal static void NotePendingSceneLoad(string part, SimpleJSON.JSONClass values)
         {
             if (values == null) return;
@@ -94,7 +87,6 @@ namespace VPB
             foreach (KeyValuePair<string, SimpleJSON.JSONNode> kv in values) into[kv.Key] = kv.Value;
         }
 
-        /// <summary>Publishes the load being recorded as LastSceneLoad and starts an empty one.</summary>
         internal static void PublishPendingSceneLoad(int serial, string scene, double totalMs)
         {
             SceneLoadRecord r = s_PendingSceneLoad;

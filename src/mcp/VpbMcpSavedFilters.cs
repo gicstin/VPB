@@ -5,20 +5,13 @@ using VamMcpToolkit;
 
 namespace VPB
 {
-    /// <summary>
-    /// Saved filters: VPB's own filter list (QuickFilterSettings, saved to its database
-    /// and quick_filters.json on every change), edited with the arguments find_content search takes.
-    /// save_filter is the inverse of list_saved_filters' mapping (VpbMcpContentSearch.FilterToSearchArgs),
-    /// so a filter saved here lists back as the search it was saved from.
-    /// </summary>
+    /// <summary>Edited with the arguments find_content search takes. save_filter inverts list_saved_filters' mapping
+    /// (VpbMcpContentSearch.FilterToSearchArgs), so a saved filter lists back as the search it was saved from.</summary>
     internal static class VpbMcpSavedFilters
     {
         internal static Func<QuickFilterSettings> Store;
-        /// <summary>A gallery tab's path from its title (VPB applies a filter's tab by path), or null.</summary>
         internal static Func<string, string> CategoryPathOf;
-        /// <summary>VPB's open filter panels re-read the list (what its own UI does after each change).</summary>
         internal static Action RefreshPanels;
-        /// <summary>The filters VPB's saved copy holds: what its Load would give at the next start.</summary>
         internal static Func<List<QuickFilterEntry>> Persisted;
 
         static VpbMcpSavedFilters() { ResetSeams(); }
@@ -39,8 +32,7 @@ namespace VPB
             };
         }
 
-        /// <summary>The search arguments a VPB filter can hold; minRating and paging it cannot, and match only
-        /// as VPB's global tag setting.</summary>
+        /// <summary>minRating and paging cannot be held; match holds only as VPB's global tag setting.</summary>
         internal static readonly string[] Holdable =
             { "category", "query", "creator", "tags", "match", "excludeTags", "hidden", "loaded", "newestOnly", "used", "by" };
 
@@ -59,10 +51,7 @@ namespace VPB
             return null;
         }
 
-        /// <summary>
-        /// Null when VPB's saved copy holds the change (kept), else the error to return. QuickFilterSettings.Save
-        /// swallows a failed write, so the in-memory list alone does not prove the change will survive a restart.
-        /// </summary>
+        /// <summary>QuickFilterSettings.Save swallows a failed write, so the in-memory list alone does not prove the change survives a restart.</summary>
         private static VamMcpTools.Result NotKept(Func<List<QuickFilterEntry>, bool> kept, string lacks)
         {
             List<QuickFilterEntry> saved;
@@ -81,7 +70,6 @@ namespace VPB
                 + "list_saved_filters lists them)");
         }
 
-        /// <summary>A VPB filter from search arguments; problem names what it cannot hold.</summary>
         internal static QuickFilterEntry FromSearch(JSONClass s, out string problem)
         {
             problem = null;
@@ -184,7 +172,6 @@ namespace VPB
             return list;
         }
 
-        /// <summary>A Browse* cycle from its search value (index = VPB's mode; a null entry it cannot hold).</summary>
         private static bool Mode(JSONClass s, string key, string[] values, ref int mode, out string problem)
         {
             problem = null;
@@ -230,10 +217,7 @@ namespace VPB
             return VamMcpTools.Ok(Described(e));
         }
 
-        /// <summary>
-        /// The quick-filter panel's Merge without its UI: the sources' leaves (a merged source adds its own,
-        /// past QuickFiltersMergeMaxMembers VPB refuses, as here), VPB's "A + B" name, VPB's merged entry.
-        /// </summary>
+        /// <summary>Past QuickFiltersMergeMaxMembers VPB refuses a merge, as here.</summary>
         internal static VamMcpTools.Result Merge(VamMcpTools.Args a)
         {
             var sources = new List<QuickFilterEntry>();

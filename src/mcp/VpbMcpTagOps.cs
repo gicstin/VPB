@@ -7,7 +7,6 @@ namespace VPB
 {
     internal static partial class VpbMcpTagTools
     {
-        /// <summary>VPB's entry for an item address, or null when it has none (e.g. its package is gone).</summary>
         internal static Func<string, FileEntry> ResolveItemEntry = r => FileManager.GetVarFileEntry(r);
 
         private static bool TryParseItem(string raw, out string pkg, out string path, out string why)
@@ -52,11 +51,8 @@ namespace VPB
         private const string AsGiven = "VPB has no entry for this item (is its package gone?), so its tags are read and "
             + "written under the address as given";
 
-        /// <summary>
-        /// Swaps a parsed address for the keys VPB tags its entry by (its own uid and path: VaM resolves
-        /// an address case-insensitively, VPB's tag rows match exactly). False when VPB has no entry, so the
-        /// address stays as given.
-        /// </summary>
+        /// <summary>VaM resolves an address case-insensitively but VPB's tag rows match exactly, so this swaps in the keys VPB tags its entry by.
+        /// False when VPB has no entry (the address stays as given).</summary>
         private static bool ToVpbKeys(ref string pkg, ref string path)
         {
             FileEntry entry = null;
@@ -163,11 +159,6 @@ namespace VPB
             return VamMcpTools.Ok(c);
         }
 
-        /// <summary>
-        /// get_item: the item's tags per tab (the old get_item_tags fields) plus its signals. Unknown
-        /// means VPB has neither an installed entry nor any tag for it; a tagged item whose package is
-        /// gone still reads back, with installed false.
-        /// </summary>
         private static VamMcpTools.Result GetItem(VamMcpTools.Args a)
         {
             VamMcpTools.Result tags = ItemTags(a);

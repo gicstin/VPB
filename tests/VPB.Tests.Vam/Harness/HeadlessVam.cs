@@ -36,11 +36,9 @@ namespace VPB.Tests
                 _harmony = new Harmony("vpb.tests.headless");
 
                 PatchPrefix(typeof(VPBLogSource), "Log", new[] { typeof(LogLevel), typeof(object), typeof(bool) }, nameof(CaptureLogPrefix));
-                // Unity's ColorUtility.TryParseHtmlString is a native (ECall) Harmony cannot patch; VPB's saved
-                // filters parse their colours through this wrapper of it.
+                // Unity's ColorUtility.TryParseHtmlString is native (ECall), so Harmony cannot patch it; VPB's saved filters parse colours through this wrapper.
                 PatchPrefix(typeof(QuickFilterEntry), "HexToColor", new[] { typeof(string) }, nameof(HexToColorPrefix));
-                // Unity's JsonUtility is native (ECall) and Harmony cannot patch it; VPB writes AutoInstall.txt
-                // through this wrapper of it, so headless the write always failed (logged) and no file existed.
+                // Unity's JsonUtility is native (ECall) and Harmony cannot patch it; VPB writes AutoInstall.txt through this wrapper.
                 PatchPrefix(typeof(FileEntry), "SetAutoInstallKey", new[] { typeof(string), typeof(bool) }, nameof(SetAutoInstallKeyPrefix));
 
                 VpbSqlite3.SetGameInstallRootForNativeDll(TestEnvironment.VaMPath);
@@ -178,7 +176,6 @@ namespace VPB.Tests
             return false;
         }
 
-        /// <summary>#RRGGBB or #RRGGBBAA, what VPB writes (ColorUtility.ToHtmlStringRGBA); else white, as VPB.</summary>
         public static bool HexToColorPrefix(string hex, ref UnityEngine.Color __result)
         {
             __result = UnityEngine.Color.white;
@@ -195,10 +192,7 @@ namespace VPB.Tests
             return false;
         }
 
-        /// <summary>
-        /// FileEntry.SetAutoInstallKey with Unity's JsonUtility.ToJson swapped for the same {"names":[...]}
-        /// text: the lookup changes, then the whole list is written (a write that fails still throws).
-        /// </summary>
+        /// <summary>FileEntry.SetAutoInstallKey with Unity's JsonUtility.ToJson swapped for the same {"names":[...]} text.</summary>
         public static bool SetAutoInstallKeyPrefix(string key, bool b)
         {
             if (b) FileEntry.AutoInstallLookup.Add(key);

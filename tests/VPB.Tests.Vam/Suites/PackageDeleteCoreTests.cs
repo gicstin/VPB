@@ -6,11 +6,6 @@ using Xunit;
 
 namespace VPB.Tests
 {
-    /// <summary>
-    /// The static cores the toolbox's delete and auto-install now call, and the MCP tools wrap: VPB's
-    /// own delete rules (locked / missing / already deleted block; the rest only warn), its mover (a
-    /// clash gets a time stamp) and its auto-install step (both of VPB's lists).
-    /// </summary>
     [Collection(VamCollection.Name)]
     public class PackageDeleteCoreTests
     {
@@ -119,7 +114,6 @@ namespace VPB.Tests
                     new HashSet<string> { "A.Locked.1", "A.Scene.1", "Nobody.None.1", "A.Used.1", "A.Deps.1", "A.Auto.1", "A.Gone.1" },
                     "A.Scene.1", new HashSet<string> { "A.Used.1" },
                     blocked, warned, toDelete);
-                // Every string the toolbox shows when a delete is refused or warned about.
                 Assert.Contains("A.Locked.1.var (locked)", blocked);
                 Assert.Contains("Nobody.None.1.var (file not found)", blocked);
                 Assert.Contains("A.Gone.1.var (already in DeletedPackages)", blocked);

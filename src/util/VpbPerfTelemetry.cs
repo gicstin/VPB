@@ -181,10 +181,7 @@ namespace VPB
             catch { return MaxIntervalSeconds; }
         }
 
-        /// <summary>
-        /// The snapshot as JSON for an agent: memory in bytes, VPB's caches and queues. Process memory
-        /// is absent when it could not be read (never a 0 that looks like a reading).
-        /// </summary>
+        /// <summary>The snapshot as JSON for an agent. Process memory is absent when it could not be read.</summary>
         internal static SimpleJSON.JSONClass ToJson(Snapshot s)
         {
             var j = new SimpleJSON.JSONClass();

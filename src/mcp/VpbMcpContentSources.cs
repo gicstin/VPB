@@ -4,49 +4,30 @@ using SimpleJSON;
 
 namespace VPB
 {
-    /// <summary>
-    /// Where find_content's rows come from. <see cref="Rows"/> is replaced by the headless tests; the
-    /// default reads VPB's own stores and touches no GalleryPanel. With a category it reads VPB's
-    /// gallery index (the same query the grid runs); without one it lists the tagged items of every
-    /// tab from the tag store. Either way each row is then joined with ratings, hide markers, use
-    /// history and the Hub data pack.
-    /// </summary>
+    /// <summary>The default Rows reads VPB's own stores and touches no GalleryPanel. With a category it runs the gallery index query the grid runs;
+    /// without one it lists the tagged items of every tab from the tag store.</summary>
     internal static class VpbMcpContentSources
     {
-        /// <summary>
-        /// Rows scanned per call at most; past it the result says truncated. The cap comes before
-        /// filtering and sorting, so it must hold a whole category: a bigger tab under a 5,000 cap
-        /// left half of it out of every rating, tag and "newest" search. A row costs well under a
-        /// millisecond since the Hub overlay moved to returned rows only.
-        /// </summary>
+        /// <summary>The cap comes before filtering and sorting, so it must hold a whole category: a 5,000 cap would leave part of a bigger tab
+        /// out of every rating, tag and "newest" search. Past the cap the result says truncated.</summary>
         internal const int MaxRows = 50000;
 
-        /// <summary>RejectReason prefix: VPB's index fell back to a query without this search's filters.</summary>
         internal const string FiltersDropped = "filters_dropped:";
 
         internal static Func<ContentQuery, ContentSourceResult> Rows = LiveRows;
 
-        /// <summary>One installed package item with its signals; null when VPB has no entry for the ref.</summary>
         internal static Func<string, ContentRow> Item = LiveItem;
 
-        /// <summary>VPB's entry for an item ref (FileManager.GetVarFileEntry); a seam for tests.</summary>
         internal static Func<string, VarFileEntry> ItemEntry = r => FileManager.GetVarFileEntry(r);
 
-        /// <summary>The user's saved gallery filters (quick filters); null when VPB could not read them.</summary>
         internal static Func<List<QuickFilterEntry>> SavedFilters = LiveSavedFilters;
 
-        /// <summary>One of VPB's history views, its rows carrying their use count and last use.</summary>
         internal static Func<GalleryHistoryFilterMode, ContentSourceResult> History = LiveHistory;
 
-        /// <summary>
-        /// Adds the Hub data pack's look overlay (subject, Hub type) to a row about to be returned.
-        /// It costs a SQLite connection per package, so it runs only for the rows a call returns,
-        /// never in <see cref="Join"/>: reading it for every candidate froze VaM for ~5 s per search
-        /// on a large library.
-        /// </summary>
+        /// <summary>Adds the Hub data pack's look overlay (subject, Hub type) to a row about to be returned. It costs a SQLite connection per package,
+        /// so it runs only for returned rows, never in <see cref="Join"/>: doing it for every candidate would freeze VaM on a big library.</summary>
         internal static Action<ContentRow> HubOverlay = LiveHubOverlay;
 
-        /// <summary>Whether the user has VPB's Hub data pack (the metrics behind each row's hub fields).</summary>
         internal static Func<bool> DataPackOn = delegate
         {
             try { return VpbLocalDatabase.GetDataPackPackageMetrics() != null; }
@@ -86,8 +67,7 @@ namespace VPB
             return row;
         }
 
-        /// <summary>VPB's own filter list (what its panel shows), the one save_filter and the other modes edit;
-        /// its database can lag it, since QuickFilterSettings.Save swallows a failed write.</summary>
+        /// <summary>VPB's own filter list (what its panel shows). Its database can lag it, since QuickFilterSettings.Save swallows a failed write.</summary>
         private static List<QuickFilterEntry> LiveSavedFilters()
         {
             QuickFilterSettings s = VpbMcpSavedFilters.Store();
@@ -167,7 +147,6 @@ namespace VPB
             return true;
         }
 
-        /// <summary>Why VPB's index answer cannot be used as this search's rows; null when it can.</summary>
         internal static string RejectionOf(bool ok, string rejectReason)
         {
             if (!ok) return string.IsNullOrEmpty(rejectReason) ? "query_false" : rejectReason;
@@ -178,7 +157,6 @@ namespace VPB
             return null;
         }
 
-        /// <summary>The index rows as content rows with their user tags, up to <see cref="MaxRows"/>.</summary>
         internal static void AddIndexRows(ContentSourceResult res, string category, List<VpbLocalDatabase.Row> raw,
             Dictionary<string, HashSet<string>> tags)
         {
@@ -195,7 +173,6 @@ namespace VPB
             }
         }
 
-        /// <summary>Whether VPB's gallery hides this package item: its own marker, or its package's.</summary>
         internal static bool IsHidden(string pkg, string path)
         {
             return VpbHideIndex.IsItemHidden(pkg, path) || VpbHideIndex.IsPackageHidden(pkg);
@@ -231,8 +208,7 @@ namespace VPB
             return row;
         }
 
-        /// <summary>Loaded = the .var sits in AddonPackages (VPB's own test). Never ensureInstalled:
-        /// that default would load the package as a side effect of a read.</summary>
+        /// <summary>Never ensureInstalled: that default would load the package as a side effect of a read.</summary>
         private static bool PackageRegistered(string uid)
         {
             try
@@ -243,7 +219,6 @@ namespace VPB
             catch { return false; }
         }
 
-        /// <summary>The usage key VPB records for an item (<see cref="VpbLocalDatabase.BuildUsageKey"/> of its entry).</summary>
         internal static string UsageKey(string reference)
         {
             return (reference ?? "").Replace('\\', '/').Trim().ToLowerInvariant();

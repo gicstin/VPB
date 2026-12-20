@@ -5,8 +5,6 @@ using VamMcpToolkit;
 
 namespace VPB
 {
-    /// <summary>One gallery item as find_content reports it: VPB's index row joined with the user's
-    /// own signals (rating, tags, hide marker, use history) and, when enabled, the Hub data pack.</summary>
     internal sealed class ContentRow
     {
         public string Ref;
@@ -22,7 +20,6 @@ namespace VPB
         public bool Loaded;
         /// <summary>DateTime.ToBinary of when VPB first indexed the package (its "New" sort); 0 = unknown.</summary>
         public long DateTicks;
-        /// <summary>Hub data-pack fields (rating, downloads, subject, hubType); null = pack off or no entry.</summary>
         public JSONClass DataPack;
     }
 
@@ -53,8 +50,6 @@ namespace VPB
         public bool DataPackOn;
     }
 
-    /// <summary>find_content's search: filter, sort and page rows from <see cref="VpbMcpContentSources"/>.
-    /// Pure over its rows, so the headless suite tests it with an injected source.</summary>
     internal static class VpbMcpContentSearch
     {
         internal static readonly string[] HiddenValues = { "exclude", "only", "include" };
@@ -66,10 +61,8 @@ namespace VPB
         // gallery_singleton_null: VPB has not built its gallery yet (it does at startup).
         private static readonly string[] TransientReasons = { "rebuild_running", "index_stale_or_empty_sig", "sqlite_unavailable", "gallery_singleton_null" };
 
-        /// <summary>
-        /// Whether VPB's grid needs ALL of a filter's user tags (its global Isolate setting) or ANY
-        /// (Compound, the default). VPB has no per-filter AND/OR; replaced by the headless tests.
-        /// </summary>
+        /// <summary>Whether VPB's grid needs ALL of a filter's user tags (its global Isolate setting) or ANY (Compound, the default).
+        /// VPB has no per-filter AND/OR.</summary>
         internal static Func<bool> UserTagsRequireAll = () => GalleryPanel.UserTagFilterRequiresAllTagsGlobal();
 
         internal static ContentQuery FromArgs(VamMcpTools.Args a)
@@ -248,13 +241,8 @@ namespace VPB
             return o;
         }
 
-        // ---- list_saved_filters ----
-
-        /// <summary>
-        /// One saved filter as find_content search arguments: { search: {...}, unmapped: [...] }. Every
-        /// setting search cannot express is named in unmapped, never dropped silently (the meanings of
-        /// VPB's Browse* cycles are in CategoryFilterState.cs).
-        /// </summary>
+        /// <summary>One saved filter as find_content search arguments. Every setting search cannot express is named in unmapped,
+        /// never dropped silently (the meanings of VPB's Browse* cycles are in CategoryFilterState.cs).</summary>
         internal static JSONClass FilterToSearchArgs(QuickFilterEntry f)
         {
             var s = new JSONClass();
@@ -345,7 +333,6 @@ namespace VPB
             return o;
         }
 
-        /// <summary>How VPB's grid combines a filter's user tags right now: "all" (Isolate) or "any" (Compound).</summary>
         internal static string TagMatch()
         {
             return UserTagsRequireAll() ? "all" : "any";
@@ -414,8 +401,6 @@ namespace VPB
             return VamMcpTools.Ok(c);
         }
 
-        // ---- history ----
-
         internal static readonly string[] HistoryKinds = { "recent", "most_used" };
         internal static readonly string[] HistoryCategories = { "Scenes", "Appearance", "Clothing", "Hair", "Plugins", "Pose", "Body", "Misc" };
         private static readonly GalleryHistoryFilterMode[] HistoryModes =
@@ -459,7 +444,6 @@ namespace VPB
             return VamMcpTools.Ok(c);
         }
 
-        /// <summary>ISO-8601 UTC for a DateTime.ToBinary value; null for 0 or an unreadable one.</summary>
         internal static string Iso(long binary)
         {
             if (binary <= 0) return null;

@@ -7,26 +7,19 @@ using VamMcpToolkit;
 
 namespace VPB
 {
-    /// <summary>
-    /// Deleting and restoring packages through VPB's own rules and mover (GalleryPanel.ClassifyForDelete,
-    /// MovePackageToDeleted). Nothing is deleted for good: a delete moves the file into DeletedPackages, and
-    /// restore moves it back into the library.
-    /// </summary>
+    /// <summary>Nothing is deleted for good: a delete moves the file into DeletedPackages, and restore moves it back.</summary>
     internal static class VpbMcpPackageDelete
     {
         internal const string InUseReason = "the open scene uses it; delete skips it unless force";
         /// <summary>sizeBytes as a whole number, not clamped at int's 2 GB.</summary>
         internal static void PutSize(JSONClass o, long bytes) { o["sizeBytes"].AsDouble = bytes; }
 
-        /// <summary>A folder's subfolders and .var files (seams: one unreadable folder is reported, not fatal).</summary>
         internal static Func<string, string[]> ListDirs = Directory.GetDirectories;
         internal static Func<string, string[]> ListFiles = dir => Directory.GetFiles(dir, "*.var");
         internal const string NotInstalledReason = "not installed: give an exact installed id, 'Creator.Package.<version>'";
 
-        /// <summary>The open scene's own package (VPB's record of it).</summary>
         internal static Func<string> CurrentScenePackage = () => VamHookPlugin.CurrentScenePackageUid;
 
-        /// <summary>What VPB's toolbox does to the open gallery after a move (its list purge); a no-op in tests.</summary>
         internal static Action<List<string>> AfterMove = moved => VpbMcpTagStore.RefreshGallery(null, p => p.McpAfterPackagesMoved(moved));
 
         /// <summary>
@@ -51,7 +44,6 @@ namespace VPB
             return p.Uid;
         }
 
-        /// <summary>The verdicts for the exact ids, and the ids that are not installed packages.</summary>
         internal static List<GalleryPanel.DeleteVerdict> Classify(JSONArray ids, List<string> notInstalled)
         {
             var uids = new List<string>();
@@ -129,7 +121,6 @@ namespace VPB
             return VamMcpTools.Ok(c);
         }
 
-        /// <summary>The ids in the order given, each once (case-insensitive).</summary>
         internal static List<string> Unique(JSONArray list)
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -138,7 +129,6 @@ namespace VPB
             return result;
         }
 
-        /// <summary>The package a DeletedPackages file name holds: the name without .var and a clash stamp.</summary>
         internal static string PackageOfFile(string fileName)
         {
             string stem = Path.GetFileNameWithoutExtension(fileName);
@@ -179,7 +169,6 @@ namespace VPB
             return VamMcpTools.Ok(c);
         }
 
-        /// <summary>Every .var under <paramref name="dir"/>; a folder that cannot be read is listed, not fatal.</summary>
         private static void CollectVars(string dir, string vamRoot, List<FileInfo> into, List<string> unreadable)
         {
             string[] subdirs, vars;
@@ -205,11 +194,7 @@ namespace VPB
 
         internal const string BusyMessage = "VaM is refreshing its packages now; nothing was moved. Retry in a few seconds.";
 
-        /// <summary>
-        /// Moves packages into DeletedPackages with VPB's own rules and mover. A blocked package (locked,
-        /// missing, already deleted) is never moved; one the open scene uses only with force. One full
-        /// refresh after the moves, as VPB's toolbox delete does.
-        /// </summary>
+        /// <summary>A blocked package (locked, missing, already deleted) is never moved; one the open scene uses only with force.</summary>
         internal static VamMcpTools.Result Delete(VamMcpTools.Args a)
         {
             if (VpbMcpPackageMoves.RefreshInProgress()) return VamMcpTools.Error(BusyMessage);
@@ -262,10 +247,7 @@ namespace VPB
             return VamMcpTools.Ok(c);
         }
 
-        /// <summary>
-        /// Moves .var files out of DeletedPackages into AllPackages (VPB's library), under the package's
-        /// own name (a clash stamp is dropped). A package already present is skipped, never overwritten.
-        /// </summary>
+        /// <summary>A clash stamp is dropped from the name; a package already present is skipped, never overwritten.</summary>
         internal static VamMcpTools.Result Restore(VamMcpTools.Args a)
         {
             if (VpbMcpPackageMoves.RefreshInProgress()) return VamMcpTools.Error(BusyMessage);
@@ -328,10 +310,7 @@ namespace VPB
             return VamMcpTools.Ok(c);
         }
 
-        /// <summary>
-        /// The file or a folder between it and <paramref name="root"/> (a full path ending in a separator)
-        /// is a reparse point. CollectVars does not follow those, so restore must not either.
-        /// </summary>
+        /// <summary>CollectVars does not follow reparse points, so restore must not either.</summary>
         private static bool LinkBetween(string root, string full)
         {
             string p = full;
@@ -348,7 +327,6 @@ namespace VPB
             return false;
         }
 
-        /// <summary>lock / unlock in VPB's locked list (a locked package is never deleted); saved once.</summary>
         internal static VamMcpTools.Result SetLocks(VamMcpTools.Args a, bool locked)
         {
             LockedPackagesManager m = LockedPackagesManager.Instance;
@@ -399,7 +377,6 @@ namespace VPB
             return null;
         }
 
-        /// <summary>Every entry a list holds for <paramref name="id"/>, matched ignoring case.</summary>
         private static List<string> StoredKeys(IEnumerable<string> list, string id)
         {
             var keys = new List<string>();
@@ -408,10 +385,7 @@ namespace VPB
             return keys;
         }
 
-        /// <summary>
-        /// VPB's list file holds (or lacks) each key: its managers log a failed save and carry on, so the
-        /// reply reads the file back rather than trusting the call.
-        /// </summary>
+        /// <summary>VPB's managers log a failed save and carry on, so the reply reads the file back rather than trusting the call.</summary>
         private static bool OnDisk(string fileName, List<string> keys, bool present)
         {
             try
@@ -430,7 +404,6 @@ namespace VPB
             catch { return false; }
         }
 
-        /// <summary>Removes a package's AutoInstall and auto-load entries directly (its file may be gone).</summary>
         private static bool ClearAutoInstallEntries(string key)
         {
             bool any = false;
@@ -445,10 +418,7 @@ namespace VPB
             return any;
         }
 
-        /// <summary>
-        /// auto_install_on / off: VPB's AutoInstall and auto-load lists (and its scan whitelist when that is
-        /// on), as its toolbox does; VPB acts on them when VaM next starts. Saved once.
-        /// </summary>
+        /// <summary>VPB acts on these lists when VaM next starts. Saved once.</summary>
         internal static VamMcpTools.Result SetAutoInstall(VamMcpTools.Args a, bool on)
         {
             var changed = new List<string>();
@@ -490,7 +460,6 @@ namespace VPB
                 string.Join(" and ", unsaved.ToArray()));
         }
 
-        /// <summary>AutoInstall.txt agrees with VPB's AutoInstall list in memory for each key.</summary>
         private static bool AutoInstallFileMatches(List<string> keys)
         {
             try
@@ -566,7 +535,6 @@ namespace VPB
             return o;
         }
 
-        /// <summary>A path under the VaM root as 'Folder/File.var'.</summary>
         internal static string Relative(string vamRoot, string full)
         {
             string root = Path.GetFullPath(vamRoot).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;

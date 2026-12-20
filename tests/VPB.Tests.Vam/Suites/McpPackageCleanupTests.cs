@@ -6,10 +6,6 @@ using Xunit;
 
 namespace VPB.Tests
 {
-    /// <summary>
-    /// check_packages cleanup and delete_packages cleanup: VPB's package cleanup scan, listed and applied
-    /// with its own mover; a locked or excluded file is never moved.
-    /// </summary>
     [Collection(VamCollection.Name)]
     public class McpPackageCleanupTests : System.IDisposable
     {
@@ -17,7 +13,6 @@ namespace VPB.Tests
         private readonly int _waitMs = VpbMcpPackageCleanup.WaitMs;
         private int _scans;
 
-        /// <summary>The scan runs at once, on the test's thread, and each start is counted.</summary>
         public McpPackageCleanupTests(VamFixture vam)
         {
             VpbMcpPackageCleanup.Reset();
@@ -143,7 +138,6 @@ namespace VPB.Tests
             return l;
         }
 
-        /// <summary>A.Old.1 (old), A.Old.2, A.Dup.1 in AddonPackages plus a byte-identical copy in AllPackages.</summary>
         private static void StageLibrary(McpPackageDeleteTests.Sandbox box)
         {
             box.Stage("A", "Old", 1);
@@ -268,8 +262,6 @@ namespace VPB.Tests
         [Fact]
         public void Cleanup_apply_never_moves_a_file_excluded_after_the_scan()
         {
-            // The scan is kept until VaM's packages refresh; an Exclude tag added in VPB's
-            // cleanup view since must still hold.
             using (var box = new McpPackageDeleteTests.Sandbox())
             {
                 StageLibrary(box);
@@ -284,8 +276,6 @@ namespace VPB.Tests
         [Fact]
         public void The_toolbox_can_tell_a_package_scan_is_already_running()
         {
-            // The toolbox scans on VaM's main thread; while an MCP worker holds the
-            // scan lock it must say so rather than block VaM until the worker finishes.
             var field = typeof(GalleryPanel).GetField("s_VarFileScanLock",
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
             Assert.NotNull(field);
@@ -306,8 +296,6 @@ namespace VPB.Tests
             Assert.False(GalleryPanel.IsVarCleanupScanRunning());
         }
 
-        // Cleanup, like delete, skips a package the open scene uses unless force (an old version a scene pins
-        // is the common case).
         [Fact]
         public void Cleanup_apply_skips_what_the_open_scene_uses_unless_force()
         {
@@ -341,7 +329,6 @@ namespace VPB.Tests
             }
         }
 
-        // A duplicate whose kept copy stays installed loses the scene nothing.
         [Fact]
         public void Cleanup_apply_moves_a_duplicate_the_open_scene_uses()
         {
@@ -356,8 +343,6 @@ namespace VPB.Tests
             }
         }
 
-        // The gallery purge removes by uid; a duplicate's uid is also its kept, installed
-        // copy, which must not vanish from the open gallery.
         [Fact]
         public void Cleanup_apply_purges_only_packages_no_longer_installed()
         {
@@ -372,8 +357,6 @@ namespace VPB.Tests
             }
         }
 
-        // Between queueing the MCP scan and its worker taking the scan lock, the toolbox
-        // must still see a scan coming, or its main-thread scan and the worker block each other.
         [Fact]
         public void The_toolbox_sees_an_mcp_scan_that_is_queued_but_not_yet_running()
         {

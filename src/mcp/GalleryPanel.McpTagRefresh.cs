@@ -15,11 +15,8 @@ namespace VPB
             AfterTagCategoryChange();
         }
 
-        /// <summary>
-        /// The repaint VPB's own action does after the same write: the rating strip and a rating sort or
-        /// filter (AfterItemRatingsMutated, NotifyCreatorRatingChanged), or the hide filter and the grid
-        /// (as TboxHideSelectedPackages does).
-        /// </summary>
+        /// <summary>The repaint VPB's own action does after the same write: the rating strip and a rating sort or filter
+        /// (AfterItemRatingsMutated, NotifyCreatorRatingChanged), or the hide filter and the grid (TboxHideSelectedPackages).</summary>
         internal void McpAfterSignal(string kind, FileEntry entry)
         {
             if (kind == VpbMcpContentSignals.ItemRatingChanged)
@@ -47,13 +44,11 @@ namespace VPB
             RefreshFilesThenUpdateTabs(true);
         }
 
-        /// <summary>The panel's included tag filters among these names.</summary>
         internal List<string> McpActiveFiltersAmong(ICollection<string> names)
         {
             return Among(activeUserTags, names);
         }
 
-        /// <summary>The panel's excluded tag filters among these names.</summary>
         internal List<string> McpExcludedFiltersAmong(ICollection<string> names)
         {
             return Among(excludedUserTags, names);

@@ -11,7 +11,6 @@ namespace VPB.Tests
     {
         public McpPackageToolsTests(VamFixture vam) { }
 
-        // Swaps every package source for a fake, and puts them all back on Dispose.
         private sealed class Fakes : IDisposable
         {
             private readonly Func<string, PackageStatus> _status = VpbMcpPackageStatus.Status;
@@ -66,8 +65,6 @@ namespace VPB.Tests
             }
         }
 
-        // VarPackage.InstallRecursive follows each installed dependency's own list, so load can report a
-        // missing package the root never lists. Status must read the same lists to agree with it.
         [Fact]
         public void Missing_dependencies_follow_each_installed_dependency_as_vpb_load_does()
         {
@@ -84,8 +81,6 @@ namespace VPB.Tests
             Assert.Equal(new List<string> { "C.Gone.latest", "D.Gone.1" }, missing);
         }
 
-        // A package just written to AddonPackages from outside VPB is not in VPB's index until the next scan.
-        // On disk but not in the index is its own state, not "missing".
         [Fact]
         public void A_var_in_addonpackages_that_vpb_has_not_scanned_is_unscanned_not_missing()
         {
@@ -166,7 +161,6 @@ namespace VPB.Tests
             {
                 JSONNode r = Ok("{\"mode\":\"scene_packages\",\"scene\":\"A.Scene.1:/Saves/scene/s.json\"}");
                 Assert.Equal(3, r["total"].AsInt);
-                // Sorted by name, each with its status.
                 Assert.Equal("A.Scene.1", r["packages"][0]["package"].Value);
                 Assert.Equal("B.Dep.2", r["packages"][1]["package"].Value);
                 Assert.Equal("missing", r["packages"][2]["location"].Value);
@@ -273,7 +267,7 @@ namespace VPB.Tests
                 Assert.Equal(2, first["nextOffset"].AsInt);
                 JSONNode second = Ok("{\"mode\":\"missing\",\"offset\":2,\"limit\":2}");
                 Assert.Equal(1, second["items"].Count);
-                Assert.Equal("M.Two.latest", second["items"][0]["package"].Value); // sorted: One, Three, Two
+                Assert.Equal("M.Two.latest", second["items"][0]["package"].Value);
                 Assert.False(((JSONClass)second).HasKey("nextOffset"));
             }
         }

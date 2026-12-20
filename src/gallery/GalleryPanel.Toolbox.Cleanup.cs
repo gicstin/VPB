@@ -39,7 +39,6 @@ namespace VPB
             public int NumericVersion = -1;
             public bool IsExcluded;
             public long StaleCacheLastAccessedBinary = long.MinValue;
-            /// <summary>For a duplicate: the copy VPB keeps (the MCP tools report it; the toolbox does not use it).</summary>
             public string KeepPath;
 
             public bool HasFlag(CleanupCandidateType t) => Flags.Contains(t);
@@ -588,7 +587,6 @@ namespace VPB
             return list;
         }
 
-        /// <summary>The toolbox's list order: by flags label, then path.</summary>
         private static int CompareCleanupCandidates(CleanupCandidate a, CleanupCandidate b)
         {
             int t = string.Compare(a.GetFlagsLabel(), b.GetFlagsLabel(), StringComparison.OrdinalIgnoreCase);
@@ -633,17 +631,13 @@ namespace VPB
             return false;
         }
 
-        /// <summary>
-        /// The package half of the cleanup scan (Duplicate, OldVersion, Damaged), without a gallery panel:
-        /// what the toolbox's scan lists for .var files, flagged ones only, each with IsExcluded set
-        /// (VPB's "Exclude" tag) and sorted as the toolbox sorts. The MCP tools call this.
-        /// </summary>
+        /// <summary>The package half of the cleanup scan without a gallery panel; the MCP tools call this.</summary>
         internal static List<CleanupCandidate> ScanVarCleanup()
         {
             return FinishVarCleanupScan(ScanVarCleanupFiles());
         }
 
-        /// <summary>The file half of ScanVarCleanup: file system and hashing only, safe on a worker thread.</summary>
+        /// <summary>File system and hashing only: safe on a worker thread.</summary>
         internal static Dictionary<string, CleanupCandidate> ScanVarCleanupFiles()
         {
             var byPath = new Dictionary<string, CleanupCandidate>(StringComparer.OrdinalIgnoreCase);
@@ -651,7 +645,7 @@ namespace VPB
             return byPath;
         }
 
-        /// <summary>The main-thread half of ScanVarCleanup: VPB's invalid packages, the Exclude tags, order.</summary>
+        /// <summary>Main thread only (reads VPB's package index).</summary>
         internal static List<CleanupCandidate> FinishVarCleanupScan(Dictionary<string, CleanupCandidate> byPath)
         {
             AddInvalidPackageCleanupCandidates(byPath);
@@ -669,7 +663,6 @@ namespace VPB
             return list;
         }
 
-        /// <summary>The toolbox's cleanup mover for one package candidate (into DeletedPackages/&lt;kind&gt;).</summary>
         internal static bool MoveCleanupCandidate(CleanupCandidate c, out string failReason, out string dstPath)
         {
             bool moved;
@@ -682,13 +675,9 @@ namespace VPB
             return TryMoveCleanupCandidateFile(c, null, out moved, out failReason, out dstPath) && moved;
         }
 
-        /// <summary>A texture cache file unused this many days is stale (the MCP purge_cache tool uses the same).</summary>
         internal const int StaleCacheDays = 7;
 
-        /// <summary>
-        /// A stale cache file is kept when a package it serves auto-installs or is rated above 3 stars.
-        /// Main thread (VPB's lookups). Shared with the MCP purge_cache tool.
-        /// </summary>
+        /// <summary>Main thread (VPB's lookups). Shared with the MCP purge_cache tool.</summary>
         internal static bool IsStaleCacheExempt(List<string> cacheUids)
         {
             if (cacheUids == null) return false;
@@ -704,7 +693,6 @@ namespace VPB
             return false;
         }
 
-        /// <summary>Deletes a stale cache file (and its meta) the way the cleanup view's Permanent Delete does.</summary>
         internal static bool DeleteStaleCacheFile(string cachePath, VpbLocalDatabase.CacheUsageDeleteSession cacheUsage, out string failReason)
         {
             var c = new CleanupCandidate { SourcePath = cachePath, SourceKind = CleanupCandidateSourceKind.StaleCache };
@@ -772,13 +760,10 @@ namespace VPB
             AddInvalidPackageCleanupCandidates(byPath);
         }
 
-        /// <summary>One var file scan at a time (the hash cache and diag counters are shared).</summary>
+        /// <summary>The hash cache and diag counters are shared, so one var file scan runs at a time.</summary>
         private static readonly object s_VarFileScanLock = new object();
 
-        /// <summary>
-        /// True while a var file scan runs (e.g. an MCP tool's, on a worker thread), or an MCP scan is queued:
-        /// until its worker takes the lock, a toolbox scan started now would block it or be blocked by it.
-        /// </summary>
+        /// <summary>True while an MCP scan runs or is queued: a toolbox scan started now would block it or be blocked by it.</summary>
         internal static bool IsVarCleanupScanRunning()
         {
             if (VpbMcpPackageCleanup.ScanQueuedOrRunning) return true;
@@ -787,11 +772,7 @@ namespace VPB
             return false;
         }
 
-        /// <summary>
-        /// Duplicate, OldVersion and bad-name Damaged from the .var files in AllPackages and AddonPackages.
-        /// File system and hashing only, so it is safe on a worker thread; it can take long on a big
-        /// library, since each same-id, same-size pair is hashed.
-        /// </summary>
+        /// <summary>File system and hashing only, so safe on a worker thread; slow on a big library (each same-id, same-size pair is hashed).</summary>
         private static void BuildVarFileCleanupCandidates(Dictionary<string, CleanupCandidate> byPath)
         {
             lock (s_VarFileScanLock) BuildVarFileCleanupCandidatesUnlocked(byPath);
@@ -925,10 +906,7 @@ namespace VPB
             _clDiagVarOldVerTicks += Stopwatch.GetTimestamp() - oldVerT0;
         }
 
-        /// <summary>
-        /// Damaged: packages VPB's scan marked invalid. Reads FileManager's package index, so it runs on
-        /// Unity's main thread (BuildVarFileCleanupCandidates may run on a worker).
-        /// </summary>
+        /// <summary>Runs on Unity's main thread: reads FileManager's package index.</summary>
         private static void AddInvalidPackageCleanupCandidates(Dictionary<string, CleanupCandidate> byPath)
         {
             // DB + scan invalid union (conservative to avoid false positives)
@@ -1374,8 +1352,7 @@ namespace VPB
             bool loadedFromCache = TryLoadCleanupCandidatesFromCache(testMode);
             if (!loadedFromCache && IsVarCleanupScanRunning())
             {
-                // Another scan (an MCP tool's, on a worker) holds the scan lock; waiting for it here
-                // would freeze VaM until it finishes.
+                // An MCP scan holds the scan lock; waiting here would freeze VaM until it finishes.
                 ShowTemporaryStatus("A package scan is already running; try again when it finishes.", 3f);
                 return;
             }

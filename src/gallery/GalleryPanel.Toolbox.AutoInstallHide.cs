@@ -370,7 +370,6 @@ namespace VPB
             }
         }
 
-        /// <summary>Which of VPB's lists one auto-install change wrote.</summary>
         internal struct AutoInstallStep
         {
             public bool ScanWhitelist;
@@ -379,12 +378,8 @@ namespace VPB
             public bool Any { get { return ScanWhitelist || Install || Load; } }
         }
 
-        /// <summary>
-        /// Turns auto-install on or off for one package the way the toolbox does: the scan whitelist override
-        /// (when the whitelist is on), VPB's AutoInstall list and its auto-load list. The caller saves the
-        /// scan whitelist and the auto-load list once (both are written with save off). Takes effect at the
-        /// next VaM start (VamHookPlugin.TryAutoInstall).
-        /// </summary>
+        /// <summary>The caller saves the scan whitelist and the auto-load list once (both are written with save off).
+        /// Takes effect at the next VaM start (VamHookPlugin.TryAutoInstall).</summary>
         internal static AutoInstallStep SetPackageAutoInstall(string uid, bool on)
         {
             var step = new AutoInstallStep();

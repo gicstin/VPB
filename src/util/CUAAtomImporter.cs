@@ -51,7 +51,6 @@ namespace VPB.src.util
         }
 
         private static bool s_importRunning;
-        /// <summary>True while a CUA import runs (a second one waits for it).</summary>
         internal static bool IsImportRunning { get { return s_importRunning; } }
 
         private static IEnumerator ImportSelectedCUAsAsAtomsCore(

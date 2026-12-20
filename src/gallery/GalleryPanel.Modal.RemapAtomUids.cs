@@ -179,10 +179,6 @@ namespace VPB
             BuildRemapAtomUidsModal();
         }
 
-        /// <summary>
-        /// The dialog's pre-filled choice per reference: the suggested live atom, else Create new
-        /// (CreateNewUidSentinel) when the donor has the atom, else empty (left as it is).
-        /// </summary>
         internal static Dictionary<string, string> DefaultRemapChoices(List<SceneAtomImporter.BrokenUidRef> rows)
         {
             var choices = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -198,8 +194,6 @@ namespace VPB
             return choices;
         }
 
-        /// <summary>The dialog's confirmed choices as the importer takes them: a uid map (no identity or empty
-        /// entries) and the donor atoms to create.</summary>
         internal static void SplitRemapChoices(Dictionary<string, string> choices, Func<string, bool> isCreateNew,
             out Dictionary<string, string> map, out HashSet<string> createNew)
         {

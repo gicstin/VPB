@@ -9,10 +9,8 @@ namespace VPB.src.util
 {
     public static class SceneAtomImporter
     {
-        /// <summary>
-        /// Called with the live uid of each atom an import creates, right after VaM makes it (both importers).
-        /// VPB's MCP undo listens while its own import runs, so it records exactly what was spawned; null otherwise.
-        /// </summary>
+        /// <summary>Called with the live uid of each atom an import creates, right after VaM makes it (both importers).
+        /// VPB's MCP undo listens during its own import to record what was spawned; null otherwise.</summary>
         internal static Action<string> AtomSpawned;
 
         internal static void NoteSpawned(string uid)
@@ -51,7 +49,6 @@ namespace VPB.src.util
         public const string CreateNewUidSentinel = "__vpb_create_new__";
 
         private static bool s_importRunning;
-        /// <summary>True while an atom import runs (a second one waits for it).</summary>
         internal static bool IsImportRunning { get { return s_importRunning; } }
 
         private static void LogAtom(string msg)

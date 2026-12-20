@@ -11,7 +11,6 @@ namespace VPB
         private const int CategoryNamesShown = 30;
         private const int RebuildItemCap = 200;
 
-        /// <summary>Where a delete or merge that could not be read back keeps its whole rebuild data.</summary>
         internal static Func<string> RebuildDir = delegate
         {
             string cache = VpbSqlite3.GetCacheVpbDirectoryOrFallback();
@@ -340,10 +339,6 @@ namespace VPB
 
         private static string LinkKey(string[] it) { return it[0] + "\n" + it[1] + "\n" + it[2]; }
 
-        /// <summary>
-        /// The item rows that rebuild a tag, up to the budget. intoKeys (merge sources only) marks the links the
-        /// merge target already had, so undoing a merge needs no full list of the target's own items.
-        /// </summary>
         private static void PutItems(JSONClass into, List<string[]> items, HashSet<string> addable, ref int budget,
             HashSet<string> intoKeys)
         {
@@ -372,10 +367,8 @@ namespace VPB
             into["itemsNotRestorable"].AsInt = notRestorable;
         }
 
-        /// <summary>
-        /// Refuses a delete or merge whose rebuild list would be cut, unless the caller acknowledged that
-        /// (partialRebuild): the items list is the only record of which items carried the tag.
-        /// </summary>
+        /// <summary>Refuses a delete or merge whose rebuild list would be cut, unless the caller acknowledged that (partialRebuild):
+        /// the items list is the only record of which items carried the tag.</summary>
         private static VamMcpTools.Result RebuildTooLong(VamMcpTools.Args args, int links, string listWith)
         {
             if (links <= RebuildItemCap || args.Bool("partialRebuild")) return null;
@@ -384,10 +377,6 @@ namespace VPB
                 + " and hidden 'include', paged by offset; then call again with partialRebuild true.");
         }
 
-        /// <summary>
-        /// The whole rebuild data of a delete or merge whose outcome could not be confirmed, written where it
-        /// survives the call (an error carries no data); the file's path, or null when it could not be written.
-        /// </summary>
         private static string SaveRebuild(string mode, JSONClass data)
         {
             try
@@ -403,7 +392,6 @@ namespace VPB
             catch (Exception) { return null; }
         }
 
-        /// <summary>A failure after a delete or merge wrote: the rebuild data is kept in a file, named first.</summary>
         private static VamMcpTools.Result FailKeepingRebuild(string mode, string message, JSONClass shown, JSONClass full)
         {
             string path = SaveRebuild(mode, full);
@@ -411,7 +399,6 @@ namespace VPB
                 : "The rebuild data could not be saved to a file; 'items' below is cut. ") + message, shown);
         }
 
-        /// <summary>A delete or merge whose rebuild list was cut (partialRebuild) keeps the whole of it in a file.</summary>
         private static void KeepCutRebuild(string mode, JSONClass c, JSONClass full, bool cut)
         {
             if (!cut) return;

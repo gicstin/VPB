@@ -38,7 +38,6 @@ namespace VPB
 
         private const string SchemaNumber = "{\"type\":\"number\"}";
 
-        /// <summary>One find_content row (<see cref="VpbMcpContentSearch.RowJson"/>).</summary>
         private static string ContentRowSchema
         {
             get
@@ -50,8 +49,6 @@ namespace VPB
             }
         }
 
-        /// <summary>A saved filter as search arguments (<see cref="VpbMcpContentSearch.FilterToSearchArgs"/>),
-        /// typed so it can be passed straight back to search.</summary>
         private static string SavedSearchSchema
         {
             get
@@ -76,10 +73,8 @@ namespace VPB
             get { return Obj("id", SchemaInteger, "name", SchemaString, "color", SchemaString); }
         }
 
-        /// <summary>Item counts keyed by the user's own gallery category names.</summary>
         private const string CountMap = "{\"type\":\"object\",\"additionalProperties\":" + SchemaInteger + "}";
 
-        /// <summary>A category object in most modes; just its name where only the name is known.</summary>
         private const string CategoryOrName = "{\"type\":[\"object\",\"string\"],\"properties\":{\"id\":" + SchemaInteger
             + ",\"name\":" + SchemaString + ",\"color\":" + SchemaString + "}}";
 

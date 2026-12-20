@@ -7,12 +7,8 @@ using VamMcpToolkit;
 
 namespace VPB
 {
-    /// <summary>
-    /// VPB's texture cache: check_cache reads it, cache_textures builds it (VPB's own
-    /// batch, the toolbox's Cache Textures), purge_cache deletes from it (stale files, a package's or a
-    /// scene's textures, and bulk compression, which by default deletes VaM's originals). A purge is
-    /// for good, unlike a package delete: both caches are rebuilt from the packages when next needed.
-    /// </summary>
+    /// <summary>Bulk compression by default deletes VaM's originals. A purge is for good, unlike a package delete:
+    /// both caches are rebuilt from the packages when next needed.</summary>
     internal static class VpbMcpCache
     {
         internal const string CheckTool = "check_cache";
@@ -40,29 +36,18 @@ namespace VPB
         {
             public Sizes Sizes;
             public List<StaleFile> Stale;
-            /// <summary>VPB's cache work started or ended while the worker walked the cache.</summary>
             public bool WorkChanged;
         }
 
-        // ---- Seams: VPB's own calls (tests replace them) ----
-
-        /// <summary>VaM's texture cache folder (main thread; VPB's zstd cache is inside it).</summary>
         internal static Func<string> CacheRoot;
-        /// <summary>Worker thread: the cache's sizes as VPB's footer counts them.</summary>
         internal static Func<Sizes> ReadSizes;
-        /// <summary>Worker thread: the cache files VPB's usage log last touched over StaleCacheDays ago that still exist.</summary>
         internal static Func<List<StaleFile>> ReadStale;
-        /// <summary>Main thread: VPB keeps a stale file serving an auto-install or 4-5 star package.</summary>
         internal static Func<List<string>, bool> Exempt;
-        /// <summary>Main thread, at purge time: the cache paths VPB's usage log calls stale now, with their packages
-        /// (one database query, no file walk).</summary>
         internal static Func<Dictionary<string, List<string>>> StaleNow;
         internal static Func<bool> TexturesBusy;
         internal static Func<ImageLoadingMgr.ZstdStats> Compression;
         internal static Func<bool> DeletesOriginals;
-        /// <summary>An installed package's .var path as VPB's batch takes it, or null.</summary>
         internal static Func<string, string> PackageFile;
-        /// <summary>Starts VPB's cache (or purge) batch for these scenes and packages; returns an error or null.</summary>
         internal static Func<List<string>, List<string>, bool, string> StartTextureBatch;
         internal static Action StartCompression;
         internal static Action CancelWork;
@@ -153,17 +138,14 @@ namespace VPB
                 host.StartCoroutine(GalleryPanel.TboxPurgeTexturesMultiBatchCoroutine(host, scenes, packages));
                 return null;
             }
-            // As the toolbox's Cache Textures button: write VPB's compressed cache, keep existing files.
             NativeTextureOnDemandCache.SetNextJobWriteModeOverride(NativeTextureOnDemandCache.CacheWriteMode.ZstdOnly);
             NativeTextureOnDemandCache.SetNextJobRewriteExistingZstd(false);
             host.StartCoroutine(GalleryPanel.TboxCacheTexturesMultiBatchCoroutine(host, scenes, packages));
             return null;
         }
 
-        // ---- The reading, in the background ----
-        // Sizing the cache walks every file (and reads each .vamcachemeta): seconds on a big cache. The
-        // reading is kept for 10 minutes (live: about 4 minutes to read a large cache), and dropped at
-        // once when one of these tools changes the cache; status says how old it is.
+        // Sizing the cache walks every file (and reads each .vamcachemeta), which takes minutes on a big cache.
+        // The reading is kept 10 minutes and dropped at once when one of these tools changes the cache.
 
         internal static int WaitMs = 4000;
         internal const int MaxPurge = 500;
@@ -190,7 +172,6 @@ namespace VPB
             return r;
         }
 
-        /// <summary>Main thread: VPB's exemptions, applied to the worker's stale files.</summary>
         private static Reading Finish(Reading r)
         {
             var kept = new List<StaleFile>();
@@ -203,9 +184,8 @@ namespace VPB
         private static Reading Poll(out string error)
         {
             s_Root = CacheRoot();
-            // VPB's batch, purge and compression change the cache as they run (compression deletes
-            // originals continuously): a reading from before or during the work is dropped when it starts
-            // or ends, whoever started it.
+            // VPB's batch, purge and compression change the cache as they run: a reading from before or during the work
+            // is dropped when it starts or ends, whoever started it.
             bool busy = WorkRunning();
             if (busy != s_WasBusy)
             {
@@ -242,8 +222,6 @@ namespace VPB
             return VpbMcpPackageCleanup.FileOf(Directory.GetCurrentDirectory(), path);
         }
 
-        // ---- check_cache ----
-
         internal static VamMcpTools.Job StartStatus(VamMcpTools.Args a)
         {
             return new VpbMcpPollJob<Reading>(Poll, Status, "VPB's cache reading", PendingNote, WaitMs,
@@ -274,7 +252,6 @@ namespace VPB
             return VamMcpTools.Ok(c);
         }
 
-        /// <summary>What VPB is doing to the cache now (read live, never kept).</summary>
         private static JSONClass Work()
         {
             var w = new JSONClass();
@@ -317,8 +294,6 @@ namespace VPB
             VpbMcpPackages.Paging(c, r.Stale.Count, offset, limit);
             return VamMcpTools.Ok(c);
         }
-
-        // ---- cache_textures / purge_cache textures ----
 
         private static string BusyProblem()
         {
@@ -368,7 +343,6 @@ namespace VPB
             return VamMcpTools.Ok(c);
         }
 
-        /// <summary>A local scene the batch can read: 'Saves/...json' under the VaM folder, on disk.</summary>
         internal static string SceneProblem(string scene)
         {
             string s = (scene ?? "").Replace('\\', '/').Trim();
@@ -410,8 +384,6 @@ namespace VPB
             c["note"] = "VPB stops after the file it is on; check_cache status shows when work ends.";
             return VamMcpTools.Ok(c);
         }
-
-        // ---- purge_cache ----
 
         private static bool Under(string root, string path)
         {
@@ -456,9 +428,8 @@ namespace VPB
 
             long freed = 0;
             int remaining = 0;
-            // The reading can be minutes old: a file VPB used since, or a package rated or set to auto-install
-            // since, is kept. One query, then a file, its meta and a row per delete on the main thread, so
-            // each call deletes at most MaxPurge files.
+            // The reading can be minutes old: a file VPB used since, or a package rated or set to auto-install since, is kept.
+            // One query, then a file, its meta and a row per delete on the main thread, so each call deletes at most MaxPurge files.
             Dictionary<string, List<string>> now = null;
             using (var usage = new VpbLocalDatabase.CacheUsageDeleteSession())
                 foreach (var t in targets)
@@ -528,8 +499,6 @@ namespace VPB
                 + "; check_cache status shows work.compression; cache_textures cancel stops it.";
             return VamMcpTools.Ok(c);
         }
-
-        // ---- Declarations ----
 
         private static VpbMcpModeTool.Mode M(string name, string[] required, string[] optional, Func<VamMcpTools.Args, VamMcpTools.Result> run)
         {

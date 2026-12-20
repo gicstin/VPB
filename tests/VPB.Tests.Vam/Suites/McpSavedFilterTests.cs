@@ -6,11 +6,6 @@ using Xunit;
 
 namespace VPB.Tests
 {
-    /// <summary>
-    /// Saved filters: organise_content save_filter / rename_filter / pin_filter /
-    /// unpin_filter and delete_tags delete_filter edit VPB's own filter list (QuickFilterSettings),
-    /// with the same arguments find_content search and list_saved_filters use.
-    /// </summary>
     [Collection(VamCollection.Name)]
     public class McpSavedFilterTests : IDisposable
     {
@@ -122,7 +117,6 @@ namespace VPB.Tests
         [InlineData("{\"category\":\"Nowhere\"}", "Nowhere")]
         [InlineData("{\"query\":\"x\"}", "category")]
         [InlineData("{}", "category")]
-        // The nested search goes through the same checks as the tool's own arguments, or these save with no tags.
         [InlineData("{\"category\":\"Hair\",\"tags\":\"red\"}", "'tags'")]
         [InlineData("{\"category\":\"Hair\",\"tags\":[{}]}", "'tags'")]
         [InlineData("{\"category\":\"Hair\",\"excludeTags\":[\"\"]}", "'excludeTags'")]
@@ -135,7 +129,6 @@ namespace VPB.Tests
             Assert.Empty(_store.Filters);
         }
 
-        // A VPB filter holds no AND/OR; its grid combines a filter's tags by one global setting.
         [Theory]
         [InlineData(false, "any", true)]
         [InlineData(false, "all", false)]
@@ -156,7 +149,6 @@ namespace VPB.Tests
             }
         }
 
-        // find_content's search reads an omitted match as 'all'; so does save_filter.
         [Theory]
         [InlineData(true, true)]
         [InlineData(false, false)]
@@ -264,7 +256,7 @@ namespace VPB.Tests
             QuickFilterEntry m = Stored("Mix");
             Assert.True(m.IsMerged);
             Assert.Equal(2, m.MergeMembers.Count);
-            Assert.Equal("Custom/Hair", m.CategoryPath);   // seeded from the first member, as VPB's panel does
+            Assert.Equal("Custom/Hair", m.CategoryPath);
             Assert.NotNull(Stored("Blonde hair"));
             Assert.NotNull(Stored("Top scenes"));
             Assert.Equal(3, _store.Filters.Count);
@@ -278,8 +270,6 @@ namespace VPB.Tests
             Merge("\"filters\":[\"A\",\"B\"]");
             JSONNode r = Ok(VpbMcpTagTools.DeleteTool, "{\"mode\":\"delete_filter\",\"filter\":\"A + B\"}");
             Assert.Contains("merge_filters", r["unmapped"][0].Value);
-            // The merged entry's own tab is its first member's; as a 'search' it would
-            // rebuild a plain one-tab filter.
             Assert.False(((JSONClass)r).HasKey("search"), "a merged filter is its parts, not one search");
             Assert.Equal(2, r["parts"].Count);
         }
@@ -303,8 +293,6 @@ namespace VPB.Tests
             foreach (QuickFilterEntry leaf in Stored("All").MergeMembers) Assert.False(leaf.IsMerged);
         }
 
-        // VPB's panel refuses the selection past its member limit ("Merge limit is 6
-        // filters"); the merge must not save a filter named after members it left out.
         [Fact]
         public void Merge_filters_refuses_more_than_vpbs_six_members_and_saves_nothing()
         {
@@ -338,8 +326,6 @@ namespace VPB.Tests
         [Fact]
         public void Each_change_refreshes_vpbs_open_filter_panels_once()
         {
-            // VPB's own UI calls Refresh after every AddFilter, rename, pin and remove;
-            // without it an open filter panel shows the old list.
             Save("A", "{\"category\":\"Hair\"}");
             Assert.Equal(1, _refreshes);
             Ok(VpbMcpTagTools.OrganiseTool, "{\"mode\":\"rename_filter\",\"filter\":\"A\",\"newName\":\"B\"}");
@@ -353,21 +339,18 @@ namespace VPB.Tests
             Assert.Equal(4, _refreshes);
         }
 
-        // QuickFilterSettings.Save swallows a failed database write, so VPB's panel (its
-        // in-memory list) and its database can differ; list_saved_filters must show what the panel shows.
         [Fact]
         public void List_saved_filters_shows_vpbs_own_list()
         {
             var f = new QuickFilterEntry();
             f.Name = "Unsaved";
             f.CategoryTitle = "Hair";
-            _store.Filters.Add(f); // in VPB's list, not in its database
+            _store.Filters.Add(f);
             JSONNode r = Ok(VpbMcpTagTools.FindTool, "{\"mode\":\"list_saved_filters\"}");
             Assert.Equal(1, r["filters"].Count);
             Assert.Equal("Unsaved", r["filters"][0]["name"].Value);
         }
 
-        // Each change reads back what VPB would load at its next start.
         [Theory]
         [InlineData("{\"mode\":\"save_filter\",\"filter\":\"N\",\"search\":{\"category\":\"Hair\"}}")]
         [InlineData("{\"mode\":\"rename_filter\",\"filter\":\"A\",\"newName\":\"N\"}")]
