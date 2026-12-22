@@ -48,6 +48,12 @@ namespace VPB
 
         private bool TryGetGalleryRowKeysForUserTags(FileEntry fe, out string pkgUid, out string internalPath)
         {
+            return GalleryRowKeysForUserTags(fe, out pkgUid, out internalPath);
+        }
+
+        /// <summary>The (pkg_uid, internal_path) VPB keys an entry's user tags by; no panel needed.</summary>
+        internal static bool GalleryRowKeysForUserTags(FileEntry fe, out string pkgUid, out string internalPath)
+        {
             pkgUid = "";
             internalPath = "";
             if (fe == null) return false;
@@ -3028,6 +3034,11 @@ namespace VPB
         }
 
         internal bool UserTagFilterRequiresAllTags()
+        {
+            return UserTagFilterRequiresAllTagsGlobal();
+        }
+
+        internal static bool UserTagFilterRequiresAllTagsGlobal()
         {
             try
             {

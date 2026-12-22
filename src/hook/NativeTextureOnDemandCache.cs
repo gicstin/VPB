@@ -123,6 +123,9 @@ namespace VPB
 
         public static bool IsOnDemandBusy => s_OnDemandBusy;
 
+        /// <summary>True from BeginBatchJob to EndBatchJob, including the frames between items when IsOnDemandBusy is false.</summary>
+        internal static bool IsBatchJobActive => s_BatchMode;
+
         /// <summary>While true, GetZstdCachePath must not log per-texture MISS lines during on-demand builds.</summary>
         internal static bool SuppressZstdMissLookupLog
         {
@@ -934,7 +937,7 @@ namespace VPB
             return m + ":" + ss.ToString("00");
         }
 
-        private static MonoBehaviour ResolveCacheBuildHost()
+        internal static MonoBehaviour ResolveCacheBuildHost()
         {
             var host = Messager.singleton;
             return host != null && host.gameObject != null && host.gameObject.activeInHierarchy ? host : null;

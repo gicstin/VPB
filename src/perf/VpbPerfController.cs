@@ -65,6 +65,20 @@ namespace VPB
         public const int PerfStepScaleVersion = 3;
 
         public static int StepCount { get { return s_Steps != null ? s_Steps.Length : 0; } }
+
+        internal static void DescribeStep(int i, out float curveDensity, out float hairMultiplier, out string mirrorTexSize, out string vamQuality)
+        {
+            PerfStep p = s_Steps[i];
+            curveDensity = p.CurveDensity;
+            hairMultiplier = p.HairMultiplier;
+            mirrorTexSize = p.MirrorTexSize;
+            vamQuality = i < s_VaMQualityPresetByStep.Length ? s_VaMQualityPresetByStep[i] : "";
+        }
+
+        /// <summary>Advances each time a step is applied or the scene's values are restored, so a caller can tell when its change has landed.</summary>
+        internal static int QualityGeneration { get; private set; }
+
+        internal static bool SceneValuesCaptured { get { return s_BaselineCaptured || s_Snapshot.Captured; } }
         public static bool Enabled { get; private set; }
         public static int StepIndex { get; private set; }
 
@@ -702,6 +716,7 @@ namespace VPB
                 LogQualityOutcome("apply step=" + StepIndex + " requestedHair=" + v.CurveDensity + "x" + v.HairMultiplier
                     + " requestedMirror=" + v.MirrorTexSize, writes, changed, failures, true);
             }
+            unchecked { QualityGeneration++; }
         }
 
         static bool AnyGlobalApplyTarget(VPBConfig cfg)
@@ -1026,6 +1041,7 @@ namespace VPB
                 s_Snapshot.Persons.Clear();
                 s_Snapshot.Global.Captured = false;
                 s_BaselineCaptured = false;
+                unchecked { QualityGeneration++; }
             }
         }
 

@@ -277,6 +277,32 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="src\ByteArrayPool.cs" />
+    <Compile Include="src\mcp\VamMcpTools.cs" />
+    <Compile Include="src\mcp\VpbMcpHost.cs" />
+    <Compile Include="src\mcp\VpbMcpModeTool.cs" />
+    <Compile Include="src\mcp\VpbMcpContentSearch.cs" />
+    <Compile Include="src\mcp\VpbMcpContentSources.cs" />
+    <Compile Include="src\mcp\VpbMcpContentSignals.cs" />
+    <Compile Include="src\mcp\VpbMcpPackageMoves.cs" />
+    <Compile Include="src\mcp\VpbMcpPackageDelete.cs" />
+    <Compile Include="src\mcp\VpbMcpPackageCleanup.cs" />
+    <Compile Include="src\mcp\VpbMcpBackground.cs" />
+    <Compile Include="src\mcp\VpbMcpCache.cs" />
+    <Compile Include="src\mcp\VpbMcpSavedFilters.cs" />
+    <Compile Include="src\mcp\VpbMcpSettings.cs" />
+    <Compile Include="src\mcp\VpbMcpOutfit.cs" />
+    <Compile Include="src\mcp\VpbMcpSceneImport.cs" />
+    <Compile Include="src\mcp\VpbMcpSceneAtoms.cs" />
+    <Compile Include="src\mcp\VpbMcpAtomLife.cs" />
+    <Compile Include="src\mcp\VpbMcpPerformance.cs" />
+    <Compile Include="src\mcp\VpbMcpPackages.cs" />
+    <Compile Include="src\mcp\VpbMcpPackageStatus.cs" />
+    <Compile Include="src\mcp\VpbMcpTagTools.cs" />
+    <Compile Include="src\mcp\VpbMcpTagStore.cs" />
+    <Compile Include="src\mcp\VpbMcpTagSchemas.cs" />
+    <Compile Include="src\mcp\VpbMcpTagOps.cs" />
+    <Compile Include="src\mcp\VpbMcpTagCategoryOps.cs" />
+    <Compile Include="src\mcp\GalleryPanel.McpTagRefresh.cs" />
     <Compile Include="src\ClothingLoadingUtils.cs" />
     <Compile Include="src\SceneUtils.cs" />
     <Compile Include="src\GlobalInfo.cs" />

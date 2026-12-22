@@ -1207,6 +1207,57 @@ namespace VPB
             }
         }
 
+        internal struct ItemUsage
+        {
+            public int UseCount;
+            public long LastUsedBinary;
+        }
+
+        /// <summary>Keys never used are absent. One IN (...) query per 500 keys; false when SQLite is unavailable or the read failed.</summary>
+        internal static bool TryReadItemUsage(ICollection<string> itemKeys, Dictionary<string, ItemUsage> into)
+        {
+            if (into == null) return false;
+            into.Clear();
+            if (!VpbSqlite3.IsAvailable) return false;
+            if (itemKeys == null || itemKeys.Count == 0) return true;
+            var keys = new List<string>(itemKeys);
+            try
+            {
+                using (var conn = new VpbSqlite3.Connection(DbPath))
+                {
+                    EnsureSchema(conn);
+                    const int Chunk = 500;
+                    for (int start = 0; start < keys.Count; start += Chunk)
+                    {
+                        int n = Math.Min(Chunk, keys.Count - start);
+                        var sb = new StringBuilder(80 + n * 2);
+                        sb.Append("SELECT item_key, use_count, last_used FROM item_usage WHERE item_key IN (");
+                        for (int i = 0; i < n; i++) sb.Append(i > 0 ? ",?" : "?");
+                        sb.Append(")");
+                        using (var st = conn.Prepare(sb.ToString()))
+                        {
+                            for (int i = 0; i < n; i++) st.BindText(i + 1, keys[start + i] ?? "");
+                            while (st.Step() == VpbSqlite3.SqliteRow)
+                            {
+                                string k = st.ColumnText(0) ?? "";
+                                if (k.Length == 0) continue;
+                                var u = new ItemUsage();
+                                try { u.UseCount = (int)st.ColumnInt64(1); } catch { u.UseCount = 0; }
+                                try { u.LastUsedBinary = st.ColumnInt64(2); } catch { u.LastUsedBinary = 0; }
+                                into[k] = u;
+                            }
+                        }
+                    }
+                }
+                return true;
+            }
+            catch
+            {
+                into.Clear();
+                return false;
+            }
+        }
+
         internal static bool TryReadItemUseCountsForKeys(IList<string> keys, Dictionary<string, int> outCounts)
         {
             if (outCounts == null) return false;

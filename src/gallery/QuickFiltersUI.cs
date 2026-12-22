@@ -2443,6 +2443,12 @@ namespace VPB
             return false;
         }
 
+        internal static int MergeLeafCount(QuickFilterEntry entry)
+        {
+            if (entry == null) return 0;
+            return entry.IsMerged && entry.MergeMembers != null ? entry.MergeMembers.Count : 1;
+        }
+
         private void ToggleMergeSelection(QuickFilterEntry entry)
         {
             if (entry == null || !mergeMode) return;
@@ -2453,17 +2459,14 @@ namespace VPB
             else
             {
                 int max = GalleryUiDesignTokens.QuickFiltersMergeMaxMembers;
-                int addLeaves = 1;
-                if (entry.IsMerged && entry.MergeMembers != null)
-                    addLeaves = entry.MergeMembers.Count;
+                int addLeaves = MergeLeafCount(entry);
 
                 int curLeaves = 0;
                 for (int i = 0; i < mergeSelection.Count; i++)
                 {
                     QuickFilterEntry e = mergeSelection[i];
                     if (e == null) continue;
-                    if (e.IsMerged && e.MergeMembers != null) curLeaves += e.MergeMembers.Count;
-                    else curLeaves++;
+                    curLeaves += MergeLeafCount(e);
                 }
 
                 if (curLeaves + addLeaves > max)
@@ -2518,7 +2521,7 @@ namespace VPB
             FinishCreateMergedPreset(name, leaves);
         }
 
-        private static string BuildMergeNameFromSelection(List<QuickFilterEntry> selected)
+        internal static string BuildMergeNameFromSelection(List<QuickFilterEntry> selected)
         {
             if (selected == null || selected.Count == 0) return "Merged";
             var parts = new List<string>();
@@ -2535,18 +2538,8 @@ namespace VPB
 
         private void FinishCreateMergedPreset(string name, List<QuickFilterEntry> leaves)
         {
-            if (leaves == null || leaves.Count < 2) return;
-            var entry = new QuickFilterEntry();
-            entry.Name = string.IsNullOrEmpty(name) ? "Merged" : name;
-            entry.MergeMembers = leaves;
-            entry.ButtonColor = new Color(0.14f, 0.28f, 0.30f, 1f);
-            entry.TextColor = Color.white;
-            QuickFilterEntry first = leaves[0];
-            if (first != null)
-            {
-                entry.CategoryPath = first.CategoryPath;
-                entry.CategoryTitle = first.CategoryTitle;
-            }
+            QuickFilterEntry entry = QuickFilterEntry.CreateMerged(name, leaves);
+            if (entry == null) return;
             QuickFilterSettings.Instance.AddFilter(entry);
             mergeMode = false;
             mergeSelection.Clear();

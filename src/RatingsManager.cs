@@ -590,6 +590,14 @@ namespace VPB
             return 0;
         }
 
+        internal Dictionary<string, int> SnapshotRatings()
+        {
+            lock (lockObj)
+            {
+                return new Dictionary<string, int>(ratings);
+            }
+        }
+
         public void SetRating(FileEntry entry, int rating)
         {
             if (entry == null) return;

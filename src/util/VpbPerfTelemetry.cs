@@ -73,7 +73,7 @@ namespace VPB
             public UIntPtr PrivateUsage;
         }
 
-        struct Snapshot
+        internal struct Snapshot
         {
             public bool valid;
             public IncompleteGroups incomplete;
@@ -181,7 +181,46 @@ namespace VPB
             catch { return MaxIntervalSeconds; }
         }
 
-        static Snapshot Capture()
+        /// <summary>The snapshot as JSON for an agent. Process memory is absent when it could not be read.</summary>
+        internal static SimpleJSON.JSONClass ToJson(Snapshot s)
+        {
+            var j = new SimpleJSON.JSONClass();
+            var mem = new SimpleJSON.JSONClass();
+            mem["managedHeapBytes"].AsDouble = s.managedHeap;
+            // A release player reads 0 here: absent, never a 0 that looks like a reading.
+            if (s.monoHeap > 0) mem["monoHeapBytes"].AsDouble = s.monoHeap;
+            mem["unityAllocatedBytes"].AsDouble = s.allocHeap;
+            if (s.processMemoryValid)
+            {
+                mem["workingSetBytes"].AsDouble = s.processWorkingSet;
+                mem["privateBytes"].AsDouble = s.processPrivateBytes;
+            }
+            mem["gcGen0"].AsInt = s.gen0;
+            mem["gcGen1"].AsInt = s.gen1;
+            mem["gcGen2"].AsInt = s.gen2;
+            j["memory"] = mem;
+            var caches = new SimpleJSON.JSONClass();
+            caches["imageTextures"].AsInt = s.ilmTextureCache;
+            caches["imageTextureBytes"].AsDouble = s.ilmTextureCacheBytes;
+            caches["imageDecompressed"].AsInt = s.ilmDecompressedCache;
+            caches["imageDecompressedBytes"].AsDouble = s.ilmDecompressedCacheBytes;
+            caches["byteArrayPoolBytes"].AsDouble = s.byteArrayPoolRetainedBytes;
+            caches["textureCache"].AsInt = s.textureCache;
+            caches["thumbnailCache"].AsInt = s.thumbnailCache;
+            caches["nativeTextureCache"].AsInt = s.nativeTextureCache;
+            j["caches"] = caches;
+            var queues = new SimpleJSON.JSONClass();
+            queues["imagesQueued"].AsInt = s.queuedImages;
+            queues["imagesInFlight"].AsInt = s.ilmInflight;
+            queues["imagePendingCreates"].AsInt = s.ilmPendingCreates;
+            queues["zstdWritesQueued"].AsInt = s.onDemandZstdQueued;
+            j["queues"] = queues;
+            j["packages"].AsInt = s.packagesByUidCount;
+            j["galleryPanels"].AsInt = s.panelCount;
+            return j;
+        }
+
+        internal static Snapshot Capture()
         {
             Snapshot s = new Snapshot();
             s.valid = true;

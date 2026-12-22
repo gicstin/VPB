@@ -235,8 +235,8 @@
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets/help/en.md",
                       "IsDirectory":  false,
-                      "Sha1":  "d9accfc82252a233e9c5867b869422a54bcfc086",
-                      "Size":  38849
+                      "Sha1":  "2b14d18328d313d4acb308a73cb342bee2b95487",
+                      "Size":  39490
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/assets/translations",
@@ -277,8 +277,8 @@
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/VPB_THIRD_PARTY_NOTICES.txt",
                       "IsDirectory":  false,
-                      "Sha1":  "41e19031b43f147fae9430d4de8da1dbb0982f9e",
-                      "Size":  1693
+                      "Sha1":  "ee144142700fcda334a2ef75fc68bc46930bfdb9",
+                      "Size":  3101
                   },
                   {
                       "RelativePath":  "BepInEx/plugins/VPB/native",

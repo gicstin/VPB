@@ -8,6 +8,19 @@ namespace VPB
 {
     public partial class GalleryPanel
     {
+        internal static void RefreshOpenQuickFilterPanels()
+        {
+            Gallery g = Gallery.singleton;
+            if (g == null || g.Panels == null) return;
+            for (int i = 0; i < g.Panels.Count; i++)
+            {
+                GalleryPanel p = g.Panels[i];
+                if (p == null || p.quickFiltersUI == null || !p.quickFiltersUI.IsVisible) continue;
+                try { p.quickFiltersUI.Refresh(); }
+                catch (Exception ex) { LogUtil.LogWarning("[VPB] quick filter refresh failed: " + ex.Message); }
+            }
+        }
+
         private Coroutine _quickFiltersConfigSaveCo;
         /// <summary>One-shot: expand <see cref="currentPaths"/> from merge leaves after category restore, before refresh.</summary>
         private List<QuickFilterEntry> _pendingMergePathExpandLeaves;

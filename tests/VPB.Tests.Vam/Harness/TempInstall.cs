@@ -44,6 +44,18 @@ namespace VPB.Tests
             DependencyWhitelistManager.Reload();
             SetStatic(typeof(VpbHideIndex), "s_prefsDirFull", null);
             VpbHideIndex.Invalidate();
+            // Both rating stores fix their ratings.json path when first made: a fresh one per sandbox.
+            SetStatic(typeof(RatingsManager), "_instance", null);
+            SetStatic(typeof(CreatorRatingsManager), "_instance", null);
+            ForgetPackageListStores();
+        }
+
+        /// <summary>Each reads its file once, from the folder current when first used: forget them so the next use re-reads this sandbox's files.</summary>
+        public static void ForgetPackageListStores()
+        {
+            SetStatic(typeof(LockedPackagesManager), "_instance", null);
+            SetStatic(typeof(AutoLoadPackagesManager), "_instance", null);
+            SetStatic(typeof(FileEntry), "s_AutoInstallLookup", null);
         }
 
         private static void SetStatic(Type type, string fieldName, object value)

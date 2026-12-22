@@ -508,6 +508,7 @@ namespace VPB
             var messager = go.AddComponent<Messager>();
             messager.target = this.gameObject;
             go.AddComponent<CustomAssetLoader>();
+            try { VpbMcpHost.Start(this.gameObject); } catch (Exception ex) { LogUtil.LogError("[VPB] MCP tools were not published: " + ex.Message); }
 
             SceneManager.sceneLoaded -= OnSceneLoaded;
             SceneManager.sceneLoaded += OnSceneLoaded;
@@ -638,6 +639,7 @@ namespace VPB
         }
         void OnDestroy()
         {
+            try { VpbMcpHost.Shutdown(); } catch { }
             try { VpbPassthrough.Shutdown(); } catch { }
             try { VpbProgressService.ShutdownForQuit(); } catch { }
             try { VpbPackageInsightScanner.Shutdown(); } catch { }
@@ -929,6 +931,7 @@ namespace VPB
             VpbPerfDiag.RefreshCache();
             VamStartupProfiler.RefreshCache();
             VamOnDemandLoader.DrainMainThreadQueue();
+            try { VpbMcpHost.Tick(); } catch (Exception ex) { LogUtil.LogError("[VPB] MCP tool step failed: " + ex.Message); }
             VpbCompanionServer.PumpMainThread();
             VamOnDemandLoader.TickRefreshSimHold();
             VamLoadPerfHooks.Tick();

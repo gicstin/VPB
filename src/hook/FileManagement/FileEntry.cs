@@ -112,6 +112,11 @@ namespace VPB
 
 		public void SetAutoInstallInternal(string key,bool b)
 		{
+			SetAutoInstallKey(key, b);
+		}
+
+		public static void SetAutoInstallKey(string key, bool b)
+		{
 			if (b)
 			{
 				AutoInstallLookup.Add(key);

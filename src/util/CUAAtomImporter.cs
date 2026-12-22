@@ -51,6 +51,7 @@ namespace VPB.src.util
         }
 
         private static bool s_importRunning;
+        internal static bool IsImportRunning { get { return s_importRunning; } }
 
         private static IEnumerator ImportSelectedCUAsAsAtomsCore(
             JSONClass sourceScene, string sourcePersonAtomId, Atom targetPerson, string sourceHostUid,
@@ -356,6 +357,7 @@ namespace VPB.src.util
                 {
                     yield return sc.AddAtomByType(type, uid);
                     atom = sc.GetAtomByUid(uid);
+                    if (atom != null) SceneAtomImporter.NoteSpawned(uid);
                 }
                 if (atom == null)
                 {

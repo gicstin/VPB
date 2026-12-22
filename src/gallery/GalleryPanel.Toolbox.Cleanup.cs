@@ -11,7 +11,7 @@ namespace VPB
 {
     public partial class GalleryPanel : MonoBehaviour
     {
-        private enum CleanupCandidateType
+        internal enum CleanupCandidateType
         {
             Duplicate,
             OldVersion,
@@ -19,7 +19,7 @@ namespace VPB
             StaleCache
         }
 
-        private enum CleanupCandidateSourceKind
+        internal enum CleanupCandidateSourceKind
         {
             VarPackage,
             LocalScene,
@@ -27,7 +27,7 @@ namespace VPB
             StaleCache
         }
 
-        private sealed class CleanupCandidate
+        internal sealed class CleanupCandidate
         {
             public string SourcePath;
             public string NormalizedPath;
@@ -39,6 +39,7 @@ namespace VPB
             public int NumericVersion = -1;
             public bool IsExcluded;
             public long StaleCacheLastAccessedBinary = long.MinValue;
+            public string KeepPath;
 
             public bool HasFlag(CleanupCandidateType t) => Flags.Contains(t);
 
@@ -113,40 +114,41 @@ namespace VPB
         private long cleanupCandidatesCachedScanClockBinary = long.MinValue;
         private readonly Dictionary<string, CleanupCandidate> cleanupCandidateByPath =
             new Dictionary<string, CleanupCandidate>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, CleanupHashCacheEntry> cleanupHashCacheByPath =
+        // Static: the toolbox and the MCP tools share one scanner and one hash cache.
+        private static readonly Dictionary<string, CleanupHashCacheEntry> cleanupHashCacheByPath =
             new Dictionary<string, CleanupHashCacheEntry>(StringComparer.OrdinalIgnoreCase);
 
         // Splits the previously-aggregated "var=" scan timer into stale-cache vs var vs hash so one run pinpoints the bottleneck.
-        private long _clDiagStaleQueryTicks;
-        private int _clDiagStaleRows;
-        private long _clDiagStaleFileExistsTicks;
-        private int _clDiagStaleFileExistsCalls;
-        private long _clDiagStaleUsagePkgTicks;
-        private int _clDiagStaleUsagePkgCalls;
-        private long _clDiagStaleRatingTicks;
-        private int _clDiagStaleExempt;
-        private int _clDiagStaleCandidates;
-        private long _clDiagStaleTotalTicks;
+        private static long _clDiagStaleQueryTicks;
+        private static int _clDiagStaleRows;
+        private static long _clDiagStaleFileExistsTicks;
+        private static int _clDiagStaleFileExistsCalls;
+        private static long _clDiagStaleUsagePkgTicks;
+        private static int _clDiagStaleUsagePkgCalls;
+        private static long _clDiagStaleRatingTicks;
+        private static int _clDiagStaleExempt;
+        private static int _clDiagStaleCandidates;
+        private static long _clDiagStaleTotalTicks;
 
-        private long _clDiagVarEnumTicks;
-        private int _clDiagVarFilesAddon;
-        private int _clDiagVarFilesAll;
-        private long _clDiagVarParseTicks;
-        private int _clDiagVarUidGroups;
-        private int _clDiagVarUidGroupsDup;
-        private long _clDiagVarDupHashGroupTicks;
-        private long _clDiagVarOldVerTicks;
-        private long _clDiagVarInvalidUnionTicks;
-        private int _clDiagVarInvalidPkgs;
-        private long _clDiagVarTotalTicks;
+        private static long _clDiagVarEnumTicks;
+        private static int _clDiagVarFilesAddon;
+        private static int _clDiagVarFilesAll;
+        private static long _clDiagVarParseTicks;
+        private static int _clDiagVarUidGroups;
+        private static int _clDiagVarUidGroupsDup;
+        private static long _clDiagVarDupHashGroupTicks;
+        private static long _clDiagVarOldVerTicks;
+        private static long _clDiagVarInvalidUnionTicks;
+        private static int _clDiagVarInvalidPkgs;
+        private static long _clDiagVarTotalTicks;
 
-        private int _clDiagHashCacheHits;
-        private int _clDiagHashFilesRead;
-        private long _clDiagHashBytesRead;
-        private long _clDiagHashComputeTicks;
-        private long _clDiagExcludeRefreshTicks;
-        private long _clDiagPostTicks;
-        private readonly List<CleanupHashSample> _clDiagHashTopFiles = new List<CleanupHashSample>();
+        private static int _clDiagHashCacheHits;
+        private static int _clDiagHashFilesRead;
+        private static long _clDiagHashBytesRead;
+        private static long _clDiagHashComputeTicks;
+        private static long _clDiagExcludeRefreshTicks;
+        private static long _clDiagPostTicks;
+        private static readonly List<CleanupHashSample> _clDiagHashTopFiles = new List<CleanupHashSample>();
 
         private sealed class CleanupHashSample
         {
@@ -161,7 +163,7 @@ namespace VPB
             catch { return 0.0; }
         }
 
-        private void ResetCleanupScanDiag()
+        private static void ResetCleanupScanDiag()
         {
             _clDiagStaleQueryTicks = 0; _clDiagStaleRows = 0;
             _clDiagStaleFileExistsTicks = 0; _clDiagStaleFileExistsCalls = 0;
@@ -178,7 +180,7 @@ namespace VPB
             _clDiagHashTopFiles.Clear();
         }
 
-        private void RecordCleanupHashSample(string path, long bytes, double ms)
+        private static void RecordCleanupHashSample(string path, long bytes, double ms)
         {
             const int Cap = 15;
             try
@@ -199,7 +201,7 @@ namespace VPB
             catch { }
         }
 
-        private void LogCleanupScanDiag()
+        private static void LogCleanupScanDiag()
         {
             try
             {
@@ -337,6 +339,9 @@ namespace VPB
         private static int GetDuplicateKeepRank(string normalizedPath)
         {
             if (string.IsNullOrEmpty(normalizedPath)) return int.MaxValue;
+            // The scan lists VaM-relative paths ("AddonPackages/x.var"): lead with '/' so the folder
+            // tests below also match a path that starts with the folder.
+            normalizedPath = "/" + normalizedPath.TrimStart('/');
             if (normalizedPath.IndexOf("/AddonPackages/", StringComparison.OrdinalIgnoreCase) >= 0) return 0;
             if (normalizedPath.IndexOf("/AllPackages/", StringComparison.OrdinalIgnoreCase) >= 0) return 2;
             return 1;
@@ -360,7 +365,7 @@ namespace VPB
             return best;
         }
 
-        private bool TryGetFileSha256Cached(string path, out long size, out string sha256Hex)
+        private static bool TryGetFileSha256Cached(string path, out long size, out string sha256Hex)
         {
             size = 0;
             sha256Hex = null;
@@ -416,7 +421,7 @@ namespace VPB
             }
         }
 
-        private Dictionary<string, List<CleanupCandidate>> BuildDuplicateHashGroups(List<CleanupCandidate> candidates)
+        private static Dictionary<string, List<CleanupCandidate>> BuildDuplicateHashGroups(List<CleanupCandidate> candidates)
         {
             var result = new Dictionary<string, List<CleanupCandidate>>(StringComparer.OrdinalIgnoreCase);
             if (candidates == null || candidates.Count <= 1) return result;
@@ -465,7 +470,7 @@ namespace VPB
             return result;
         }
 
-        private CleanupCandidate GetOrCreateCleanupCandidate(
+        private static CleanupCandidate GetOrCreateCleanupCandidate(
             Dictionary<string, CleanupCandidate> byPath,
             string sourcePath,
             CleanupCandidateSourceKind kind)
@@ -500,6 +505,7 @@ namespace VPB
                 NumericVersion = src.NumericVersion,
                 IsExcluded = src.IsExcluded,
                 StaleCacheLastAccessedBinary = src.StaleCacheLastAccessedBinary,
+                KeepPath = src.KeepPath,
                 Flags = new HashSet<CleanupCandidateType>(src.Flags),
                 Reasons = new HashSet<string>(src.Reasons, StringComparer.OrdinalIgnoreCase),
             };
@@ -571,12 +577,7 @@ namespace VPB
                 list[i].IsExcluded = IsCleanupCandidateExcluded(list[i]);
             // Keep only actionable items (flagged or explicitly excluded) to reduce scan/list overhead.
             list = list.Where(c => c != null && (c.Flags.Count > 0 || c.IsExcluded)).ToList();
-            list.Sort((a, b) =>
-            {
-                int t = string.Compare(a.GetFlagsLabel(), b.GetFlagsLabel(), StringComparison.OrdinalIgnoreCase);
-                if (t != 0) return t;
-                return string.Compare(a.NormalizedPath, b.NormalizedPath, StringComparison.OrdinalIgnoreCase);
-            });
+            list.Sort(CompareCleanupCandidates);
             _clDiagPostTicks = Stopwatch.GetTimestamp() - postT0;
             totalSw.Stop();
             LogUtil.LogWarning("[VPB] Cleanup(list) scan done | stale=" + SwTicksToMs(_clDiagStaleTotalTicks).ToString("F0")
@@ -584,6 +585,13 @@ namespace VPB
                 + totalSw.ElapsedMilliseconds + " ms | candidates=" + list.Count);
             LogCleanupScanDiag();
             return list;
+        }
+
+        private static int CompareCleanupCandidates(CleanupCandidate a, CleanupCandidate b)
+        {
+            int t = string.Compare(a.GetFlagsLabel(), b.GetFlagsLabel(), StringComparison.OrdinalIgnoreCase);
+            if (t != 0) return t;
+            return string.Compare(a.NormalizedPath, b.NormalizedPath, StringComparison.OrdinalIgnoreCase);
         }
 
         private void RefreshCleanupExcludedKeyCache()
@@ -604,25 +612,100 @@ namespace VPB
 
         private bool IsCleanupCandidateExcluded(CleanupCandidate c)
         {
-            if (c == null) return false;
+            return IsCleanupCandidateExcluded(c, cleanupExcludedKeyCache);
+        }
+
+        internal static bool IsCleanupCandidateExcluded(CleanupCandidate c, HashSet<string> excludedKeys)
+        {
+            if (c == null || excludedKeys == null) return false;
             if (c.SourceKind == CleanupCandidateSourceKind.StaleCache) return false;
             try
             {
                 foreach (string key in EnumerateCleanupExcludeKeys(c))
                 {
                     if (string.IsNullOrEmpty(key)) continue;
-                    if (cleanupExcludedKeyCache.Contains(key)) return true;
+                    if (excludedKeys.Contains(key)) return true;
                 }
             }
             catch { }
             return false;
         }
 
+        /// <summary>The package half of the cleanup scan without a gallery panel; the MCP tools call this.</summary>
+        internal static List<CleanupCandidate> ScanVarCleanup()
+        {
+            return FinishVarCleanupScan(ScanVarCleanupFiles());
+        }
+
+        /// <summary>File system and hashing only: safe on a worker thread.</summary>
+        internal static Dictionary<string, CleanupCandidate> ScanVarCleanupFiles()
+        {
+            var byPath = new Dictionary<string, CleanupCandidate>(StringComparer.OrdinalIgnoreCase);
+            BuildVarFileCleanupCandidates(byPath);
+            return byPath;
+        }
+
+        /// <summary>Main thread only (reads VPB's package index).</summary>
+        internal static List<CleanupCandidate> FinishVarCleanupScan(Dictionary<string, CleanupCandidate> byPath)
+        {
+            AddInvalidPackageCleanupCandidates(byPath);
+            var excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try { VpbLocalDatabase.TryReadCleanupExcludedUids(excluded); }
+            catch { excluded.Clear(); }
+            var list = new List<CleanupCandidate>();
+            foreach (var c in byPath.Values)
+            {
+                if (c == null || c.Flags.Count == 0) continue;
+                c.IsExcluded = IsCleanupCandidateExcluded(c, excluded);
+                list.Add(c);
+            }
+            list.Sort(CompareCleanupCandidates);
+            return list;
+        }
+
+        internal static bool MoveCleanupCandidate(CleanupCandidate c, out string failReason, out string dstPath)
+        {
+            bool moved;
+            if (c != null && c.SourceKind == CleanupCandidateSourceKind.StaleCache)
+            {
+                failReason = "stale cache is not moved here";
+                dstPath = null;
+                return false;
+            }
+            return TryMoveCleanupCandidateFile(c, null, out moved, out failReason, out dstPath) && moved;
+        }
+
+        internal const int StaleCacheDays = 7;
+
+        /// <summary>Main thread (VPB's lookups). Shared with the MCP purge_cache tool.</summary>
+        internal static bool IsStaleCacheExempt(List<string> cacheUids)
+        {
+            if (cacheUids == null) return false;
+            for (int i = 0; i < cacheUids.Count; i++)
+            {
+                string uid = cacheUids[i];
+                if (string.IsNullOrEmpty(uid)) continue;
+                if (FileEntry.AutoInstallLookup != null && FileEntry.AutoInstallLookup.Contains(uid)) return true;
+                int r;
+                try { r = RatingsManager.Instance != null ? RatingsManager.Instance.GetRating(uid) : 0; } catch { r = 0; }
+                if (r > 3) return true;
+            }
+            return false;
+        }
+
+        internal static bool DeleteStaleCacheFile(string cachePath, VpbLocalDatabase.CacheUsageDeleteSession cacheUsage, out string failReason)
+        {
+            var c = new CleanupCandidate { SourcePath = cachePath, SourceKind = CleanupCandidateSourceKind.StaleCache };
+            bool moved;
+            string dst;
+            return TryMoveCleanupCandidateFile(c, cacheUsage, out moved, out failReason, out dst);
+        }
+
         private void BuildStaleCacheCleanupCandidates(Dictionary<string, CleanupCandidate> byPath, bool testMode = false)
         {
             try
             {
-                int days = testMode ? 0 : 7;
+                int days = testMode ? 0 : StaleCacheDays;
 
                 long olderThanBinary = DateTime.UtcNow.AddDays(-days).ToBinary();
                 var staleRows = new List<VpbLocalDatabase.CacheUsageRow>();
@@ -641,38 +724,16 @@ namespace VPB
                     _clDiagStaleFileExistsCalls++;
                     if (!exists) continue;
 
-                    bool exempt = false;
+                    bool exempt;
                     {
                         long upT0 = Stopwatch.GetTimestamp();
                         List<string> cacheUids;
                         pkgsByPath.TryGetValue(row.CachePath, out cacheUids);
                         _clDiagStaleUsagePkgTicks += Stopwatch.GetTimestamp() - upT0;
                         _clDiagStaleUsagePkgCalls++;
-                        if (cacheUids != null && cacheUids.Count > 0)
-                        {
-                            for (int i = 0; i < cacheUids.Count; i++)
-                            {
-                                string uid = cacheUids[i];
-                                if (string.IsNullOrEmpty(uid)) continue;
-
-                                // Exempt if package is autoinstall
-                                if (FileEntry.AutoInstallLookup != null && FileEntry.AutoInstallLookup.Contains(uid))
-                                {
-                                    exempt = true;
-                                    break;
-                                }
-
-                                int r = 0;
-                                long rtT0 = Stopwatch.GetTimestamp();
-                                try { r = RatingsManager.Instance != null ? RatingsManager.Instance.GetRating(uid) : 0; } catch { r = 0; }
-                                _clDiagStaleRatingTicks += Stopwatch.GetTimestamp() - rtT0;
-                                if (r > 3)
-                                {
-                                    exempt = true;
-                                    break;
-                                }
-                            }
-                        }
+                        long rtT0 = Stopwatch.GetTimestamp();
+                        exempt = IsStaleCacheExempt(cacheUids);
+                        _clDiagStaleRatingTicks += Stopwatch.GetTimestamp() - rtT0;
                     }
 
                     if (exempt) { _clDiagStaleExempt++; continue; }
@@ -693,7 +754,31 @@ namespace VPB
             }
         }
 
-        private void BuildVarCleanupCandidates(Dictionary<string, CleanupCandidate> byPath)
+        private static void BuildVarCleanupCandidates(Dictionary<string, CleanupCandidate> byPath)
+        {
+            BuildVarFileCleanupCandidates(byPath);
+            AddInvalidPackageCleanupCandidates(byPath);
+        }
+
+        /// <summary>The hash cache and diag counters are shared, so one var file scan runs at a time.</summary>
+        private static readonly object s_VarFileScanLock = new object();
+
+        /// <summary>True while an MCP scan runs or is queued: a toolbox scan started now would block it or be blocked by it.</summary>
+        internal static bool IsVarCleanupScanRunning()
+        {
+            if (VpbMcpPackageCleanup.ScanQueuedOrRunning) return true;
+            if (!System.Threading.Monitor.TryEnter(s_VarFileScanLock)) return true;
+            System.Threading.Monitor.Exit(s_VarFileScanLock);
+            return false;
+        }
+
+        /// <summary>File system and hashing only, so safe on a worker thread; slow on a big library (each same-id, same-size pair is hashed).</summary>
+        private static void BuildVarFileCleanupCandidates(Dictionary<string, CleanupCandidate> byPath)
+        {
+            lock (s_VarFileScanLock) BuildVarFileCleanupCandidatesUnlocked(byPath);
+        }
+
+        private static void BuildVarFileCleanupCandidatesUnlocked(Dictionary<string, CleanupCandidate> byPath)
         {
             var allVarPaths = new List<string>();
             try
@@ -778,6 +863,7 @@ namespace VPB
                         if (c == null) continue;
                         hashMatched.Add(c);
                         if (ReferenceEquals(c, keep)) continue;
+                        c.KeepPath = keep != null ? keep.NormalizedPath : null;
                         c.Flags.Add(CleanupCandidateType.Duplicate);
                         c.Reasons.Add("Duplicate UID+version (hash match): " + kvp.Key);
                     }
@@ -818,7 +904,11 @@ namespace VPB
                 }
             }
             _clDiagVarOldVerTicks += Stopwatch.GetTimestamp() - oldVerT0;
+        }
 
+        /// <summary>Runs on Unity's main thread: reads FileManager's package index.</summary>
+        private static void AddInvalidPackageCleanupCandidates(Dictionary<string, CleanupCandidate> byPath)
+        {
             // DB + scan invalid union (conservative to avoid false positives)
             long invalidT0 = Stopwatch.GetTimestamp();
             try
@@ -1260,6 +1350,12 @@ namespace VPB
             var sw = Stopwatch.StartNew();
 
             bool loadedFromCache = TryLoadCleanupCandidatesFromCache(testMode);
+            if (!loadedFromCache && IsVarCleanupScanRunning())
+            {
+                // An MCP scan holds the scan lock; waiting here would freeze VaM until it finishes.
+                ShowTemporaryStatus("A package scan is already running; try again when it finishes.", 3f);
+                return;
+            }
             if (!loadedFromCache)
             {
                 cleanupCandidatesAll.Clear();
@@ -1559,7 +1655,7 @@ namespace VPB
             SetCleanupFilterMode(4, true);
         }
 
-        private bool TryMoveCleanupCandidateFile(CleanupCandidate c, VpbLocalDatabase.CacheUsageDeleteSession cacheUsage, out bool moved, out string failReason, out string dstPath)
+        private static bool TryMoveCleanupCandidateFile(CleanupCandidate c, VpbLocalDatabase.CacheUsageDeleteSession cacheUsage, out bool moved, out string failReason, out string dstPath)
         {
             moved = false;
             failReason = null;

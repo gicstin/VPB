@@ -165,24 +165,11 @@ namespace VPB
             _remapAtomUidsReceiverAutoSuggested.Clear();
             _remapAtomUidsImportForceArmed = false;
             _remapAtomUidsExpandIsReceiver = false;
-            for (int i = 0; i < broken.Count; i++)
+            foreach (KeyValuePair<string, string> kv in DefaultRemapChoices(broken))
             {
-                SceneAtomImporter.BrokenUidRef row = broken[i];
-                if (string.IsNullOrEmpty(row.OriginalUid)) continue;
-                if (!string.IsNullOrEmpty(row.SuggestedLiveUid))
-                {
-                    _remapAtomUidsChoices[row.OriginalUid] = row.SuggestedLiveUid;
-                    _remapAtomUidsAutoSuggested[row.OriginalUid] = row.SuggestedLiveUid;
-                }
-                else if (row.CanCreateFromSource)
-                {
-                    _remapAtomUidsChoices[row.OriginalUid] = SceneAtomImporter.CreateNewUidSentinel;
-                    _remapAtomUidsAutoSuggested[row.OriginalUid] = SceneAtomImporter.CreateNewUidSentinel;
-                }
-                else
-                    _remapAtomUidsChoices[row.OriginalUid] = string.Empty;
-
-                TryAutoSuggestRemapReceiver(row.OriginalUid, force: true);
+                _remapAtomUidsChoices[kv.Key] = kv.Value;
+                if (!string.IsNullOrEmpty(kv.Value)) _remapAtomUidsAutoSuggested[kv.Key] = kv.Value;
+                TryAutoSuggestRemapReceiver(kv.Key, force: true);
             }
 
             HideRemapAtomUidsModal();
@@ -190,6 +177,40 @@ namespace VPB
             _remapAtomUidsOnConfirm = onConfirm;
             _remapAtomUidsRows = broken;
             BuildRemapAtomUidsModal();
+        }
+
+        internal static Dictionary<string, string> DefaultRemapChoices(List<SceneAtomImporter.BrokenUidRef> rows)
+        {
+            var choices = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (rows == null) return choices;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                SceneAtomImporter.BrokenUidRef row = rows[i];
+                if (string.IsNullOrEmpty(row.OriginalUid)) continue;
+                if (!string.IsNullOrEmpty(row.SuggestedLiveUid)) choices[row.OriginalUid] = row.SuggestedLiveUid;
+                else if (row.CanCreateFromSource) choices[row.OriginalUid] = SceneAtomImporter.CreateNewUidSentinel;
+                else choices[row.OriginalUid] = string.Empty;
+            }
+            return choices;
+        }
+
+        internal static void SplitRemapChoices(Dictionary<string, string> choices, Func<string, bool> isCreateNew,
+            out Dictionary<string, string> map, out HashSet<string> createNew)
+        {
+            map = new Dictionary<string, string>(StringComparer.Ordinal);
+            createNew = new HashSet<string>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, string> kv in choices)
+            {
+                if (string.IsNullOrEmpty(kv.Key)) continue;
+                if (isCreateNew(kv.Value))
+                {
+                    createNew.Add(kv.Key);
+                    continue;
+                }
+                if (string.IsNullOrEmpty(kv.Value)) continue;
+                if (string.Equals(kv.Key, kv.Value, StringComparison.Ordinal)) continue;
+                map[kv.Key] = kv.Value;
+            }
         }
 
         private void HideRemapAtomUidsModal()
@@ -334,20 +355,9 @@ namespace VPB
 
             _remapAtomUidsImportForceArmed = false;
 
-            var map = new Dictionary<string, string>(StringComparer.Ordinal);
-            var createNew = new HashSet<string>(StringComparer.Ordinal);
-            foreach (KeyValuePair<string, string> kv in _remapAtomUidsChoices)
-            {
-                if (string.IsNullOrEmpty(kv.Key)) continue;
-                if (RemapAtomUidsIsCreateNewChoice(kv.Value))
-                {
-                    createNew.Add(kv.Key);
-                    continue;
-                }
-                if (string.IsNullOrEmpty(kv.Value)) continue;
-                if (string.Equals(kv.Key, kv.Value, StringComparison.Ordinal)) continue;
-                map[kv.Key] = kv.Value;
-            }
+            Dictionary<string, string> map;
+            HashSet<string> createNew;
+            SplitRemapChoices(_remapAtomUidsChoices, RemapAtomUidsIsCreateNewChoice, out map, out createNew);
 
             Dictionary<string, Dictionary<string, string>> receiverRemap
                 = SceneAtomImporter.BuildReceiverRemapByUid(
