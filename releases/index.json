@@ -1,10 +1,18 @@
 {
   "IndexVersion": 1,
-  "UpdatedUtc": "2026-12-20T17:59:16Z",
+  "UpdatedUtc": "2026-12-22T14:42:38Z",
   "MinRollbackVersion": "0.32.406",
   "ExcludedBelowMin": 0,
   "Keep": 60,
   "Releases": [
+    {
+      "Version": "0.32.939",
+      "Tag": "build-0.32.939-2413042",
+      "Commit": "24130425e8c2cf540be9e70f7e3bd3d571be5905",
+      "DateUtc": "2026-12-22T14:42:25Z",
+      "Notes": "chore(build): update binaries to 0.32.939",
+      "Schema": 15
+    },
     {
       "Version": "0.32.938",
       "Tag": "build-0.32.938-ff780d5",
@@ -475,14 +483,6 @@
       "Commit": "a397ce0e8b00ec89bb5d1ba65541980c3c46b877",
       "DateUtc": "2026-09-01T19:09:19Z",
       "Notes": "fix: closes #93",
-      "Schema": 13
-    },
-    {
-      "Version": "0.32.412",
-      "Tag": "build-0.32.412-19df077",
-      "Commit": "19df07773efa613d0b1d05382843e45c1076af23",
-      "DateUtc": "2026-09-01T18:17:39Z",
-      "Notes": "fix: closes #94",
       "Schema": 13
     }
   ]
