@@ -1272,7 +1272,7 @@ namespace VPB
         }
 
         // Bank rebuild stays on Unity main thread because DAZ selectors are Unity objects.
-        public static bool EnsurePackageMorphsIngested(Atom targetAtom, string reason = null)
+        public static bool EnsurePackageMorphsIngested(Atom targetAtom, string reason = null, bool? resetValues = null)
         {
             if (!IsMainThread()) return false;
             if (VpbCatalogRefreshGuard.SkipPackageMorphRefresh)
@@ -1297,9 +1297,9 @@ namespace VPB
             }
 
             // Import paths clear old values because RefreshPackageMorphs restores non-default snapshots.
-            bool resetForImport = !string.IsNullOrEmpty(reason)
+            bool resetForImport = resetValues ?? (!string.IsNullOrEmpty(reason)
                 && (reason.IndexOf("vpb_import", StringComparison.OrdinalIgnoreCase) >= 0
-                    || reason.IndexOf("VpbImport", StringComparison.OrdinalIgnoreCase) >= 0);
+                    || reason.IndexOf("VpbImport", StringComparison.OrdinalIgnoreCase) >= 0));
             if (resetForImport && targetAtom != null)
                 ResetAppearanceMorphValues(targetAtom, "pre_ingest:" + reason);
 
@@ -1375,14 +1375,14 @@ namespace VPB
         }
 
         // JSON refs mark pending UIDs before gate because clothing-only refresh can skip morph ingest.
-        public static bool EnsurePackageMorphsIngestedIfNeeded(Atom targetAtom, string jsonOrNull, string reason = null)
+        public static bool EnsurePackageMorphsIngestedIfNeeded(Atom targetAtom, string jsonOrNull, string reason = null, bool? resetValues = null)
         {
             if (!string.IsNullOrEmpty(jsonOrNull))
                 NoteMorphIngestPendingForSlice(null, jsonOrNull);
             RemoveCompletedMorphIngestForSelector(GetMorphSelector(targetAtom));
             if (!HasPendingMorphIngest())
                 return false;
-            return EnsurePackageMorphsIngested(targetAtom, reason);
+            return EnsurePackageMorphsIngested(targetAtom, reason, resetValues);
         }
 
         static bool RefreshPackageMorphsOnAtom(Atom atom, out DAZCharacterSelector selector)

@@ -9,6 +9,7 @@ using UnityEngine.Events;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
 using SimpleJSON;
+using VPB.src.util;
 
 namespace VPB
 {
@@ -1111,6 +1112,7 @@ namespace VPB
         public int itemsCount = 0;
         
         public Action<GameObject, int> onBindItem;
+        private int _bindFaultsLogged;
         public Func<GameObject> onCreateItem;
         public Action<GameObject> onRecycleItem;
 
@@ -1608,7 +1610,19 @@ namespace VPB
                     item.index = i;
                     _activeIndexSet.Add(i);
                     PositionItem(itemRT, i);
-                    if (onBindItem != null) onBindItem(itemRT.gameObject, i);
+                    // A throw here would skip activeItems.Add and every later cell in this pass, so one bad entry would blank the rest of the grid.
+                    try
+                    {
+                        if (onBindItem != null) onBindItem(itemRT.gameObject, i);
+                    }
+                    catch (Exception ex)
+                    {
+                        if (_bindFaultsLogged < 16)
+                        {
+                            _bindFaultsLogged++;
+                            VPBLogger.Gallery.LogWarning("grid cell bind failed at index " + i + " of " + itemsCount + ": " + ex, showInGame: false);
+                        }
+                    }
                     activeItems.Add(item);
                 }
             }

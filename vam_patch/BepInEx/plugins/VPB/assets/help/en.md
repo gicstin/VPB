@@ -186,7 +186,7 @@ Use **Edit** in the Tags column header to open the tag editor **Database** mode 
 2. **Package** — which scene file to use (follows grid selection).
 3. **Atoms** — source person from the file and target person in the scene.
 4. **Resource type** — Appearance, Clothing, Hair, Plugins, etc.
-5. **Options** — merge/replace, clothing and plugin toggles, CUA cleanup.
+5. **Options** — merge/replace, clothing and plugin toggles, CUA cleanup. For **Morphs**, **Merge load** sets only the morphs the source has and leaves the rest of the shape as it is (off by default).
 6. **Apply** — pinned button at the bottom runs the import.
 
 Tap a step header to collapse or expand that block. The sidebar header summarizes your current choices.
@@ -205,7 +205,7 @@ Opens the package behind a card in its own window, so you can take one part of i
 ### Pages
 - **Package**: the scenes, presets, clothing items and hair items in the package, each with **Open** or **Apply**. Presets stored beside a clothing or hair item are listed as **Clothing item presets** and **Hair item presets**: these are the creator's ready-made looks for that item.
 - **Scene**: the Person atoms in the scene. **Open** one to see what it wears.
-- **Preset or atom**: **Apply whole** rows (appearance, all clothing, all hair, skin, all morphs, pose, breast and glute physics), then every **clothing item**, **hair item** and **texture in use**. Tick several rows and press **Apply selected**. An item whose package is not installed is marked **missing**.
+- **Preset or atom**: **Apply whole** rows (appearance, all clothing, all hair, skin, all morphs, pose, breast and glute physics), then every **clothing item**, **hair item**, **texture in use**, **material** and **morph**. Tick several rows and press **Apply selected**. An item whose package is not installed is marked **missing**.
 - **Textures**: every image in the package, grouped by folder, with a preview and the full file name. A package that holds only textures opens here directly.
 
 ### Applying a texture
@@ -215,8 +215,12 @@ Opens the package behind a card in its own window, so you can take one part of i
 
 The slot is suggested from a preset or scene that already uses the file, otherwise from the file name; the note in brackets says which. A slot you pick yourself is remembered for that texture until VaM closes. Only that one slot changes on the Person.
 
+### Materials and morphs
+- **Materials** (skin, teeth, tongue, mouth, irises, sclera, lacrimals, eyelashes): applying one makes the Person's material an exact copy of the source's, with its colours, gloss, texture set and custom textures. Nothing else on the Person changes. If the two base characters differ, settings the source left at default use the target character's defaults, and the status line says so.
+- **Morphs**: the morphs you pick are set to the source's values and every other morph stays as it is. **All morphs** under **Apply whole** follows the **Merge** toggle.
+
 ### Merge
-**Merge: on** (footer, on by default) adds clothing and hair to what the Person already wears. **Merge: off** takes off what the new item overlaps. The window remembers the setting. **Whole appearance** follows your appearance clothing setting (keep, replace or merge), so with **keep** it leaves clothing alone.
+**Merge: on** (footer, on by default) adds clothing and hair to what the Person already wears, and **All morphs** sets only the morphs the source has. **Merge: off** takes off what the new item overlaps, and **All morphs** replaces the whole shape. The window remembers the setting. **Whole appearance** follows your appearance clothing setting (keep, replace or merge), so with **keep** it leaves clothing alone. Materials are always an exact copy and single morphs always merge.
 
 ## Cleanup
 

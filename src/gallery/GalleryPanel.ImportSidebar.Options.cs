@@ -440,6 +440,9 @@ namespace VPB
                     break;
 
                 case VpbResourceType.Morphs:
+                    AddOptionToggle(panel.transform, "Merge load",
+                        () => importSidebarMergeMorphs, v => importSidebarMergeMorphs = v, null,
+                        VPBTranslation.T("gallery.import.opt.morph_merge", "Set only the morphs the source has and leave the target's other morphs as they are, instead of replacing the whole shape."));
                     AddOptionToggle(panel.transform, "Include Appearance morphs",
                         () => importSidebarSubToggles.IncludeAppearanceMorphs,
                         v => importSidebarSubToggles.IncludeAppearanceMorphs = v, null,
@@ -2225,6 +2228,7 @@ namespace VPB
             {
                 AppearanceMode = ResolveAppearanceClothingApplyModeFromConfig(),
                 MergeClothingOrHair = importSidebarMergeClothingOrHair,
+                MergeMorphs = importSidebarMergeMorphs,
                 OnlyReplaceRealClothing = importSidebarOnlyReplaceRealClothing && wholeSelection,
                 OnlySuppressRealClothing = importSidebarOnlySuppressRealClothing,
                 SubToggles = importSidebarSubToggles,
@@ -2242,6 +2246,7 @@ namespace VPB
         {
             public ClothingApplyMode AppearanceMode = ClothingApplyMode.Replace;
             public bool MergeClothingOrHair;
+            public bool MergeMorphs;
             public bool OnlyReplaceRealClothing = true;
             public bool OnlySuppressRealClothing = true;
             public SubToggleOptions SubToggles = SubToggleOptions.AllOn();
@@ -2289,7 +2294,7 @@ namespace VPB
                 if (type == VpbResourceType.Pose) needs.Pose = prepared;
                 needs.Morphs |= (type == VpbResourceType.Appearance && prepared.Mode != ClothingApplyMode.MergeOutfit
                     && prepared.Mode != ClothingApplyMode.ClothingOnly)
-                    || (type == VpbResourceType.Morphs && subToggles.IncludeAppearanceMorphs);
+                    || (type == VpbResourceType.Morphs && subToggles.IncludeAppearanceMorphs && prepared.Mode != ClothingApplyMode.Merge);
                 needs.MorphDependencies |= type == VpbResourceType.Morphs || type == VpbResourceType.Pose || type == VpbResourceType.General
                     || (type == VpbResourceType.Appearance && prepared.Mode != ClothingApplyMode.MergeOutfit && prepared.Mode != ClothingApplyMode.ClothingOnly);
                 needs.Clothing |= (type == VpbResourceType.Appearance && (prepared.Mode != ClothingApplyMode.Keep || prepared.ClothingSupplement != null))
@@ -2343,7 +2348,7 @@ namespace VPB
             }
             else
             {
-                mode = ClothingApplyMode.Replace;
+                mode = type == VpbResourceType.Morphs && o.MergeMorphs ? ClothingApplyMode.Merge : ClothingApplyMode.Replace;
             }
 
             presetJSON = VpbImportSubToggleFilter.FilterForType(presetJSON, type, o.SubToggles);

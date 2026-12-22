@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using SimpleJSON;
 
 namespace VPB
 {
-    internal enum ContentPartKind { WholeType, ClothingItem, HairItem, SkinSlot, LaterGroup }
+    internal enum ContentPartKind { WholeType, ClothingItem, HairItem, SkinSlot, Material, Morph }
 
     internal sealed class ContentPart
     {
@@ -16,8 +17,6 @@ namespace VPB
         public string StorableId;
         public string PackageUid;
         public int Count;
-        // 1 for a part that can be applied; a higher number marks a part that is listed only.
-        public int Phase = 1;
     }
 
     // Breaks one preset, or one scene atom wrapped as a preset, into the parts the contents window lists.
@@ -81,7 +80,6 @@ namespace VPB
             }
 
             bool skinScope = everything || appearance || ownType == VpbResourceType.Skin;
-            int materials = 0;
             for (int i = 0; i < storables.Count; i++)
             {
                 JSONClass st = storables[i] as JSONClass;
@@ -108,16 +106,76 @@ namespace VPB
                         });
                     }
                 }
-                if (id != "textures" && Array.IndexOf(MaterialIds, id) >= 0 && st.Count > 1) materials++;
+                if (skinScope && id != "textures" && Array.IndexOf(MaterialIds, id) >= 0 && st.Count > 1 && !IsOtherBodyEyelashes(id, storables))
+                    parts.Add(new ContentPart
+                    {
+                        Kind = ContentPartKind.Material,
+                        Type = VpbResourceType.Skin,
+                        DisplayName = MaterialLabel(id),
+                        Detail = st["hideMaterial"].Value == "true" ? "hidden in source" : "",
+                        ItemUid = id,
+                        StorableId = id,
+                        Count = st.Count - 1
+                    });
             }
-            if (materials > 0 && skinScope) parts.Add(Later("Materials", materials, 3));
-            if (morphs > 0 && (everything || appearance || ownType == VpbResourceType.Morphs)) parts.Add(Later("Single morphs", morphs, 3));
+            if (everything || appearance || ownType == VpbResourceType.Morphs) AddMorphParts(storables, selfPackageUid, parts);
             return parts;
         }
 
-        private static ContentPart Later(string name, int count, int phase)
+        private static void AddMorphParts(JSONArray storables, string selfPackageUid, List<ContentPart> parts)
         {
-            return new ContentPart { Kind = ContentPartKind.LaterGroup, DisplayName = name, Count = count, Phase = phase };
+            for (int i = 0; i < storables.Count; i++)
+            {
+                JSONClass st = storables[i] as JSONClass;
+                JSONArray morphs = st != null && st["id"].Value == "geometry" ? st["morphs"] as JSONArray : null;
+                for (int m = 0; morphs != null && m < morphs.Count; m++)
+                {
+                    JSONClass entry = morphs[m] as JSONClass;
+                    string key = entry != null ? MorphKey(entry) : "";
+                    if (key.Length == 0) continue;
+                    string uid = entry["uid"].Value, name = entry["name"].Value;
+                    parts.Add(new ContentPart
+                    {
+                        Kind = ContentPartKind.Morph,
+                        Type = VpbResourceType.Morphs,
+                        DisplayName = name.Length > 0 ? name : uid,
+                        Detail = entry["value"].Value,
+                        ItemUid = key,
+                        PackageUid = PackageUidOf(uid, selfPackageUid),
+                        Count = 1
+                    });
+                }
+            }
+        }
+
+        // A morph entry is identified by its uid, or by its name for built-in morphs that carry none.
+        internal static string MorphKey(JSONClass entry)
+        {
+            string uid = entry["uid"].Value;
+            return uid.Length > 0 ? uid : entry["name"].Value;
+        }
+
+        // An appearance stores eyelashes for both bodies; the pair the source's own body does not wear is left out.
+        private static bool IsOtherBodyEyelashes(string id, JSONArray storables)
+        {
+            if (id != "FemaleEyelashes" && id != "MaleEyelashes") return false;
+            for (int i = 0; i < storables.Count; i++)
+            {
+                JSONClass st = storables[i] as JSONClass;
+                if (st == null || st["id"].Value != "geometry") continue;
+                VPB.src.util.LooseVapGenderProbe.Gender body = VPB.src.util.LooseVapGenderProbe.Resolve(st["character"].Value, st["useFemaleMorphsOnMale"].AsBool);
+                if (body != VPB.src.util.LooseVapGenderProbe.Gender.Female && body != VPB.src.util.LooseVapGenderProbe.Gender.Male) return false;
+                return (id == "MaleEyelashes") != (body == VPB.src.util.LooseVapGenderProbe.Gender.Male);
+            }
+            return false;
+        }
+
+        internal static string MaterialLabel(string storableId)
+        {
+            if (storableId == "FemaleEyelashes") return "Eyelashes (female)";
+            if (storableId == "MaleEyelashes") return "Eyelashes (male)";
+            if (storableId == "skin") return "Skin material";
+            return char.ToUpperInvariant(storableId[0]) + storableId.Substring(1);
         }
 
         internal static string WholeTypeLabel(VpbResourceType type)
@@ -144,6 +202,50 @@ namespace VPB
             if (sep <= 0) return null;
             string prefix = itemUid.Substring(0, sep);
             return prefix == "SELF" ? selfPackageUid : prefix;
+        }
+    }
+
+    // Builds the full parameter set of one material storable, so a merge load leaves the target's material an exact copy of the source's.
+    internal static class VpbMaterialCopy
+    {
+        // Every parameter in fallback gets a value: the source's where it has one, the fallback's otherwise.
+        internal static JSONClass Overlay(string storableId, JSONClass fallback, JSONClass source)
+        {
+            var result = new JSONClass();
+            result["id"] = storableId;
+            foreach (KeyValuePair<string, JSONNode> kv in fallback)
+            {
+                JSONNode fromSource = source != null ? source[kv.Key] : null;
+                result[kv.Key] = fromSource != null ? fromSource : kv.Value;
+            }
+            return result;
+        }
+
+        internal static int CountDifferences(JSONClass wanted, JSONClass actual, List<string> names)
+        {
+            int n = 0;
+            foreach (KeyValuePair<string, JSONNode> kv in wanted)
+            {
+                if (kv.Key == "id" || Same(kv.Value, actual[kv.Key])) continue;
+                n++;
+                if (names != null && names.Count < 5) names.Add(kv.Key);
+            }
+            return n;
+        }
+
+        private static bool Same(JSONNode a, JSONNode b)
+        {
+            if (a is JSONClass || b is JSONClass)
+                return Same(a["h"], b["h"]) && Same(a["s"], b["s"]) && Same(a["v"], b["v"]);
+            string x = a.Value ?? "", y = b.Value ?? "";
+            float fx, fy;
+            if (float.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out fx)
+                && float.TryParse(y, NumberStyles.Float, CultureInfo.InvariantCulture, out fy))
+                return Math.Abs(fx - fy) < 0.0005f;
+            // VaM may rewrite the package prefix of a path (".latest" to a version), so paths compare from the separator on.
+            int cx = x.IndexOf(":/", StringComparison.Ordinal), cy = y.IndexOf(":/", StringComparison.Ordinal);
+            if (cx >= 0 && cy >= 0) return string.Equals(x.Substring(cx), y.Substring(cy), StringComparison.OrdinalIgnoreCase);
+            return string.Equals(x, y, StringComparison.OrdinalIgnoreCase);
         }
     }
 }

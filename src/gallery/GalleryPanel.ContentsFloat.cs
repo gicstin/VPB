@@ -306,7 +306,7 @@ namespace VPB
 
             _contentsMergeToggle = UI.CreateUIButton(footer, 96f * s, chromeSz, "", font, 0, 0, AnchorPresets.middleCenter, ToggleContentsMerge);
             UI.AddLE(_contentsMergeToggle, minWidth: 96f * s, preferredWidth: 96f * s, minHeight: chromeSz, preferredHeight: chromeSz, flexibleWidth: 0f);
-            AddTooltipPlain(_contentsMergeToggle, VPBTranslation.T("gallery.contents.merge_tip", "On: clothing and hair you apply are added to what the Person wears. Off: they replace what they overlap."));
+            AddTooltipPlain(_contentsMergeToggle, VPBTranslation.T("gallery.contents.merge_tip", "On: clothing and hair are added to what the Person wears, and All morphs sets only the morphs the source has. Off: clothing and hair replace what they overlap, and All morphs replaces the whole shape."));
             RefreshContentsMergeToggle();
 
             GameObject undoBtn = UI.CreateUIButton(footer, 64f * s, chromeSz, VPBTranslation.T("gallery.contents.undo", "Undo"), font, 0, 0, AnchorPresets.middleCenter, ContentsUndo);

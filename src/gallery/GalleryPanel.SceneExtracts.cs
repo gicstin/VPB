@@ -36,13 +36,25 @@ namespace VPB
             Gender = row.Gender;
             VarPathLower = pkg != null && pkg.Path != null ? pkg.Path.Replace('\\', '/').ToLowerInvariant() : "";
             Uid = "sceneextract:" + kind + ":" + row.Fp;
-            Path = row.PkgUid + ":/" + row.ScenePath + "#" + row.AtomId;
-            string scene = System.IO.Path.GetFileNameWithoutExtension(row.ScenePath);
-            Name = row.AtomId + " \u00B7 " + scene + (row.UseCount > 1 ? " (x" + row.UseCount + ")" : "");
+            string atom = PathSafe(row.AtomId);
+            string scenePath = PathSafe(row.ScenePath);
+            Path = row.PkgUid + ":/" + scenePath + "#" + atom;
+            string scene = System.IO.Path.GetFileNameWithoutExtension(scenePath);
+            Name = atom + " \u00B7 " + scene + (row.UseCount > 1 ? " (x" + row.UseCount + ")" : "");
             Exists = true;
             // Dates come from the owning package so date sorts interleave these cards with ordinary presets.
             LastWriteTime = pkg != null ? pkg.LastWriteTime : new DateTime(2000, 1, 1);
             PackageCreationTime = pkg != null ? pkg.CreationTime : LastWriteTime;
+        }
+
+        // Cached once; Path.GetInvalidPathChars allocates a fresh array per call on Mono.
+        private static readonly char[] s_invalidPathChars = System.IO.Path.GetInvalidPathChars();
+
+        // Atom ids and zip entry names are free text, while Name and Path are handed to System.IO.Path by gallery code shared with real files, which throws on these characters.
+        private static string PathSafe(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.IndexOfAny(s_invalidPathChars) < 0 ? s : string.Join("_", s.Split(s_invalidPathChars));
         }
 
         public string ThumbKey { get { return Kind + "_" + Fp; } }

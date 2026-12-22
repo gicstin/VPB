@@ -248,6 +248,7 @@ namespace VPB.Tests
             GalleryPanel.ImportSliceOptions o = VpbMcpSceneImport.SliceOptions("Base", true, true);
             Assert.Equal("Base", o.SourceAtomId);
             Assert.True(o.MergeClothingOrHair);
+            Assert.False(o.MergeMorphs);
             Assert.True(o.SuppressScale);
             Assert.Null(o.PluginKeys);
             Assert.Null(o.DeleteTargetCUAs);

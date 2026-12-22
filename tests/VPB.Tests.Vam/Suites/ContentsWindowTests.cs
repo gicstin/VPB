@@ -122,7 +122,7 @@ namespace VPB.Tests
             " { \"id\" : \"BreastControl\", \"mass\" : \"1\" } ] }";
 
         [Fact]
-        public void ProjectsWholeTypesItemsAndLaterGroups()
+        public void ProjectsWholeTypesItemsTexturesMaterialsAndMorphs()
         {
             List<ContentPart> parts = VpbContentParts.Project(JSON.Parse(Appearance).AsObject, "Creator.Pkg.1", VpbResourceType.Appearance);
 
@@ -142,7 +142,36 @@ namespace VPB.Tests
             Assert.Equal(2, slots.Count);
             Assert.Contains(slots, p => p.DisplayName == "Face Diffuse" && p.ItemUid == "faceDiffuseUrl" && p.StorableId == "textures" && p.PackageUid == "Creator.Pkg.1");
             Assert.Contains(slots, p => p.DisplayName == "Torso Decal" && p.Detail == "SELF:/t/tat.png");
-            Assert.Contains(parts, p => p.Kind == ContentPartKind.LaterGroup && p.DisplayName == "Materials" && p.Count == 2 && p.Phase == 3);
+            List<ContentPart> materials = parts.FindAll(p => p.Kind == ContentPartKind.Material);
+            Assert.Equal(2, materials.Count);
+            Assert.Contains(materials, p => p.DisplayName == "Irises" && p.StorableId == "irises" && p.Count == 1);
+            Assert.Contains(materials, p => p.DisplayName == "Skin material" && p.StorableId == "skin");
+            ContentPart morph = Assert.Single(parts.FindAll(p => p.Kind == ContentPartKind.Morph));
+            Assert.Equal("m1", morph.ItemUid);
+            Assert.Equal("0.5", morph.Detail);
+        }
+
+        [Fact]
+        public void MaterialCopyFillsWhatTheSourceLeavesOutAndSpotsWhatDidNotTake()
+        {
+            JSONClass defaults = JSON.Parse("{ \"Gloss\" : \"2\", \"hide\" : \"false\", \"Tint\" : { \"h\" : \"0\", \"s\" : \"0\", \"v\" : \"1\" }, \"customTexture_MainTex\" : \"\" }").AsObject;
+            JSONClass source = JSON.Parse("{ \"id\" : \"irises\", \"Gloss\" : \"6.5\", \"customTexture_MainTex\" : \"Eye.Pack.latest:/Custom/e.png\", \"Unknown\" : \"x\" }").AsObject;
+
+            JSONClass copy = VpbMaterialCopy.Overlay("irises", defaults, source);
+            Assert.Equal("irises", copy["id"].Value);
+            Assert.Equal("6.5", copy["Gloss"].Value);
+            Assert.Equal("false", copy["hide"].Value);
+            Assert.Equal("1", copy["Tint"]["v"].Value);
+            Assert.Equal("", copy["Unknown"].Value);
+
+            JSONClass took = JSON.Parse("{ \"Gloss\" : \"6.50001\", \"hide\" : \"False\", \"Tint\" : { \"h\" : \"0\", \"s\" : \"0\", \"v\" : \"1\" }, \"customTexture_MainTex\" : \"Eye.Pack.3:/Custom/e.png\" }").AsObject;
+            Assert.Equal(0, VpbMaterialCopy.CountDifferences(copy, took, null));
+
+            JSONClass partly = JSON.Parse("{ \"Gloss\" : \"2\", \"hide\" : \"false\", \"Tint\" : { \"h\" : \"0\", \"s\" : \"0\", \"v\" : \"0.5\" }, \"customTexture_MainTex\" : \"Eye.Pack.3:/Custom/e.png\" }").AsObject;
+            var names = new List<string>();
+            Assert.Equal(2, VpbMaterialCopy.CountDifferences(copy, partly, names));
+            Assert.Contains("Gloss", names);
+            Assert.Contains("Tint", names);
         }
 
         [Fact]

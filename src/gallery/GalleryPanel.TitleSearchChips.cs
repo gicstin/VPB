@@ -1163,7 +1163,7 @@ namespace VPB
             catch { }
         }
 
-        private sealed class TitleSearchCommitKeys : MonoBehaviour
+        private sealed class TitleSearchCommitKeys : MonoBehaviour, ISubmitHandler
         {
             public GalleryPanel Panel;
             public InputField Field;
@@ -1171,6 +1171,13 @@ namespace VPB
             private void Awake()
             {
                 useGUILayout = false;
+            }
+
+            // VaM's VR keyboard Enter submits with null event data; physical Enter and VR pointer submits carry data.
+            public void OnSubmit(BaseEventData eventData)
+            {
+                if (eventData != null || Panel == null || Field == null) return;
+                Panel.TitleSearchOnCommitDraft(Field);
             }
 
             private void OnGUI()

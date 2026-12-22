@@ -518,6 +518,54 @@ namespace VPB.Tests
         }
 
         [Fact]
+        public void HairSliceCarriesItemSettingsWhoseIdsDoNotSayHair()
+        {
+            JSONClass source = JSON.Parse(@"{""storables"":[
+                {""id"":""geometry"",""hair"":[
+                    {""id"":""AT5.Buns.1:/Custom/Hair/Female/AT5/Twintails/Twintails A.vam"",""internalId"":""AT5:Twintails A"",""enabled"":true},
+                    {""id"":""Oeshii.Latte.1:/Custom/Hair/Female/Oeshii/LatteHairP4/LatteHairP4.vam"",""internalId"":""Oeshii:LatteHairP4"",""enabled"":true},
+                    {""id"":""SELF:/Custom/Hair/Female/Oeshii/LatteHairP4/LatteHairP4 2.vam"",""internalId"":""Oeshii:LatteHairP4 2"",""enabled"":true}]},
+                {""id"":""AT5:Twintails ASim"",""rootColor"":""black""},
+                {""id"":""AT5:Twintails AKrayonScalpMaterial"",""Diffuse Color"":""black""},
+                {""id"":""Oeshii:LatteHairP4Sim"",""rootColor"":""brown""},
+                {""id"":""Oeshii:LatteHairP4 2Sim"",""rootColor"":""red""},
+                {""id"":""dress:sim"",""simEnabled"":true}
+            ]}").AsObject;
+
+            JSONClass all = VpbImport.BuildOutfitComponentSlice(source, VpbResourceType.Hair);
+            Assert.NotNull(Storable(all, "AT5:Twintails ASim"));
+            Assert.NotNull(Storable(all, "AT5:Twintails AKrayonScalpMaterial"));
+            Assert.NotNull(Storable(all, "Oeshii:LatteHairP4 2Sim"));
+            Assert.Null(Storable(all, "dress:sim"));
+
+            var one = new HashSet<string> { "Oeshii.Latte.1:/Custom/Hair/Female/Oeshii/LatteHairP4/LatteHairP4.vam" };
+            JSONClass picked = VpbImport.BuildOutfitComponentSlice(source, VpbResourceType.Hair, one);
+            Assert.NotNull(Storable(picked, "Oeshii:LatteHairP4Sim"));
+            Assert.Null(Storable(picked, "Oeshii:LatteHairP4 2Sim"));
+            Assert.Null(Storable(picked, "AT5:Twintails ASim"));
+        }
+
+        [Fact]
+        public void ClothingNamedAfterHairKeepsItsSettingsAndTheTwoKindsStayApart()
+        {
+            JSONClass source = JSON.Parse(@"{""storables"":[
+                {""id"":""geometry"",
+                 ""clothing"":[{""id"":""Author.Clips.1:/Custom/Clothing/Female/Author/Hair Clip/Hair Clip.vam"",""internalId"":""Author:Hair Clip"",""enabled"":true}],
+                 ""hair"":[{""id"":""Author.Clips.1:/Custom/Hair/Female/Author/Hair Clip Bangs/Hair Clip Bangs.vam"",""internalId"":""Author:Hair Clip Bangs"",""enabled"":true}]},
+                {""id"":""Author:Hair ClipMaterial"",""Diffuse Color"":""gold""},
+                {""id"":""Author:Hair Clip BangsSim"",""rootColor"":""black""}
+            ]}").AsObject;
+
+            JSONClass clothing = VpbImport.BuildOutfitComponentSlice(source, VpbResourceType.Clothing);
+            Assert.NotNull(Storable(clothing, "Author:Hair ClipMaterial"));
+            Assert.Null(Storable(clothing, "Author:Hair Clip BangsSim"));
+
+            JSONClass hair = VpbImport.BuildOutfitComponentSlice(source, VpbResourceType.Hair);
+            Assert.NotNull(Storable(hair, "Author:Hair Clip BangsSim"));
+            Assert.Null(Storable(hair, "Author:Hair ClipMaterial"));
+        }
+
+        [Fact]
         public void RapidSelectionReadsOnlyTheRunningAndLatestRequests()
         {
             using (var started = new ManualResetEvent(false))
