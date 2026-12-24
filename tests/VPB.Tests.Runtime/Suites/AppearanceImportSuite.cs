@@ -11,6 +11,58 @@ namespace VPB.Tests.Runtime
     public static class AppearanceImportSuite
     {
         private const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        private static DAZCharacterSelector cleanupTestSelector;
+        private static int cleanupAnatomyCalls;
+
+        [VpbRuntimeTest(TimeoutSeconds = 120)]
+        public static IEnumerator ReplaceCleanupDoesNotSyncAnatomyForInactiveCatalogItems()
+        {
+            SuperController controller = SuperController.singleton;
+            RuntimeAssert.NotNull(controller, "VaM must have an active scene controller.");
+            string uid = "VPBReplaceCleanupTest_" + Guid.NewGuid().ToString("N");
+            Atom person = null;
+            var harmony = new HarmonyLib.Harmony("vpb.tests.runtime.replace-cleanup");
+            try
+            {
+                yield return controller.AddAtomByType("Person", uid);
+                person = controller.GetAtomByUid(uid);
+                RuntimeAssert.NotNull(person, "Could not create an isolated Person for Replace cleanup.");
+                yield return CUAAtomImporter.WaitForPersonSettled(person);
+                var selector = person.GetStorableByID("geometry") as DAZCharacterSelector;
+                RuntimeAssert.NotNull(selector, "The test Person must have a character selector.");
+
+                selector.RemoveAllClothing();
+                selector.RemoveAllHair();
+                if (!Array.Exists(selector.clothingItems, item => item != null && !item.active && !item.locked)
+                    || !Array.Exists(selector.hairItems, item => item != null && !item.active && !item.locked))
+                    RuntimeAssert.Inconclusive("The test Person needs inactive, unlocked clothing and hair in its catalogs.");
+
+                MethodInfo syncAnatomy = HarmonyLib.AccessTools.Method(typeof(DAZCharacterSelector), "SyncAnatomy");
+                MethodInfo count = HarmonyLib.AccessTools.Method(typeof(AppearanceImportSuite), "CountCleanupAnatomy");
+                MethodInfo clear = HarmonyLib.AccessTools.Method(typeof(VpbImport), "ClearUnlockedClothingAndHair");
+                RuntimeAssert.NotNull(syncAnatomy, "VaM's anatomy synchronization method could not be instrumented.");
+                RuntimeAssert.NotNull(clear, "VPB's Appearance Replace cleanup method could not be found.");
+                harmony.Patch(syncAnatomy, prefix: new HarmonyLib.HarmonyMethod(count));
+                cleanupTestSelector = selector;
+                cleanupAnatomyCalls = 0;
+                clear.Invoke(null, new object[] { person });
+
+                RuntimeAssert.Equal(0, cleanupAnatomyCalls,
+                    "Appearance Replace synchronized anatomy for catalog items that were already inactive.");
+            }
+            finally
+            {
+                cleanupTestSelector = null;
+                harmony.UnpatchAll(harmony.Id);
+                if (person == null) person = controller.GetAtomByUid(uid);
+                if (person != null) controller.RemoveAtom(person);
+            }
+        }
+
+        private static void CountCleanupAnatomy(DAZCharacterSelector __instance)
+        {
+            if (ReferenceEquals(__instance, cleanupTestSelector)) cleanupAnatomyCalls++;
+        }
 
         [VpbRuntimeTest]
         public static void ExplicitImportTargetSurvivesAnEmptyCandidateRefresh()

@@ -1689,9 +1689,20 @@ namespace VPB
             if (targetAtom == null) return;
             DAZCharacterSelector dcs = targetAtom.GetStorableByID("geometry") as DAZCharacterSelector;
             if (dcs == null) return;
-            // Turning an item off through its geometry bool unlocks and removes it, these skip locked items.
-            dcs.RemoveAllClothing();
-            dcs.RemoveAllHair();
+
+            foreach (DAZClothingItem item in dcs.clothingItems)
+                if (item != null && item.active && !item.locked)
+                    dcs.SetActiveClothingItem(item, false, false);
+
+            if (dcs.clothingSelectorUI != null)
+                dcs.clothingSelectorUI.ResyncUIIfActiveFilterOn();
+
+            foreach (DAZHairGroup item in dcs.hairItems)
+                if (item != null && item.active && !item.locked)
+                    dcs.SetActiveHairItem(item, false, false);
+
+            if (dcs.hairSelectorUI != null)
+                dcs.hairSelectorUI.ResyncUIIfActiveFilterOn();
         }
 
         private static JSONClass CloneJsonClassStatic(JSONClass jc)
